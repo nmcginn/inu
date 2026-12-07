@@ -47,10 +47,29 @@ internal sealed class AssemblyMetadata
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Finds <paramref name="assemblyName"/>.dll beside the tests, or in its own folder under
+    /// modules/ for the two front ends, whose file names differ only in case (see the csproj).
+    /// The match is exact, so asking for <c>inu</c> can never read <c>INU</c>.
+    /// </summary>
+    private static string Locate(string assemblyName)
+    {
+        var fileName = assemblyName + ".dll";
+        var candidates = new[] { AppContext.BaseDirectory }
+            .Concat(Directory.Exists(Path.Combine(AppContext.BaseDirectory, "modules"))
+                ? Directory.EnumerateDirectories(Path.Combine(AppContext.BaseDirectory, "modules"))
+                : [])
+            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.dll"))
+            .Where(path => string.Equals(Path.GetFileName(path), fileName, StringComparison.Ordinal))
+            .ToList();
+
+        Assert.True(candidates.Count == 1, $"Expected exactly one {fileName} beside the tests or under modules/; found {candidates.Count}.");
+        return candidates[0];
+    }
+
     public static AssemblyMetadata Load(string assemblyName)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, assemblyName + ".dll");
-        Assert.True(File.Exists(path), $"Expected {assemblyName}.dll beside the tests at {path}.");
+        var path = Locate(assemblyName);
 
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);

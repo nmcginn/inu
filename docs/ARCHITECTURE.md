@@ -15,8 +15,17 @@ Makefile                    # check, format, run, run-cli, publish-aot (+ bench 
 src/
   Inu.Core/                 # pure: no UI, no console, no static mutable state, no ambient clock.
     ProductInfo.cs          #   name and version, shared by both front ends
-                            #   (planned: request/response models and the engine M1, history store M3,
-                            #   Bruno I/O M8, variables M10, GraphQL schema logic M12)
+    Http/                   #   the request engine (decisions 27-29):
+      RequestSpec.cs        #     what the user specified: method, URL, ordered HttpHeader lines, body
+      RequestDefaults.cs    #     curl's visible defaults (Host, User-Agent, Accept, Content-Length)
+      RequestUrl.cs         #     URL -> host, port, Host authority, request target (hand-parsed)
+      RequestEngine.cs      #     DNS (IHostResolver), socket, SslStream, write, read, redirects, timing
+      RequestWriter.cs      #     the exact request-head bytes, or why the request can't go as written
+      ResponseReader.cs     #     status line, header lines as received, length/chunked/close framing
+      ContentDecoder.cs     #     gzip, deflate, br; anything else left as received, with a note
+      RedirectRewriter.cs   #     the next hop's request when following a redirect
+      SendResult.cs, Exchange.cs, ReceivedResponse.cs, PhaseTimings.cs, SendOutcome.cs, SendOptions.cs
+                            #   (planned: history store M3, Bruno I/O M8, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console; hands streams to CliApp
     CliApp.cs               #   argv in, bytes out, exit code back. Today: --version, --help.
@@ -26,11 +35,14 @@ src/
     Views/MainWindow.axaml  #   the window (one centred version line for now)
     ViewModels/             #   plain view-models; CommunityToolkit.Mvvm arrives with M4
 tests/
-  Directory.Build.props     # xunit.v3 + VSTest runner for every test project
-  Inu.Core.Tests/           # Core behaviour (planned: engine against in-process Kestrel M1, history store M3)
+  Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
+  Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
+                            #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver
+  Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers (planned: history store M3)
   Inu.Cli.Tests/            # CliApp in-process with captured stdout/stderr bytes; the built inu.dll as a process
   Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured)
-  Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24)
+  Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
+                            #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
 artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
 bench/                      # (planned, M3) Inu.Bench: BenchmarkDotNet + footprint harness
 fixtures/                   # (planned) bruno/ (M8), curl/ (M2)
@@ -61,7 +73,7 @@ This boundary is load-bearing because it is what makes the first two priorities 
 
 Run `make check`. The suite needs no credentials and no network, and that is a property to defend rather than a coincidence.
 
-- **Engine (Core):** in-process Kestrel on loopback with an endpoint per awkward case; echo endpoints return the raw request as received, so header case, order, duplicates, and bodies are asserted byte for byte. Timeouts, cancellation (≤ 100 ms), trickling chunked responses, redirect loops, and TLS failures with a generated self-signed certificate.
+- **Engine (Core):** in-process Kestrel on loopback (`Inu.Testing.LoopbackServer`) with an endpoint per awkward case; `/echo` returns the raw request as received, so header case, order, duplicates, and bodies are asserted byte for byte. `RawServer` scripts the responses Kestrel won't send (mixed-case duplicate headers, bare LF, truncation, garbage) and records requests Kestrel would reject. Timeouts, cancellation (≤ 100 ms), trickling chunked responses, redirect loops, and TLS failures with a generated self-signed certificate. DNS goes through `FakeHostResolver`, so no query leaves the machine.
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable directory, and a scan of everything written proving no secret value appears.
 - **Collections:** golden round-trip tests over `fixtures/bruno`; output must equal input byte for byte, including blocks INU doesn't understand.

@@ -1,9 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Referenced so the built assemblies land in this test's output directory, where the
-       tests read their metadata. Nothing here calls into them. -->
+  <!-- The tests read the built assemblies' metadata; nothing here calls into them.
+
+       inu.dll (the CLI) and INU.dll (the GUI, decision 26) differ only in case. MSBuild compares
+       copy-local files case-insensitively, so referencing both the usual way silently drops one
+       of them from this output folder, and on Windows and macOS they couldn't share it anyway.
+       So the front ends are built but not referenced, and each is copied into its own folder
+       under modules/, where AssemblyMetadata.Load looks for it. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\Inu.Core\Inu.Core.csproj" />
-    <ProjectReference Include="..\..\src\Inu.Cli\Inu.Cli.csproj" />
-    <ProjectReference Include="..\..\src\Inu.App\Inu.App.csproj" />
+    <ProjectReference Include="..\..\src\Inu.Cli\Inu.Cli.csproj" ReferenceOutputAssembly="false" OutputItemType="InspectedModule" ModuleFolder="cli" />
+    <ProjectReference Include="..\..\src\Inu.App\Inu.App.csproj" ReferenceOutputAssembly="false" OutputItemType="InspectedModule" ModuleFolder="app" />
   </ItemGroup>
+
+  <Target Name="CopyInspectedModules" AfterTargets="Build">
+    <Error Condition="'@(InspectedModule)' == ''" Text="No front-end assemblies resolved for the architecture tests." />
+    <Copy SourceFiles="@(InspectedModule)" DestinationFiles="@(InspectedModule->'$(OutDir)modules/%(ModuleFolder)/%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

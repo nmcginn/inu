@@ -4,4 +4,8 @@
   <PropertyGroup>
     <RootNamespace>Inu.Core</RootNamespace>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Inu.Core.Tests" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Fixtures shared by every test project that needs a server: the in-process Kestrel
+       loopback server (decision 15), a scripted raw-socket server for responses Kestrel
+       would never send, a self-signed certificate, and a fake host resolver. Test-only;
+       nothing here ships. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\Inu.Core\Inu.Core.csproj" />
+  </ItemGroup>
+</Project>
