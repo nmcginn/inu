@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Removed by M0 (decision 3): skip everything until the manifest exists.
+      - id: gate
+        run: |
+          if [ -f Inu.slnx ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Inu.slnx yet; checks start with M0."
+          fi
+
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - if: steps.gate.outputs.ready == 'true'
+        run: make check
+
+      # NativeAOT needs clang and zlib headers; ubuntu-latest ships both.
+      - if: steps.gate.outputs.ready == 'true'
+        run: make publish-aot

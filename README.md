@@ -1,0 +1,27 @@
+# INU
+
+**INU's Not Unwieldy.** A fast, local-first REST and GraphQL client for Windows and macOS: a curl-shaped CLI and a light native desktop app that share one engine and one history.
+
+Fire a request from your terminal with the curl flags you already know (`inu send -X POST … -H … -d …`), pipe the byte-exact body to `jq`, and when the response needs a closer look, find it in the INU desktop app's history, ready to edit, re-send, or save into a Bruno collection. It is built for developers whose laptops are already running a browser, an IDE, Teams, and Docker: NativeAOT binaries, no webview, no accounts, no telemetry, and no network traffic except the requests you send.
+
+犬 (inu) is Japanese for dog. The mascot is a shiba.
+
+> **Status: planning.** The plan and the nightly loop are set up; the code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+## Development
+
+```sh
+dotnet restore
+make run
+make check     # everything CI runs; run before pushing
+```
+
+These commands arrive with milestone M0. You'll need the .NET 10 SDK, pinned in `global.json`, plus the platform's NativeAOT prerequisites for `make publish-aot` (clang and zlib development headers on Linux, the Xcode command-line tools on macOS, the C++ build tools on Windows).
+
+## How it's built
+
+Most changes are written by Claude and land as one reviewed pull request per night. [`docs/ROADMAP.md`](docs/ROADMAP.md) is the backlog that drives it, [`docs/PLAN.md`](docs/PLAN.md) is the design, and [`CLAUDE.md`](CLAUDE.md) holds the priorities everything is judged by.
+
+## Licence
+
+MIT. See [`LICENSE`](LICENSE).
