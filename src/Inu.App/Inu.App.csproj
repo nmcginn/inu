@@ -2,6 +2,8 @@
   <!-- INU, the desktop app. Views and thin view-models over Core (decision 4). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- The executable is INU (decision 26); `inu` lives in a bin/ subfolder beside it. -->
+    <AssemblyName>INU</AssemblyName>
     <RootNamespace>Inu.App</RootNamespace>
     <PublishAot>true</PublishAot>
     <ApplicationManifest>app.manifest</ApplicationManifest>

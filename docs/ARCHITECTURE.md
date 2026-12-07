@@ -21,7 +21,7 @@ src/
     Program.cs              #   the only code that touches the real console; hands streams to CliApp
     CliApp.cs               #   argv in, bytes out, exit code back. Today: --version, --help.
                             #   (planned: subcommand routing and the curl-subset parser M2)
-  Inu.App/                  # INU desktop app (Avalonia 12, Fluent theme, compiled bindings, PublishAot).
+  Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot).
     Program.cs, App.axaml   #   startup and application resources
     Views/MainWindow.axaml  #   the window (one centred version line for now)
     ViewModels/             #   plain view-models; CommunityToolkit.Mvvm arrives with M4
@@ -31,7 +31,7 @@ tests/
   Inu.Cli.Tests/            # CliApp in-process with captured stdout/stderr bytes; the built inu.dll as a process
   Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24)
-artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/Inu.App
+artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
 bench/                      # (planned, M3) Inu.Bench: BenchmarkDotNet + footprint harness
 fixtures/                   # (planned) bruno/ (M8), curl/ (M2)
 ```

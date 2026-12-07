@@ -96,9 +96,9 @@ The default cloud network blocks `dot.net` and `builds.dotnet.microsoft.com`, so
 
 xunit.v3 **3.2.2**, not the current 4.0.x, because `Avalonia.Headless.XUnit` 12.2.1 is built against xunit.v3 3.2.2 and one version across all test projects keeps them uniform. `dotnet test` runs them through `xunit.runner.visualstudio` 3.1.5 and `Microsoft.NET.Test.Sdk` 18.12.0. Its harmless "VSTEST_ARTIFACTS_DIRECTORY environment variable was not found" line comes from the test SDK being newer than the SDK's own VSTest (18.0.2). Revisit both when Avalonia ships a Headless.XUnit built on xunit.v3 4.x. None of these ship in a binary.
 
-### 23. The GUI uses Avalonia's Fluent theme, and its executable is `Inu.App` for now
+### 23. The GUI uses Avalonia's Fluent theme
 
-Fluent (`Avalonia.Themes.Fluent` 12.2.1) is the stock theme, the closest to native on Windows 11, and the one Avalonia's own controls are tuned for. Simple is lighter but plainer; switching is a one-line change in `App.axaml` if M6 shows it is needed. Measured at M0 on linux-x64 (not a target, so indicative only): the AOT GUI is 19.0 MB plus 13.4 MB of native Skia and HarfBuzz, 32.3 MB in total without symbols, and an empty window idles at about 115 MB RSS under Xvfb with software rendering. That is close to the 120 MB budget before any feature exists, so M6's measurement on Windows and macOS matters, and the theme is the first thing to try if it misses. The executable name is an open question (see the roadmap), so the assembly keeps its project name until it is answered.
+Fluent (`Avalonia.Themes.Fluent` 12.2.1) is the stock theme, the closest to native on Windows 11, and the one Avalonia's own controls are tuned for. Simple is lighter but plainer; switching is a one-line change in `App.axaml` if M6 shows it is needed. Measured at M0 on linux-x64 (not a target, so indicative only): the AOT GUI is 19.0 MB plus 13.4 MB of native Skia and HarfBuzz, 32.3 MB in total without symbols, and an empty window idles at about 115 MB RSS under Xvfb with software rendering. That is close to the 120 MB budget before any feature exists, so M6's measurement on Windows and macOS matters, and the theme is the first thing to try if it misses. The executable's name is decision 26.
 
 ### 24. Architecture tests read IL metadata, with per-module package allow-lists
 
@@ -107,3 +107,7 @@ Fluent (`Avalonia.Themes.Fluent` 12.2.1) is the stock theme, the closest to nati
 ### 25. What the CLI does before `inu send` exists
 
 `inu --version` prints `inu <version>\n` to stdout and exits 0. `--help`/`-h` print usage to stdout and exit 0. No arguments prints usage to stderr and exits 1, and any other argument, including one after `--version`, is refused by name with exit 1 (PLAN §4.3's usage-error code). Output is UTF-8 without a BOM and uses `\n` on every platform. The version is `Version` in `Directory.Build.props`, **0.1.0**, without the commit hash so builds are reproducible.
+
+### 26. The GUI executable is `INU`, and `inu` goes in a `bin/` subfolder
+
+*Decided by the maintainer* (answer to the roadmap question on PR #3). PLAN §4.3's names stand: the desktop app's executable is `INU` and the CLI is `inu`. Windows and macOS's default filesystems ignore case, so the two can't share a directory. Installs put `INU` at the install root and `inu` in a `bin/` subfolder that goes on the PATH: `INU.exe` and `bin\inu.exe` on Windows; on macOS the app is `INU.app`, and M6 decides where its `bin/` folder lives. `Inu.App.csproj` sets `AssemblyName` to `INU` (the project and namespaces keep `Inu.App`), and `make publish-aot` still writes the two to separate `cli/` and `app/` directories. M6 builds this layout, and M7 launches the GUI from it.

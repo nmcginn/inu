@@ -8,7 +8,7 @@ public sealed class BoundaryRulesTests
 {
     private const string Core = "Inu.Core";
     private const string Cli = "inu";
-    private const string App = "Inu.App";
+    private const string App = "INU";
 
     // Third-party (non-framework) assemblies each module may reference. Empty for now:
     // adding one is a decision with a size and startup cost recorded in docs/DECISIONS.md,

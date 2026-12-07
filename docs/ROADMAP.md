@@ -23,7 +23,6 @@ Update this at the end of every session.
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here.
 
 - **Which Bruno collection format comes first?** Blocks M8. Bruno has two formats: classic `.bru`, and OpenCollection YAML, which Bruno v3.1 made the default for new and imported collections (`.bru` is still supported, and a collection is all one or the other). Options: A (YAML only), B (`.bru` only), C (both behind one collection-format interface, YAML first). Recommendation: C, building YAML in M8 and `.bru` as a follow-on task, because new collections are YAML now while existing team collections in git are mostly `.bru`. Whatever is chosen, byte-identical round-tripping means a lossless hand-written reader and writer, not a general YAML library (see PLAN's risks).
-- **What is the GUI executable called on disk?** Blocks M6 (install layout) and M7 (`inu open` builds the command that launches the GUI). PLAN §4.3 names the CLI `inu` and the GUI `INU`, but Windows and macOS's default filesystems are case-insensitive, so `inu.exe` and `INU.exe` can't share a directory. On macOS this is moot (`INU.app/Contents/MacOS/INU`, with `inu` linked onto the PATH). On Windows the options are: A (keep `INU.exe`, installed in its own directory, with `inu.exe` in a `bin\` subdirectory that goes on the PATH), B (name the GUI something else, e.g. `inu-app.exe`, showing "INU" as its window title and Start-menu name), C (`INU.exe` and `inu.exe` in separate install roots). Recommendation: A; it keeps the plan's names and needs only the installer to know the layout. Until answered, the GUI assembly keeps its project name, `Inu.App` (decision 23).
 - **Is code signing available?** Blocks the *distributable* artifacts of M6, not local builds or the rest of M6. Is an Apple Developer ID and a Windows signing certificate available? Without them, Gatekeeper and SmartScreen will warn users, and on macOS an unsigned CLI binary will be quarantined. Options: A (sign in M6, with the secrets added to CI by the maintainer), B (ship unsigned with documented workarounds, per decision 18). Recommendation: B until certificates exist; signing is then its own task.
 
 ---
@@ -117,6 +116,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   *Needs:* M5.
   - A CI matrix on Windows and macOS runners, since NativeAOT can't cross-compile between operating systems.
   - Unsigned artifacts: `inu` plus the GUI, as an `.app` bundle on macOS.
+  - *Decided (decision 26):* the GUI is `INU` at the install root and `inu` is in a `bin/` subfolder on the PATH (`INU.exe` and `bin\inu.exe` on Windows).
   - A footprint harness covering both binaries: CLI cold overhead and size; GUI cold start, idle working set, and working set after loading the 20 MB response.
 
   *Acceptance:*
@@ -131,6 +131,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   *Needs:* M4.
   - The GUI listens on a single-instance named pipe.
   - `inu open [id]` focuses the running GUI on the entry, or launches the GUI with `--open <id>`.
+  - *Decided (decision 26):* `inu` lives in `bin/` beside the GUI, so on Windows the launch command finds `INU.exe` in the parent of `inu`'s own directory; on macOS it uses `open -a INU --args …` as PLAN says.
   - Bare `inu open` means "the latest entry".
 
   *Acceptance:*
