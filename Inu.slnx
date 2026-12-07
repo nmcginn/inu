@@ -9,6 +9,7 @@
     <Project Path="tests/Inu.Cli.Tests/Inu.Cli.Tests.csproj" />
     <Project Path="tests/Inu.App.Tests/Inu.App.Tests.csproj" />
     <Project Path="tests/Inu.Architecture.Tests/Inu.Architecture.Tests.csproj" />
+    <Project Path="tests/Inu.Testing/Inu.Testing.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path="global.json" />

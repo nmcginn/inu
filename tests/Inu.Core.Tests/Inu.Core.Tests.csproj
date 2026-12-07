@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\..\src\Inu.Core\Inu.Core.csproj" />
+    <ProjectReference Include="..\Inu.Testing\Inu.Testing.csproj" />
   </ItemGroup>
 </Project>
