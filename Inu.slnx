@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Inu.Core/Inu.Core.csproj" />
+    <Project Path="src/Inu.Cli/Inu.Cli.csproj" />
+    <Project Path="src/Inu.App/Inu.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Inu.Core.Tests/Inu.Core.Tests.csproj" />
+    <Project Path="tests/Inu.Cli.Tests/Inu.Cli.Tests.csproj" />
+    <Project Path="tests/Inu.App.Tests/Inu.App.Tests.csproj" />
+    <Project Path="tests/Inu.Architecture.Tests/Inu.Architecture.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="global.json" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path=".editorconfig" />
+    <File Path="Makefile" />
+  </Folder>
+</Solution>

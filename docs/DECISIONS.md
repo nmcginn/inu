@@ -16,7 +16,7 @@ Work lands as one PR per night, from a scheduled routine running `/nightly`, siz
 
 ### 3. CI is gated until M0
 
-`.github/workflows/ci.yml` skips its checks until the project manifest (`Inu.slnx`) exists, so the setup PR is green without pretending to test anything. M0 removes the gate as part of its acceptance criteria.
+`.github/workflows/ci.yml` skips its checks until the project manifest (`Inu.slnx`) exists, so the setup PR is green without pretending to test anything. M0 removes the gate as part of its acceptance criteria. *Done in M0:* CI now runs `make check` and `make publish-aot` on every pull request and push to `master`.
 
 ### 4. Core is pure; the CLI and the GUI are thin shells that share only the history store
 
@@ -85,3 +85,29 @@ The plan asked that repo home, ownership, and the name be settled before any cod
 ### 20. Cloud sessions install the .NET SDK from Ubuntu's archive
 
 The default cloud network blocks `dot.net` and `builds.dotnet.microsoft.com`, so `dotnet-install.sh` can't run there. Ubuntu 24.04's own archive (reachable as a package mirror) carries `dotnet-sdk-10.0` and `dotnet-sdk-aot-10.0` (10.0.115 at setup); installing them took about 8 seconds, and a NativeAOT hello-world published and ran. `.claude/hooks/session-start.sh` installs from there, and falls back to `dotnet-install.sh` only if the pinned SDK isn't available that way. The same apt pass adds `sqlite3` and GNU `time` for `/nightly`'s hands-on checks. Verified at setup from a clean container: about 9 seconds cold, 0.1 seconds when everything is present. *Setup default.*
+
+### 21. The SDK pin and the shared build settings
+
+`global.json` pins SDK **10.0.115** with `rollForward: latestPatch`. It is the newest 10.0.1xx SDK (released 2026-11-10 with runtime 10.0.15), and it is both what Ubuntu 24.04's `dotnet-sdk-10.0` package installs in cloud sessions and a version Microsoft publishes, so `actions/setup-dotnet` installs the identical SDK in CI. `latestPatch` lets a cloud session keep working when Ubuntu moves to 10.0.116 before the pin is bumped. Bump the pin only to a version both sources carry.
+
+`Directory.Build.props` applies to every project, tests included: `net10.0`, `Nullable`, `TreatWarningsAsErrors`, `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`, `IsAotCompatible` with the trim, AOT, and single-file analyzers on during ordinary builds. NuGet audit warnings are therefore errors too: a newly published advisory against a pinned package fails `make check` until the package is bumped, which is intended. `EnableSourceControlManagerQueries=false` because the SDK's git reader rejects repositories with SHA-256 object names (cloud session clones use them) and nothing needs the commit. `.editorconfig` turns off CA1707 under `tests/` only, because test names are sentences with underscores.
+
+### 22. Test stack: xunit.v3 3.2.2 on the VSTest runner
+
+xunit.v3 **3.2.2**, not the current 4.0.x, because `Avalonia.Headless.XUnit` 12.2.1 is built against xunit.v3 3.2.2 and one version across all test projects keeps them uniform. `dotnet test` runs them through `xunit.runner.visualstudio` 3.1.5 and `Microsoft.NET.Test.Sdk` 18.12.0. Its harmless "VSTEST_ARTIFACTS_DIRECTORY environment variable was not found" line comes from the test SDK being newer than the SDK's own VSTest (18.0.2). Revisit both when Avalonia ships a Headless.XUnit built on xunit.v3 4.x. None of these ship in a binary.
+
+### 23. The GUI uses Avalonia's Fluent theme
+
+Fluent (`Avalonia.Themes.Fluent` 12.2.1) is the stock theme, the closest to native on Windows 11, and the one Avalonia's own controls are tuned for. Simple is lighter but plainer; switching is a one-line change in `App.axaml` if M6 shows it is needed. Measured at M0 on linux-x64 (not a target, so indicative only): the AOT GUI is 19.0 MB plus 13.4 MB of native Skia and HarfBuzz, 32.3 MB in total without symbols, and an empty window idles at about 115 MB RSS under Xvfb with software rendering. That is close to the 120 MB budget before any feature exists, so M6's measurement on Windows and macOS matters, and the theme is the first thing to try if it misses. The executable's name is decision 26.
+
+### 24. Architecture tests read IL metadata, with per-module package allow-lists
+
+`Inu.Architecture.Tests` reads the built assemblies with `System.Reflection.Metadata` (in the BCL), not a rules library such as NetArchTest (reflection and Mono.Cecil, another dependency). Reading assembly, type, and member references catches a usage however it is spelled. Core and the CLI each have an allow-list of non-framework assemblies; "framework" means any assembly in the shared runtime directory the tests run on. A milestone that adds a package to Core or the CLI (System.CommandLine in M2, Microsoft.Data.Sqlite in M3) adds it to the list in the same PR as its DECISIONS entry. `RuleSelfTests` proves the reader sees console use, clock reads, and static mutable fields, so a rule can't pass by reading nothing. M0 demonstrated each rule failing on a deliberate violation.
+
+### 25. What the CLI does before `inu send` exists
+
+`inu --version` prints `inu <version>\n` to stdout and exits 0. `--help`/`-h` print usage to stdout and exit 0. No arguments prints usage to stderr and exits 1, and any other argument, including one after `--version`, is refused by name with exit 1 (PLAN §4.3's usage-error code). Output is UTF-8 without a BOM and uses `\n` on every platform. The version is `Version` in `Directory.Build.props`, **0.1.0**, without the commit hash so builds are reproducible.
+
+### 26. The GUI executable is `INU`, and `inu` goes in a `bin/` subfolder
+
+*Decided by the maintainer* while PR #3 was in review, answering the roadmap question it raised. PLAN §4.3's names stand: the desktop app's executable is `INU` and the CLI is `inu`. Windows and macOS's default filesystems ignore case, so the two can't share a directory. Installs put `INU` at the install root and `inu` in a `bin/` subfolder that goes on the PATH: `INU.exe` and `bin\inu.exe` on Windows; on macOS the app is `INU.app`, and M6 decides where its `bin/` folder lives. `Inu.App.csproj` sets `AssemblyName` to `INU` (the project and namespaces keep `Inu.App`), and `make publish-aot` still writes the two to separate `cli/` and `app/` directories. M6 builds this layout, and M7 launches the GUI from it.
