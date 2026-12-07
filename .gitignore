@@ -55,3 +55,21 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# IDEs and OS files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+
+# Benchmarks and footprint reports
+BenchmarkDotNet.Artifacts/
+
+# Local history databases created by manual runs
+*.db-shm
+*.db-wal
+
+# Claude Code local settings
+.claude/settings.local.json
