@@ -12,9 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: the setup PR is open. Nothing is built yet.
-- Next up: M0.
-- Open PRs waiting on review: the setup PR.
+- Current: M0 (toolchain, `make check`, CI on) is in review. Nothing else is built yet.
+- Next up: M1, the request engine.
+- Open PRs waiting on review: M0 bootstrap.
+- For the maintainer, not blocking: the empty AOT window idles at about 115 MB RSS on linux-x64 under Xvfb, against a 120 MB budget (decision 23). Linux isn't a target, so M6's Windows and macOS numbers are the real test, but it is worth knowing now.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
 ## Open questions for the maintainer
@@ -22,38 +23,12 @@ Update this at the end of every session.
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here.
 
 - **Which Bruno collection format comes first?** Blocks M8. Bruno has two formats: classic `.bru`, and OpenCollection YAML, which Bruno v3.1 made the default for new and imported collections (`.bru` is still supported, and a collection is all one or the other). Options: A (YAML only), B (`.bru` only), C (both behind one collection-format interface, YAML first). Recommendation: C, building YAML in M8 and `.bru` as a follow-on task, because new collections are YAML now while existing team collections in git are mostly `.bru`. Whatever is chosen, byte-identical round-tripping means a lossless hand-written reader and writer, not a general YAML library (see PLAN's risks).
+- **What is the GUI executable called on disk?** Blocks M6 (install layout) and M7 (`inu open` builds the command that launches the GUI). PLAN §4.3 names the CLI `inu` and the GUI `INU`, but Windows and macOS's default filesystems are case-insensitive, so `inu.exe` and `INU.exe` can't share a directory. On macOS this is moot (`INU.app/Contents/MacOS/INU`, with `inu` linked onto the PATH). On Windows the options are: A (keep `INU.exe`, installed in its own directory, with `inu.exe` in a `bin\` subdirectory that goes on the PATH), B (name the GUI something else, e.g. `inu-app.exe`, showing "INU" as its window title and Start-menu name), C (`INU.exe` and `inu.exe` in separate install roots). Recommendation: A; it keeps the plan's names and needs only the installer to know the layout. Until answered, the GUI assembly keeps its project name, `Inu.App` (decision 23).
 - **Is code signing available?** Blocks the *distributable* artifacts of M6, not local builds or the rest of M6. Is an Apple Developer ID and a Windows signing certificate available? Without them, Gatekeeper and SmartScreen will warn users, and on macOS an unsigned CLI binary will be quarantined. Options: A (sign in M6, with the secrets added to CI by the maintainer), B (ship unsigned with documented workarounds, per decision 18). Recommendation: B until certificates exist; signing is then its own task.
 
 ---
 
 ## Open
-
-### M0: Bootstrap the toolchain
-
-- [ ] **Make `make check` real, and turn CI on.**
-  *Needs:* nothing.
-  - `global.json` pinning the .NET 10 SDK (`rollForward: latestPatch`). Pin a version that both Ubuntu 24.04's `dotnet-sdk-10.0` package (what the cloud session installs; 10.0.115 at setup) and `actions/setup-dotnet` in CI can satisfy, so local and CI agree. Say in the PR which version was pinned and why.
-  - `Directory.Build.props` setting `TreatWarningsAsErrors`, `Nullable=enable`, `AnalysisLevel=latest-recommended`, and `IsAotCompatible=true`, with the trim and AOT analyzers on. Central package management (`Directory.Packages.props`) so every version is pinned in one place.
-  - A solution file `Inu.slnx` containing the `docs/PLAN.md` intended-architecture projects (`bench/` may wait for M3):
-    - `Inu.Cli` prints its version (`inu --version`).
-    - `Inu.App` opens a minimal Avalonia 12 window, with compiled bindings on by default.
-  - `Inu.Architecture.Tests` asserts that Core references no Avalonia or console I/O (`System.Console` usage included), and that Cli references no Avalonia.
-  - A Makefile with these targets:
-    - `check`: `dotnet format --verify-no-changes`, `dotnet build -warnaserror`, `dotnet test`
-    - `run`: runs the GUI
-    - `run-cli`: runs the CLI from source, passing `ARGS`
-    - `publish-aot`: both binaries, linux-x64
-  - Smoke tests: the main window constructs headlessly, and `inu --version` exits 0.
-  - CI (`.github/workflows/ci.yml`): remove the gate step; CI runs `make check` and `make publish-aot`.
-  - The session-start hook (`.claude/hooks/session-start.sh`) restores packages in a cloud session. It already installs the SDK; fix it if the pinned version needs something different.
-
-  *Acceptance:*
-  - `make check` passes locally and in CI, and the CI gate step is removed, so CI fails on a red check.
-  - `make publish-aot` produces both linux-x64 NativeAOT binaries with zero trim or AOT warnings, and the PR description lists their sizes.
-  - The architecture tests fail on a deliberate violation (shown in the PR description, then reverted).
-  - The smoke tests fail if the main window can't be constructed headlessly or `inu --version` doesn't exit 0.
-  - The session-start hook installs the SDK and restores packages in a fresh cloud session.
-  - The **Shape** section of `docs/ARCHITECTURE.md` describes the code as built.
 
 ### M1: Request engine
 
@@ -76,7 +51,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 - [ ] **Run a curl-style request from the terminal.**
   *Needs:* M1.
-  - Subcommand routing. Verify System.CommandLine is AOT-clean (3.0.0 is the current stable; the plan named 2.x); otherwise hand-roll it. Record the decision either way.
+  - Subcommand routing. Verify System.CommandLine is AOT-clean (3.0.0 is the current stable; the plan named 2.x); otherwise hand-roll it. Record the decision either way, and if it is adopted, add it to `CliAllowedPackages` in `Inu.Architecture.Tests` (decision 24).
   - The curl-subset parser and the `docs/PLAN.md` §4.3 output rules, including TTY detection, pretty-printing, `--raw`, `--json`, the exit codes, and Ctrl+C handling.
   - No history yet: `--no-save` is accepted, and saving is a no-op.
 
@@ -92,7 +67,8 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 - [ ] **Every `inu send` is saved, and `inu history` lists the saved entries.**
   *Needs:* M2.
-  - A SQLite WAL store in Core. Verify Microsoft.Data.Sqlite works under NativeAOT (use the 10.0.x line that tracks .NET 10; 11.0.0 is current at setup) and record the decision.
+  - A SQLite WAL store in Core. Verify Microsoft.Data.Sqlite works under NativeAOT (use the 10.0.x line that tracks .NET 10; 11.0.0 is current at setup) and record the decision. Add it (and its native dependencies) to `CoreAllowedPackages` (decision 24).
+  - The filesystem abstraction Core uses for body files, and the architecture rule that goes with it: Core touches `System.IO.File`, `Directory`, `FileInfo`, `DirectoryInfo`, and `FileStream` only inside that abstraction's implementation. M0 left this rule for M3 because the abstraction's shape is M3's to design.
   - Body files stored beside the database, keyed by content hash, with the 256 KB and 8 MB thresholds from PLAN §4.4.
   - Sensitive headers moved into the secret store, behind an interface, with an in-memory fake for tests.
   - Retention caps (10,000 entries, 1 GB by default).
@@ -236,7 +212,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 ## Done
 
-(Nothing yet.)
+- M0 Bootstrap: SDK 10.0.115 pinned, `make check`/`format`/`run`/`run-cli`/`publish-aot`, architecture tests over IL metadata, `inu --version`, an empty Avalonia 12 window, CI on (21–25).
 
 ---
 

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- `inu`. References Core only, never Avalonia (decisions 4 and 6). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>inu</AssemblyName>
+    <RootNamespace>Inu.Cli</RootNamespace>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Inu.Core\Inu.Core.csproj" />
+  </ItemGroup>
+</Project>

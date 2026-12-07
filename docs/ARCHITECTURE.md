@@ -2,30 +2,38 @@
 
 ## Shape
 
-*Intended until M0 lands, then as-built. Update in every PR that adds, moves, or removes a module.*
+*As built. Update in every PR that adds, moves, or removes a module. Entries marked (planned) don't exist yet; the milestone that adds each one moves it into the tree.*
 
 ```
 Inu.slnx
-global.json                 # pinned .NET 10 SDK
-Directory.Build.props       # Nullable, warnings as errors, IsAotCompatible, analyzers
+global.json                 # .NET SDK 10.0.115, rollForward latestPatch (decision 21)
+Directory.Build.props       # net10.0, Nullable, warnings as errors, latest-recommended analyzers,
+                            # IsAotCompatible + trim/AOT/single-file analyzers, Version (decision 21)
 Directory.Packages.props    # every package version, pinned in one place
-Makefile                    # check, run, run-cli, publish-aot (+ bench targets from M3)
+.editorconfig               # formatting and code style that `make check` verifies
+Makefile                    # check, format, run, run-cli, publish-aot (+ bench targets from M3)
 src/
-  Inu.Core/                 # pure: request/response models, the engine, variables, history store,
-                            # Bruno I/O, GraphQL schema logic. No UI, no console, no static mutable state.
-  Inu.Cli/                  # `inu`: subcommand routing, curl-subset parser, output formatting, exit codes.
-                            # References Core only.
-  Inu.App/                  # INU: Avalonia views and thin CommunityToolkit.Mvvm view-models over Core.
+  Inu.Core/                 # pure: no UI, no console, no static mutable state, no ambient clock.
+    ProductInfo.cs          #   name and version, shared by both front ends
+                            #   (planned: request/response models and the engine M1, history store M3,
+                            #   Bruno I/O M8, variables M10, GraphQL schema logic M12)
+  Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
+    Program.cs              #   the only code that touches the real console; hands streams to CliApp
+    CliApp.cs               #   argv in, bytes out, exit code back. Today: --version, --help.
+                            #   (planned: subcommand routing and the curl-subset parser M2)
+  Inu.App/                  # INU desktop app (Avalonia 12, Fluent theme, compiled bindings, PublishAot).
+    Program.cs, App.axaml   #   startup and application resources
+    Views/MainWindow.axaml  #   the window (one centred version line for now)
+    ViewModels/             #   plain view-models; CommunityToolkit.Mvvm arrives with M4
 tests/
-  Inu.Core.Tests/           # engine against in-process Kestrel, history store, variables, Bruno round-trips
-  Inu.Cli.Tests/            # the CLI entry point in-process with fake stdout/stderr/TTY and a temp history dir
-  Inu.App.Tests/            # Avalonia.Headless view-model and interaction tests
-  Inu.Architecture.Tests/   # the boundary rules below
-bench/
-  Inu.Bench/                # BenchmarkDotNet + footprint harness for both binaries
-fixtures/
-  bruno/                    # sample collections for round-trip tests, pinned to a Bruno version
-  curl/                     # curl command lines with expected parsed requests
+  Directory.Build.props     # xunit.v3 + VSTest runner for every test project
+  Inu.Core.Tests/           # Core behaviour (planned: engine against in-process Kestrel M1, history store M3)
+  Inu.Cli.Tests/            # CliApp in-process with captured stdout/stderr bytes; the built inu.dll as a process
+  Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured)
+  Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24)
+artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/Inu.App
+bench/                      # (planned, M3) Inu.Bench: BenchmarkDotNet + footprint harness
+fixtures/                   # (planned) bruno/ (M8), curl/ (M2)
 ```
 
 ## The rule
@@ -38,7 +46,16 @@ There are three layers, and only one of them has logic worth testing on its own.
 
 The CLI and the GUI never call each other. They meet in the history store (SQLite WAL, polled via `PRAGMA data_version`), and in exactly one other place: the `inu open` named pipe, which carries a single well-formed "open this history id" message and rejects anything else.
 
-This boundary is load-bearing because it is what makes the first two priorities checkable. Every byte the engine sends can be asserted against an echo server in the same process; history concurrency can be tested with plain processes and a temp directory; and nothing interesting needs a window, a real terminal, or the internet to reach from a test. `Inu.Architecture.Tests` enforces it, and M0 proves the test fails on a deliberate violation.
+This boundary is load-bearing because it is what makes the first two priorities checkable. Every byte the engine sends can be asserted against an echo server in the same process; history concurrency can be tested with plain processes and a temp directory; and nothing interesting needs a window, a real terminal, or the internet to reach from a test.
+
+`Inu.Architecture.Tests` enforces it by reading the compiled assemblies' metadata (decision 24):
+
+- Core references no UI assembly (Avalonia, SkiaSharp, HarfBuzzSharp, MicroCom, CommunityToolkit.Mvvm), no `System.Console`, and neither front end.
+- Core has no static field that is neither `readonly` nor `const` (static auto-properties with setters included; compiler-generated lambda caches and state machines excluded).
+- Core never reads `DateTime.Now`/`UtcNow`/`Today` or `DateTimeOffset.Now`/`UtcNow`; it takes a `TimeProvider`.
+- Core and the CLI each reference only the shared framework plus an explicit allow-list of packages (empty for Core; `Inu.Core` for the CLI). Adding a package to either list is the visible half of a `docs/DECISIONS.md` entry.
+- The CLI references no UI assembly, and the CLI and the GUI never reference each other.
+- Not yet enforced: filesystem access only through an abstraction. The abstraction arrives with the history store in M3, which adds the rule.
 
 ## Testing
 

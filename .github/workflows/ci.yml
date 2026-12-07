@@ -22,24 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Removed by M0 (decision 3): skip everything until the manifest exists.
-      - id: gate
-        run: |
-          if [ -f Inu.slnx ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No Inu.slnx yet; checks start with M0."
-          fi
-
-      - if: steps.gate.outputs.ready == 'true'
-        uses: actions/setup-dotnet@v6
+      # Installs exactly the SDK global.json pins, the same one cloud sessions get from
+      # Ubuntu's archive (decisions 20 and 21).
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
-      - if: steps.gate.outputs.ready == 'true'
-        run: make check
+      - run: make check
 
       # NativeAOT needs clang and zlib headers; ubuntu-latest ships both.
-      - if: steps.gate.outputs.ready == 'true'
-        run: make publish-aot
+      - run: make publish-aot

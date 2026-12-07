@@ -6,17 +6,19 @@ Fire a request from your terminal with the curl flags you already know (`inu sen
 
 犬 (inu) is Japanese for dog. The mascot is a shiba.
 
-> **Status: planning.** The plan and the nightly loop are set up; the code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status: early.** The toolchain is in place (`inu --version` and an empty window); the request engine is next. The code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Development
 
 ```sh
 dotnet restore
-make run
-make check     # everything CI runs; run before pushing
+make run                       # the desktop app
+make run-cli ARGS="--version"  # the CLI
+make check                     # everything CI runs; run before pushing
+make publish-aot               # NativeAOT builds of both, linux-x64 by default (RID=osx-arm64 etc.)
 ```
 
-These commands arrive with milestone M0. You'll need the .NET 10 SDK, pinned in `global.json`, plus the platform's NativeAOT prerequisites for `make publish-aot` (clang and zlib development headers on Linux, the Xcode command-line tools on macOS, the C++ build tools on Windows).
+You'll need the .NET 10 SDK, pinned in `global.json`, plus the platform's NativeAOT prerequisites for `make publish-aot` (clang and zlib development headers on Linux, the Xcode command-line tools on macOS, the C++ build tools on Windows).
 
 ## How it's built
 

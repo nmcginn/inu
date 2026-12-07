@@ -32,11 +32,10 @@ In this order, when they conflict:
 - `dotnet restore`: install dependencies
 - `make run`: run the desktop app locally
 - `make check`: everything CI runs (`dotnet format --verify-no-changes`, `dotnet build -warnaserror`, `dotnet test`). **Must pass before anything is pushed.**
+- `make format`: apply the formatting `make check` verifies
 - `make run-cli ARGS="send …"`: run the CLI from source
-- `make publish-aot`: NativeAOT builds of both binaries for linux-x64; must produce zero trim or AOT warnings
+- `make publish-aot`: NativeAOT builds of both binaries for linux-x64 (`RID=` to change) into `artifacts/publish/`; must produce zero trim or AOT warnings, and fails if the log has any
 - Benchmarks (`bench/Inu.Bench`) and the footprint harness arrive with M3, M5, and M6. The milestone that adds each one adds its Makefile target and lists it here.
-
-Until milestone M0 lands, these commands do not exist yet. Creating them is M0's job.
 
 ## Testing standards
 

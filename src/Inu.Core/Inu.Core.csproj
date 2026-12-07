@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure: no UI, no console, no static mutable state (decision 4).
+       Inu.Architecture.Tests enforces this; see docs/ARCHITECTURE.md. -->
+  <PropertyGroup>
+    <RootNamespace>Inu.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

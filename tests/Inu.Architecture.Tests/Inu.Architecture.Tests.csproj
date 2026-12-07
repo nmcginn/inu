@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Referenced so the built assemblies land in this test's output directory, where the
+       tests read their metadata. Nothing here calls into them. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Inu.Core\Inu.Core.csproj" />
+    <ProjectReference Include="..\..\src\Inu.Cli\Inu.Cli.csproj" />
+    <ProjectReference Include="..\..\src\Inu.App\Inu.App.csproj" />
+  </ItemGroup>
+</Project>

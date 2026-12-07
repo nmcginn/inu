@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Inu.Cli\Inu.Cli.csproj" />
+  </ItemGroup>
+</Project>
