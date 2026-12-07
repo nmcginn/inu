@@ -6,9 +6,9 @@ namespace Inu.Cli.Tests;
 public sealed class VersionAndHelpTests
 {
     [Fact]
-    public void Version_flag_prints_exactly_the_version_line_to_stdout_and_exits_0()
+    public async Task Version_flag_prints_exactly_the_version_line_to_stdout_and_exits_0()
     {
-        var run = CliRun.Of("--version");
+        var run = await CliRun.OfAsync("--version");
 
         Assert.Equal(0, run.ExitCode);
         Assert.Equal(Encoding.UTF8.GetBytes($"inu {ProductInfo.Version}\n"), run.StdoutBytes);
@@ -18,9 +18,9 @@ public sealed class VersionAndHelpTests
     [Theory]
     [InlineData("--help")]
     [InlineData("-h")]
-    public void Help_prints_usage_to_stdout_and_exits_0(string flag)
+    public async Task Help_prints_usage_to_stdout_and_exits_0(string flag)
     {
-        var run = CliRun.Of(flag);
+        var run = await CliRun.OfAsync(flag);
 
         Assert.Equal(0, run.ExitCode);
         Assert.Contains("inu --version", run.Stdout, StringComparison.Ordinal);
@@ -28,18 +28,18 @@ public sealed class VersionAndHelpTests
     }
 
     [Fact]
-    public void Output_has_no_byte_order_mark_and_no_carriage_returns()
+    public async Task Output_has_no_byte_order_mark_and_no_carriage_returns()
     {
-        var run = CliRun.Of("--help");
+        var run = await CliRun.OfAsync("--help");
 
         Assert.NotEqual(0xEF, run.StdoutBytes[0]);
         Assert.DoesNotContain((byte)'\r', run.StdoutBytes);
     }
 
     [Fact]
-    public void No_arguments_is_a_usage_error_that_prints_usage_to_stderr_and_exits_1()
+    public async Task No_arguments_is_a_usage_error_that_prints_usage_to_stderr_and_exits_1()
     {
-        var run = CliRun.Of();
+        var run = await CliRun.OfAsync();
 
         Assert.Equal(1, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
@@ -47,19 +47,38 @@ public sealed class VersionAndHelpTests
     }
 
     [Fact]
-    public void An_unknown_command_is_refused_by_name_with_exit_code_1()
+    public async Task An_unknown_command_is_refused_by_name_with_exit_code_1()
     {
-        var run = CliRun.Of("send", "http://[::1]:8080/");
+        var run = await CliRun.OfAsync("frobnicate", "http://[::1]:8080/");
 
         Assert.Equal(1, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
-        Assert.Equal("inu: unknown command 'send'. Run 'inu --help' to see what is supported.\n", run.Stderr);
+        Assert.Equal("inu: unknown command 'frobnicate'. Run 'inu --help' to see what is supported.\n", run.Stderr);
+    }
+
+    [Theory]
+    [InlineData("sned")]
+    [InlineData("semd")]
+    public async Task A_mistyped_command_suggests_the_one_it_is_closest_to(string typo)
+    {
+        var run = await CliRun.OfAsync(typo, "http://localhost/");
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal($"inu: unknown command '{typo}'. Did you mean 'send'? Run 'inu --help' to see what is supported.\n", run.Stderr);
     }
 
     [Fact]
-    public void An_unknown_option_is_refused_by_name_with_exit_code_1()
+    public async Task Help_lists_the_send_command()
     {
-        var run = CliRun.Of("--verison");
+        var run = await CliRun.OfAsync("--help");
+
+        Assert.Contains("inu send [options] <url>", run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_unknown_option_is_refused_by_name_with_exit_code_1()
+    {
+        var run = await CliRun.OfAsync("--verison");
 
         Assert.Equal(1, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
@@ -67,9 +86,9 @@ public sealed class VersionAndHelpTests
     }
 
     [Fact]
-    public void Extra_arguments_after_version_are_refused_by_name_rather_than_ignored()
+    public async Task Extra_arguments_after_version_are_refused_by_name_rather_than_ignored()
     {
-        var run = CliRun.Of("--version", "--json");
+        var run = await CliRun.OfAsync("--version", "--json");
 
         Assert.Equal(1, run.ExitCode);
         Assert.Empty(run.StdoutBytes);

@@ -6,14 +6,14 @@ Fire a request from your terminal with the curl flags you already know (`inu sen
 
 犬 (inu) is Japanese for dog. The mascot is a shiba.
 
-> **Status: early.** The toolchain is in place (`inu --version` and an empty window); the request engine is next. The code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status: early.** `inu send` works: curl's common flags, a byte-exact body on stdout, and pretty JSON on a terminal (`inu send --help` lists the flags). Nothing is saved to history yet, and the desktop app is an empty window. The code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Development
 
 ```sh
 dotnet restore
 make run                       # the desktop app
-make run-cli ARGS="--version"  # the CLI
+make run-cli ARGS="send --help"  # the CLI
 make check                     # everything CI runs; run before pushing
 make publish-aot               # NativeAOT builds of both, linux-x64 by default (RID=osx-arm64 etc.)
 ```

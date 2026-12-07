@@ -1,0 +1,27 @@
+{
+  "description": "-X GET with -d sends a GET with that body, as written.",
+  "shell": "bash",
+  "commandLine": "inu send -X GET -H 'Content-Type: application/json' -d '{\"q\":1}' http://localhost:8080/search",
+  "argv": [
+    "send",
+    "-X",
+    "GET",
+    "-H",
+    "Content-Type: application/json",
+    "-d",
+    "{\"q\":1}",
+    "http://localhost:8080/search"
+  ],
+  "expect": {
+    "method": "GET",
+    "url": "http://localhost:8080/search",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Content-Type: application/json",
+      "Content-Length: 7"
+    ],
+    "body": "{\"q\":1}"
+  }
+}

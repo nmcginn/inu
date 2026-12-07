@@ -1,0 +1,24 @@
+{
+  "description": "PLAN §4.3's third example. -u becomes a Basic Authorization header between Host and User-Agent, where curl puts it; -L follows redirects; -i is output-only.",
+  "shell": "bash",
+  "commandLine": "inu send -u admin:hunter2 -L -i https://internal.example/report",
+  "argv": [
+    "send",
+    "-u",
+    "admin:hunter2",
+    "-L",
+    "-i",
+    "https://internal.example/report"
+  ],
+  "expect": {
+    "method": "GET",
+    "url": "https://internal.example/report",
+    "headers": [
+      "Host: internal.example",
+      "Authorization: Basic YWRtaW46aHVudGVyMg==",
+      "User-Agent: inu/{version}",
+      "Accept: */*"
+    ],
+    "followRedirects": true
+  }
+}

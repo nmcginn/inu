@@ -27,9 +27,20 @@ src/
       SendResult.cs, Exchange.cs, ReceivedResponse.cs, PhaseTimings.cs, SendOutcome.cs, SendOptions.cs
                             #   (planned: history store M3, Bruno I/O M8, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
-    Program.cs              #   the only code that touches the real console; hands streams to CliApp
-    CliApp.cs               #   argv in, bytes out, exit code back. Today: --version, --help.
-                            #   (planned: subcommand routing and the curl-subset parser M2)
+    Program.cs              #   the only code that touches the real console, environment, and SIGINT; fills a CliHost
+    CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working directory, resolver
+    CliApp.cs               #   argv in, bytes out, exit code back: --version, --help, and routing to commands (decision 31)
+    ExitCodes.cs, Text.cs   #   PLAN §4.3's exit codes; UTF-8, no BOM, \n output
+    WindowsConsole.cs       #   turns on ANSI colour in a Windows console (LibraryImport, so AllowUnsafeBlocks)
+    Send/                   #   `inu send` (decisions 32-34):
+      SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
+      SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
+      RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-
+      SendCommand.cs        #     send through the engine, then the output rules and exit codes; the help text
+      Trace.cs              #     stderr: the status line, -i, -v
+      ResultJson.cs         #     --json, with sensitive header values redacted
+      JsonPrettyPrinter.cs  #     TTY indentation and colour that copies every token's bytes
+      MediaTypes.cs         #     JSON media types; curl's NUL-byte binary test
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot).
     Program.cs, App.axaml   #   startup and application resources
     Views/MainWindow.axaml  #   the window (one centred version line for now)
@@ -39,13 +50,16 @@ tests/
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
                             #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers (planned: history store M3)
-  Inu.Cli.Tests/            # CliApp in-process with captured stdout/stderr bytes; the built inu.dll as a process
+  Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host) against Inu.Testing's servers;
+                            #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT)
   Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
 artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
 bench/                      # (planned, M3) Inu.Bench: BenchmarkDotNet + footprint harness
-fixtures/                   # (planned) bruno/ (M8), curl/ (M2)
+fixtures/
+  curl/                     # argv per shell (bash, pwsh 7.3, Windows PowerShell 5.1, cmd) -> expected request; README.md
+                            # (planned) bruno/ (M8)
 ```
 
 ## The rule

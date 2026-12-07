@@ -1,0 +1,27 @@
+{
+  "description": "The same command in PowerShell 7.3 or later, with a backtick line continuation. PowerShell 7.3 passes embedded double quotes through to native programs ($PSNativeCommandArgumentPassing = 'Windows' or 'Standard'), so inu sees the same argv as from bash.",
+  "shell": "pwsh-7.3",
+  "commandLine": "inu send -X POST https://api.example.com/items `\n  -H 'Content-Type: application/json' -d '{\"name\":\"shiba\"}'",
+  "argv": [
+    "send",
+    "-X",
+    "POST",
+    "https://api.example.com/items",
+    "-H",
+    "Content-Type: application/json",
+    "-d",
+    "{\"name\":\"shiba\"}"
+  ],
+  "expect": {
+    "method": "POST",
+    "url": "https://api.example.com/items",
+    "headers": [
+      "Host: api.example.com",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Content-Type: application/json",
+      "Content-Length: 16"
+    ],
+    "body": "{\"name\":\"shiba\"}"
+  }
+}

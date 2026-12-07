@@ -1,0 +1,23 @@
+{
+  "description": "Options may come after the URL, and a double-quoted PowerShell string with a $ escaped by a backtick arrives literally.",
+  "shell": "pwsh-7.3",
+  "commandLine": "inu send https://api.example.com/items -H \"X-Price: `$5\" -m 0",
+  "argv": [
+    "send",
+    "https://api.example.com/items",
+    "-H",
+    "X-Price: $5",
+    "-m",
+    "0"
+  ],
+  "expect": {
+    "method": "GET",
+    "url": "https://api.example.com/items",
+    "headers": [
+      "Host: api.example.com",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "X-Price: $5"
+    ]
+  }
+}

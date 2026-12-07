@@ -1,0 +1,18 @@
+{
+  "description": "PLAN §4.3's first example: a bare URL is a GET with curl's three default headers.",
+  "shell": "bash",
+  "commandLine": "inu send https://api.example.com/health",
+  "argv": [
+    "send",
+    "https://api.example.com/health"
+  ],
+  "expect": {
+    "method": "GET",
+    "url": "https://api.example.com/health",
+    "headers": [
+      "Host: api.example.com",
+      "User-Agent: inu/{version}",
+      "Accept: */*"
+    ]
+  }
+}

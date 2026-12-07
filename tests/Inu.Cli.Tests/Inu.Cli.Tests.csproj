@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\..\src\Inu.Cli\Inu.Cli.csproj" />
+    <ProjectReference Include="..\Inu.Testing\Inu.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The curl golden cases (fixtures/curl/README.md), next to the test binaries. -->
+    <None Include="..\..\fixtures\curl\*.json" LinkBase="fixtures\curl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

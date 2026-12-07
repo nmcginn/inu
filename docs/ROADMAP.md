@@ -12,10 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 and the M1 request engine are built; M1 is in review. No front end calls the engine yet.
-- Next up: M2, `inu send`.
-- Open PRs waiting on review: M1 request engine.
-- For the maintainer: M1's PR also fixes `make check` on a clean checkout of `master`, which broke when the GUI became `INU` (decision 30). CI never ran on that commit (a GitHub `startup_failure`), so it went unnoticed.
+- Current: M0, M1, and M2 are built; M2 (`inu send`) is in review. `inu send` works end to end against any server; nothing is saved to history yet.
+- Next up: M3, the shared history store.
+- Open PRs waiting on review: M2 `inu send`.
+- For the maintainer: two new open questions below (curl's output-only flags, and where the curl parser lives for M13). Neither blocks M3.
 - For the maintainer, not blocking: the empty AOT window idles at about 115 MB RSS on linux-x64 under Xvfb, against a 120 MB budget (decision 23). Linux isn't a target, so M6's Windows and macOS numbers are the real test, but it is worth knowing now.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
@@ -24,28 +24,14 @@ Update this at the end of every session.
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here.
 
 - **Which Bruno collection format comes first?** Blocks M8. Bruno has two formats: classic `.bru`, and OpenCollection YAML, which Bruno v3.1 made the default for new and imported collections (`.bru` is still supported, and a collection is all one or the other). Options: A (YAML only), B (`.bru` only), C (both behind one collection-format interface, YAML first). Recommendation: C, building YAML in M8 and `.bru` as a follow-on task, because new collections are YAML now while existing team collections in git are mostly `.bru`. Whatever is chosen, byte-identical round-tripping means a lossless hand-written reader and writer, not a general YAML library (see PLAN's risks).
-- **Should `inu send` warn when a proxy environment variable is set?** Affects M2; M2 can start either way. The engine connects directly (decision 27), and proxy support is under Ideas, but curl honours `http_proxy`, `https_proxy`, and `ALL_PROXY`, so someone with one set gets a different route from curl's without being told. Options: A (warn on stderr, naming the variable, whenever one is set and INU ignores it), B (say nothing until proxy support is scheduled), C (refuse to send while one is set, unless `--noproxy '*'` is given). Recommendation: A. It costs one line on stderr, keeps stdout byte-exact, and never blocks a request.
+- **Should `inu send` warn when a proxy environment variable is set?** Affects `inu send`, which M2 built without a warning; option A is one stderr line in `SendCommand`. The engine connects directly (decision 27), and proxy support is under Ideas, but curl honours `http_proxy`, `https_proxy`, and `ALL_PROXY`, so someone with one set gets a different route from curl's without being told. Options: A (warn on stderr, naming the variable, whenever one is set and INU ignores it), B (say nothing until proxy support is scheduled), C (refuse to send while one is set, unless `--noproxy '*'` is given). Recommendation: A. It costs one line on stderr, keeps stdout byte-exact, and never blocks a request.
+- **Should curl's output-only flags be accepted as no-ops?** Affects `inu send`; nothing is blocked. M2 refuses every flag outside PLAN §4.3's subset, by name with a hint (decision 33). Some of the commonest in pasted curl commands change nothing inu would do: `-s`/`--silent` and `-S`/`--show-error` (inu has no progress meter), `-g`/`--globoff` (inu never expands `[]` or `{}`), and `--http1.1` (inu only speaks HTTP/1.1). Refusing them means `curl -fsSL …` doesn't paste straight into `inu send`. Options: A (keep refusing all of them; the hint says to remove the flag), B (accept `-s`, `-S`, `-g`, and `--http1.1` as documented no-ops, listed in `inu send --help`), C (B, plus making `-s` also silence inu's status line on stderr, which is closer to what `-s` means to a curl user). Recommendation: C. `-s` is muscle memory in scripts, it doesn't change the request, and making it quiet the status line gives it a real meaning in inu.
+- **Where does the curl parser live once the GUI needs it?** Blocks M13's paste-a-curl only. `CLAUDE.md` puts the curl-subset parser in `Inu.Cli`, and M2 put it there (`Inu.Cli/Send`), but M13 says the GUI's paste action uses it, and the GUI can't reference the CLI. Options: A (move `SendArguments`, `RequestBuilder`, and `SendOptionTable` into `Inu.Core` when M13 starts, with `@file` and `@-` reads behind an injected abstraction, and update `CLAUDE.md`), B (move them now), C (the GUI parses pasted curl separately). Recommendation: A. The parser is already free of console I/O, reads stdin through `CliHost`, and reads files in one method (`RequestBuilder.TryReadInput`), so the move is mechanical, and doing it in M13 lets that task shape the abstraction it needs.
 - **Is code signing available?** Blocks the *distributable* artifacts of M6, not local builds or the rest of M6. Is an Apple Developer ID and a Windows signing certificate available? Without them, Gatekeeper and SmartScreen will warn users, and on macOS an unsigned CLI binary will be quarantined. Options: A (sign in M6, with the secrets added to CI by the maintainer), B (ship unsigned with documented workarounds, per decision 18). Recommendation: B until certificates exist; signing is then its own task.
 
 ---
 
 ## Open
-
-### M2: `inu send`
-
-- [ ] **Run a curl-style request from the terminal.**
-  *Needs:* M1.
-  - Subcommand routing. Verify System.CommandLine is AOT-clean (3.0.0 is the current stable; the plan named 2.x); otherwise hand-roll it. Record the decision either way, and if it is adopted, add it to `CliAllowedPackages` in `Inu.Architecture.Tests` (decision 24).
-  - The curl-subset parser and the `docs/PLAN.md` §4.3 output rules, including TTY detection, pretty-printing, `--raw`, `--json`, the exit codes, and Ctrl+C handling.
-  - No history yet: `--no-save` is accepted, and saving is a no-op.
-
-  *Acceptance:*
-  - Every case in `fixtures/curl` parses to its expected request, including PowerShell vs. POSIX quoting differences at the argv level.
-  - Each unsupported curl flag fails with exit code 1 and names the flag, suggesting the nearest supported one.
-  - Piped stdout is byte-identical to the server's body for JSON, binary, non-UTF-8 (Latin-1, Shift_JIS), and 0-byte responses.
-  - A binary body headed to a fake TTY is refused without `-o` or `--force`.
-  - Each exit code is covered by a test, and Ctrl+C exits with 130 within 100 ms.
-  - The maintainer can run `inu send` against a real API by hand.
 
 ### M3: Shared history store
 
@@ -102,6 +88,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   - A CI matrix on Windows and macOS runners, since NativeAOT can't cross-compile between operating systems.
   - Unsigned artifacts: `inu` plus the GUI, as an `.app` bundle on macOS.
   - *Decided (decision 26):* the GUI is `INU` at the install root and `inu` is in a `bin/` subfolder on the PATH (`INU.exe` and `bin\inu.exe` on Windows).
+  - The Windows console paths M2 couldn't exercise on Linux: `inu` turns on virtual-terminal processing for colour (`WindowsConsole`), Ctrl+C reaches it through `PosixSignal.SIGINT`, and non-ASCII JSON pretty-printed to a console on a legacy code page (437, 1252) shows as mojibake, as curl's output does. Check the first two, and decide whether `inu` should switch the console to UTF-8 output while it runs.
   - A footprint harness covering both binaries: CLI cold overhead and size; GUI cold start, idle working set, and working set after loading the 20 MB response.
 
   *Acceptance:*
@@ -188,7 +175,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 - [ ] **Bring in Postman v2.1 and Insomnia exports, and paste a curl command into the GUI.**
   *Needs:* M9.
-  The GUI's paste-a-curl action uses the M2 curl parser.
+  The GUI's paste-a-curl action uses the M2 curl parser, which lives in `Inu.Cli` today (see the open question on where it lives).
 
   *Acceptance:*
   - Fixture tests for each format cover headers, bodies, auth, and variables.
@@ -199,6 +186,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 ## Done
 
 - M0 Bootstrap: SDK 10.0.115 pinned, `make check`/`format`/`run`/`run-cli`/`publish-aot`, architecture tests over IL metadata, `inu --version`, an empty Avalonia 12 window, CI on (21–25).
+- M2 `inu send`: hand-routed commands, the curl-subset parser and curl's default headers, PLAN §4.3's output rules (pretty JSON on a TTY, the binary guard, `-i`/`-v` on stderr, `--json`), exit codes 0/1/2/3/130, 158 curl options refused by name, `fixtures/curl` (31–34).
 - M1 Request engine: Core's own HTTP/1.1 engine over sockets and `SslStream` (header case, order, and duplicates exact; nothing added), hand-parsed URLs, curl-style redirects, gzip/deflate/br, full timing, timeouts and cancellation as values; shared `Inu.Testing` Kestrel and raw-socket fixtures; architecture tests fixed for `inu`/`INU` (27–30).
 
 ---

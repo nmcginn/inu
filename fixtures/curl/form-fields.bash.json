@@ -1,0 +1,25 @@
+{
+  "description": "Repeated -d values are joined with &, the method becomes POST, and curl's form Content-Type follows Content-Length.",
+  "shell": "bash",
+  "commandLine": "inu send -d name=shiba -d 'age=3' http://localhost:8080/dogs",
+  "argv": [
+    "send",
+    "-d",
+    "name=shiba",
+    "-d",
+    "age=3",
+    "http://localhost:8080/dogs"
+  ],
+  "expect": {
+    "method": "POST",
+    "url": "http://localhost:8080/dogs",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Content-Length: 16",
+      "Content-Type: application/x-www-form-urlencoded"
+    ],
+    "body": "name=shiba&age=3"
+  }
+}

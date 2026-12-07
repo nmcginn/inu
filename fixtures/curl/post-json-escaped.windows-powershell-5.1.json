@@ -1,0 +1,27 @@
+{
+  "description": "The Windows PowerShell 5.1 workaround: escaping the inner quotes as \\\" gets the intended JSON through.",
+  "shell": "windows-powershell-5.1",
+  "commandLine": "inu send -X POST https://api.example.com/items -H 'Content-Type: application/json' -d '{\\\"name\\\":\\\"shiba\\\"}'",
+  "argv": [
+    "send",
+    "-X",
+    "POST",
+    "https://api.example.com/items",
+    "-H",
+    "Content-Type: application/json",
+    "-d",
+    "{\"name\":\"shiba\"}"
+  ],
+  "expect": {
+    "method": "POST",
+    "url": "https://api.example.com/items",
+    "headers": [
+      "Host: api.example.com",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Content-Type: application/json",
+      "Content-Length: 16"
+    ],
+    "body": "{\"name\":\"shiba\"}"
+  }
+}

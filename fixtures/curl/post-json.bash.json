@@ -1,0 +1,27 @@
+{
+  "description": "PLAN §4.3's second example. A -H Content-Type replaces the form default, and Content-Length comes after the -H headers, as in curl.",
+  "shell": "bash",
+  "commandLine": "inu send -X POST https://api.example.com/items \\\n  -H 'Content-Type: application/json' -d '{\"name\":\"shiba\"}'",
+  "argv": [
+    "send",
+    "-X",
+    "POST",
+    "https://api.example.com/items",
+    "-H",
+    "Content-Type: application/json",
+    "-d",
+    "{\"name\":\"shiba\"}"
+  ],
+  "expect": {
+    "method": "POST",
+    "url": "https://api.example.com/items",
+    "headers": [
+      "Host: api.example.com",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Content-Type: application/json",
+      "Content-Length: 16"
+    ],
+    "body": "{\"name\":\"shiba\"}"
+  }
+}

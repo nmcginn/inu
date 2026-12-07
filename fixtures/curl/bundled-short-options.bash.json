@@ -1,0 +1,27 @@
+{
+  "description": "Short switches bundle, and a short option's value can be attached: -fLk, -XPATCH, -m2.5.",
+  "shell": "bash",
+  "commandLine": "inu send -fLk -XPATCH -m2.5 --compressed https://localhost:8443/thing",
+  "argv": [
+    "send",
+    "-fLk",
+    "-XPATCH",
+    "-m2.5",
+    "--compressed",
+    "https://localhost:8443/thing"
+  ],
+  "expect": {
+    "method": "PATCH",
+    "url": "https://localhost:8443/thing",
+    "headers": [
+      "Host: localhost:8443",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Accept-Encoding: deflate, gzip, br"
+    ],
+    "followRedirects": true,
+    "allowInvalidCertificates": true,
+    "timeoutMs": 2500,
+    "decodeContent": true
+  }
+}

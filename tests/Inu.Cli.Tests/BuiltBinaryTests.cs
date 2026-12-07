@@ -6,9 +6,9 @@ namespace Inu.Cli.Tests;
 
 /// <summary>
 /// The in-process tests cover CliApp; these cover the real Main and its console wiring
-/// by launching the built inu.dll as a separate process.
+/// (stdout, stdin, signals) by launching the built inu.dll as a separate process.
 /// </summary>
-public sealed class BuiltBinaryTests
+public sealed class BuiltBinaryTests(ServerFixture fixture)
 {
     [Fact]
     public async Task The_built_inu_prints_its_version_to_stdout_and_exits_0()
@@ -23,14 +23,108 @@ public sealed class BuiltBinaryTests
     [Fact]
     public async Task The_built_inu_exits_1_on_an_unknown_command()
     {
-        var (exitCode, stdout, stderr) = await RunInuAsync("send");
+        var (exitCode, stdout, stderr) = await RunInuAsync("frobnicate");
 
         Assert.Equal(1, exitCode);
         Assert.Empty(stdout);
-        Assert.Contains("unknown command 'send'", Encoding.UTF8.GetString(stderr), StringComparison.Ordinal);
+        Assert.Contains("unknown command 'frobnicate'", Encoding.UTF8.GetString(stderr), StringComparison.Ordinal);
     }
 
-    private static async Task<(int ExitCode, byte[] Stdout, byte[] Stderr)> RunInuAsync(params string[] args)
+    [Fact]
+    public async Task The_built_inu_pipes_a_binary_body_to_stdout_byte_for_byte()
+    {
+        byte[] body = [0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF, 0x0D, 0x0A, 0x1A, 0x00];
+        fixture.Server.RouteBytes("/built/binary", body, ("Content-Type", "image/png"));
+
+        var (exitCode, stdout, stderr) = await RunInuAsync("send", fixture.Server.Url("/built/binary"));
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(body, stdout);
+        Assert.Equal("HTTP/1.1 200 OK\n", Encoding.UTF8.GetString(stderr));
+    }
+
+    [Fact]
+    public async Task The_built_inu_reads_a_body_from_stdin()
+    {
+        var (exitCode, stdout, _) = await RunInuAsync("from stdin\r\n"u8.ToArray(), "send", "--data-binary", "@-", fixture.Server.Url("/echo"));
+
+        Assert.Equal(0, exitCode);
+        Assert.EndsWith("Content-Length: 12\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nfrom stdin\r\n", Encoding.UTF8.GetString(stdout), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_reader_that_stops_early_ends_the_built_inu_quietly_with_exit_0()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "This is the Unix console stream's EPIPE handling.");
+        var body = BodyOutputTests.LargeJson(4 * 1024 * 1024);
+        fixture.Server.RouteBytes("/built/large", body, ("Content-Type", "application/json"));
+
+        // As in `inu send … | head -c 10`: read a little, then close the pipe.
+        using var process = Process.Start(StartInfo("send", fixture.Server.Url("/built/large")))!;
+        process.StandardInput.Close();
+        var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        var first = new byte[10];
+        await process.StandardOutput.BaseStream.ReadExactlyAsync(first, TestContext.Current.CancellationToken);
+        process.StandardOutput.Close();
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(body[..10], first);
+        Assert.Equal(0, process.ExitCode);
+        Assert.Equal("HTTP/1.1 200 OK\n", await stderr);
+    }
+
+    [Fact]
+    public async Task Ctrl_C_mid_request_makes_the_built_inu_exit_130_promptly()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Sending SIGINT to one process needs kill(1); Windows has no equivalent for a child without a console.");
+
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Server.Route("/built/hang", async context =>
+        {
+            arrived.TrySetResult();
+            await Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
+        });
+
+        using var process = Process.Start(StartInfo("send", fixture.Server.Url("/built/hang")))!;
+        var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, TestContext.Current.CancellationToken);
+        var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        var clock = Stopwatch.StartNew();
+        using (var kill = Process.Start("kill", ["-INT", process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]))
+        {
+            await kill.WaitForExitAsync(TestContext.Current.CancellationToken);
+        }
+
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        clock.Stop();
+        await stdout;
+
+        Assert.Equal(130, process.ExitCode);
+        Assert.Equal("", await stderr);
+        // The request itself stops within 100 ms (ExitCodeTests); this bound adds a JIT-mode
+        // runtime's process teardown and kill(1)'s own start-up, so it is looser.
+        Assert.True(clock.ElapsedMilliseconds < 1000, $"inu took {clock.ElapsedMilliseconds} ms to exit after SIGINT.");
+    }
+
+    private static Task<(int ExitCode, byte[] Stdout, byte[] Stderr)> RunInuAsync(params string[] args) => RunInuAsync([], args);
+
+    private static async Task<(int ExitCode, byte[] Stdout, byte[] Stderr)> RunInuAsync(byte[] stdin, params string[] args)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var process = Process.Start(StartInfo(args))!;
+        await process.StandardInput.BaseStream.WriteAsync(stdin, timeout.Token);
+        process.StandardInput.Close();
+        using var stdout = new MemoryStream();
+        using var stderr = new MemoryStream();
+        await Task.WhenAll(
+            process.StandardOutput.BaseStream.CopyToAsync(stdout, timeout.Token),
+            process.StandardError.BaseStream.CopyToAsync(stderr, timeout.Token),
+            process.WaitForExitAsync(timeout.Token));
+        return (process.ExitCode, stdout.ToArray(), stderr.ToArray());
+    }
+
+    private static ProcessStartInfo StartInfo(params string[] args)
     {
         var inuDll = Path.Combine(AppContext.BaseDirectory, "inu.dll");
         Assert.True(File.Exists(inuDll), $"Expected the built CLI at {inuDll}.");
@@ -42,6 +136,7 @@ public sealed class BuiltBinaryTests
 
         var start = new ProcessStartInfo(dotnet)
         {
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -53,14 +148,6 @@ public sealed class BuiltBinaryTests
             start.ArgumentList.Add(arg);
         }
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        using var process = Process.Start(start)!;
-        using var stdout = new MemoryStream();
-        using var stderr = new MemoryStream();
-        await Task.WhenAll(
-            process.StandardOutput.BaseStream.CopyToAsync(stdout, timeout.Token),
-            process.StandardError.BaseStream.CopyToAsync(stderr, timeout.Token),
-            process.WaitForExitAsync(timeout.Token));
-        return (process.ExitCode, stdout.ToArray(), stderr.ToArray());
+        return start;
     }
 }
