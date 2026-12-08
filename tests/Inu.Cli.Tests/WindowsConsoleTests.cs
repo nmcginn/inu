@@ -100,7 +100,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
         await console.WaitForTextAsync("probe: exit", Patience, TestContext.Current.CancellationToken);
 
         Assert.Contains("probe: exit 130", console.Text, StringComparison.Ordinal);
-        Assert.Empty(Directory.EnumerateFiles(spillDirectory));
+        await BuiltBinaryTests.AssertEmptiesAsync(spillDirectory);
     }
 
     /// <summary>The probe, on a new console, running the built inu with its data and temporary directories in a test folder.</summary>

@@ -415,6 +415,27 @@ What it found, and what was changed (Debug build, JIT, on the nightly container)
 - **Linux** gets a `.tar.gz` of the Windows layout, for the footprint harness; it isn't a target.
 - Debug symbols (`.pdb`, `.dbg`, `.dSYM`) stay out of every archive. `package.sh` ends by running the packaged `inu --version` and a send that history must record.
 
+### 73. The footprint harness, and the first measured baselines
+
+*M6*, answering decision 16. `bench/Inu.Footprint` (its own project: `Inu.Bench` is BenchmarkDotNet's) measures the packaged binaries from outside, against `Inu.Testing`'s loopback server, with history and temporary files in a scratch folder. `make footprint` runs it; every CI `release` job runs it and attaches `footprint.json` and `footprint.md`, and the table goes on the run's summary page.
+
+- **CLI:** the size of `inu` and of `bin/`; the wall time of a whole `inu send` (process start to exit, history write included) to a 35-byte JSON body, median of 21 after 4 warm-ups, alternating with `--no-save`. The very first run is reported apart.
+- **GUI:** `INU --footprint` (`FootprintProbe`) prints `ready` once the window has drawn a frame and the UI thread is idle, sends when told on stdin through the Send button's command, prints `shown` once the response's frame is drawn, and quits when told. Nothing else changes, and without the switch none of it runs. The harness times launch to `ready` (median of 5, the first launch reported apart), reads the working set 10 times over 2 seconds after 5 seconds idle, times a 20 MB minified JSON response from `send` to `shown`, and reads the working set again 3 seconds later. Loopback transfer is included, so "send to shown" is an upper bound on PLAN's "last byte to preview".
+- **The gate.** `bench/footprint/<rid>.json` is the baseline. A metric regresses when it is more than 15% over its baseline **and** more than its noise floor: 5 ms for a CLI send, 100 ms for a launch, 150 ms for the 20 MB response, 5 MB idle and 10 MB loaded, none for sizes. The floors exist because 15% of a 20 ms send is 3 ms, which one runner's runs differ by. A regression fails the job; a budget miss is reported in the table, never fails it, because a runner isn't PLAN's mid-range laptop. Timings are not gated on macOS (`--gate-times false`): across three runs, GUI launch on the Apple silicon runner measured 326 ms and then 932 ms, and its CLI send 30 ms and then 50 ms, while Linux and Windows stayed within a few per cent. Sizes and working sets are gated everywhere. `--record <file>` writes a run as a new baseline; changing one is a reviewed change like any other.
+- **Baselines** (committed from the third CI run of the M6 PR; GitHub's hosted runners, 3 or 4 vCPUs, not a laptop):
+
+| | linux-x64 (Xvfb) | win-x64 | osx-arm64 | osx-x64 | Budget |
+|---|---:|---:|---:|---:|---:|
+| `inu` | 8.4 MB | 6.0 MB | 6.2 MB | 6.6 MB | 25 MB |
+| `inu send`, saving (no save) | 23.9 (13.2) ms | 61.1 (20.6) ms | 50.4 (38.7) ms | 33.4 (22.5) ms | 75 ms |
+| `INU` / whole install | 28.6 / 53.2 MB | 26.4 / 54.1 MB | 23.0 / 51.7 MB | 24.2 / 53.4 MB | |
+| GUI launch to interactive | 150 ms | 244 ms | 932 ms | 589 ms | 1.0 s |
+| GUI idle working set | 149.4 MB | 79.5 MB | 126.2 MB | 69.8 MB | 120 MB |
+| 20 MB JSON, send to shown | 259 ms | 314 ms | 712 ms | 637 ms | 1.5 s |
+| Working set after it | 202.4 MB | 137.9 MB | 178.4 MB | 119.8 MB | 400 MB |
+
+  Over budget: the idle GUI on Apple silicon (122.8 and 126.2 MB in two runs; Intel macOS is 70 MB, Windows 80 MB) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL, decision 23). On Windows, saving to history costs about 41 ms of the 61 ms send against 8 to 11 ms on Linux: the checkpoint's fsyncs, which decision 54 expected to cost more on real disks. The first GUI launch after unpacking took 0.3 to 0.5 s on Windows and 0.8 to 5.6 s on macOS; a cold disk cache explains part of that, and macOS's first-run checks of a new binary probably the rest, though the harness can't tell them apart.
+
 ### 74. The Windows console, as built and as tested
 
 *M6*, building decision 42 and checking what M2 couldn't on Linux.
@@ -422,3 +443,13 @@ What it found, and what was changed (Debug build, JIT, on the nightly container)
 - **Code page.** While `inu` runs with stdout or stderr on a Windows console, the console's output code page is UTF-8 (65001); the original goes back when `inu` exits, on a second Ctrl+C before the default handler ends the process, and on Ctrl+Break. Stderr counts too because the console has one code page for both, and an error message can carry a non-ASCII URL or path. A console already on UTF-8, or one whose code page can't be read, is left alone. A killed `inu` can't put it back; nothing can. `Utf8ConsoleOutput` holds the bookkeeping and is tested with a fake on every platform.
 - **How Windows is tested.** `WindowsConsoleTests` run the built `inu` on a real console: a pseudoconsole (ConPTY, as Windows Terminal uses) that the test reads the screen of and presses Ctrl+C on, through `WindowsPseudoConsole` in `Inu.Cli.Tests`. `Inu.ConsoleProbe` plays the user's shell: it sets code page 437 or 1252, runs `inu`, survives the Ctrl+C meant for `inu`, and reports the exit code and the code page afterwards. They check that non-ASCII JSON shows as written on 437 and 1252 and the code page comes back; that JSON is coloured with VT sequences and no escape code shows as text; that Ctrl+C mid-request exits 130 within 2 seconds with the code page restored; and that Ctrl+C during a body over 8 MB leaves no file in `%TEMP%\inu`. They skip elsewhere and run on CI's Windows job.
 - **M19's files on Windows** (decision 70): besides Ctrl+C, `A_killed_inu_leaves_no_temporary_body_file_behind` kills `inu` mid-download on every platform (on Windows the file is seen by name first, on Linux through `/proc`), and `Pruning_in_another_process_deletes_a_body_file_this_one_holds_open_and_the_open_entry_still_reads` prunes from `Inu.HistoryProbe` in a second process while this one holds the entry open.
+
+### 75. The test suite on Windows and macOS
+
+*M6.* CI's `release` jobs run the whole suite on Windows, on macOS on Apple silicon, and on macOS on Intel, before building. The first runs found these, each fixed:
+
+- **Line endings.** On Windows, `actions/checkout` follows git's `core.autocrlf`, so source files arrived with CRLF and C# raw string literals took them: the Windows `inu --help` printed carriage returns (`Output_has_no_byte_order_mark_and_no_carriage_returns`). `.gitattributes` checks every text file out with LF on every platform.
+- **`HistoryLocation`** joined paths with the running platform's separator, so the Linux directory asked for on Windows came out `/data\inu`. It uses the target platform's separator; the tests compare whole strings.
+- **One folder on Windows.** The built-binary tests pointed history (`LOCALAPPDATA\INU`) and temporary files (`TEMP\inu`) at the same folder, which on a case-blind file system made them one folder; temporary files now get their own.
+- **Timing.** On 3- and 4-core runners, timeout and cancellation tests failed when the rest of the suite ran beside them (a 300 ms timeout firing at 1,620 ms, a Ctrl+C taking 464 ms), and UI-stall tests saw collections over 50 ms on a heap holding earlier tests' garbage. Off Linux, CI runs one project at a time with its collections in turn, and the stall tests in a process of their own; `make check` now runs the stall tests in their own process too. No assertion and no bar changed.
+- **What remains.** On macOS runners the stall tests still see collections of 50 to 95 ms in about half the runs, alone in their process, so there they run and report without failing the job (open question Q2). On Windows, Ctrl+C in `inu send` waits for the cancelled send's history save (decision 52), which took 51 to 54 ms on the runner after warm-up, 199 ms the first time in a test host, against 0 ms with `--no-save` (open question Q1).

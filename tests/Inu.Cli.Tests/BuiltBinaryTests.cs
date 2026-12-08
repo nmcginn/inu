@@ -211,7 +211,24 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         process.Kill();
         await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
-        Assert.Empty(Directory.EnumerateFiles(spillDirectory));
+        await AssertEmptiesAsync(spillDirectory);
+    }
+
+    /// <summary>
+    /// Waits up to 5 seconds for <paramref name="directory"/> to have no files. Windows deletes a
+    /// delete-on-close file when the last handle to it closes, and a virus scanner may hold one for
+    /// a moment after inu's are gone; a file still there after that was left behind.
+    /// </summary>
+    internal static async Task AssertEmptiesAsync(string directory)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (Directory.EnumerateFiles(directory).Any() && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        var left = Directory.EnumerateFiles(directory).Select(Path.GetFileName).ToList();
+        Assert.True(left.Count == 0, $"Left behind in {directory}: {string.Join(", ", left)}");
     }
 
     /// <summary>Whether the process has a temporary body file open: by name on Windows, through /proc on Linux, by the folder alone on macOS.</summary>

@@ -61,17 +61,25 @@ jobs:
 
       # The check job runs the suite on Linux, in parallel. These runners have 3 or 4 slow cores,
       # so here one test at a time: one project at a time (-m:1) with its collections in turn, so
-      # no other test's 200 MB body shares the CPU with a timeout or cancellation being timed; and
-      # the UI-stall tests in a process of their own, so the garbage of the 90 tests before them
-      # isn't on the heap their collections pause for (decision 75).
+      # no other test's 200 MB body shares the CPU with a timeout or cancellation being timed
+      # (decision 75).
       - name: Test on ${{ runner.os }}
         if: runner.os != 'Linux'
-        continue-on-error: true # WIP-REMOVE: gathering data
         timeout-minutes: 40
         run: |
           dotnet build Inu.slnx -warnaserror
           dotnet test Inu.slnx --no-build -m:1 --filter "FullyQualifiedName!~UiStallTests" -- xUnit.ParallelizeTestCollections=false
-          dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests"
+
+      # The UI-stall tests in a process of their own, as `make check` runs them, so no other test's
+      # garbage is on the heap their collections pause for. They gate on Linux (the check job) and
+      # Windows. On CI's macOS machines collections pause the JIT-compiled test host for 50 to 95 ms
+      # in about half the runs, so there they run and report but don't fail the job (decision 75,
+      # open question Q2).
+      - name: UI-stall tests on ${{ runner.os }}
+        if: runner.os != 'Linux'
+        continue-on-error: ${{ runner.os == 'macOS' }}
+        timeout-minutes: 15
+        run: dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests"
 
       # NativeAOT needs clang and zlib headers on Linux (ubuntu-latest ships both), the Xcode
       # command-line tools on macOS, and the C++ build tools on Windows; the runners have them all.
@@ -81,13 +89,15 @@ jobs:
       - name: Package
         run: scripts/package.sh ${{ matrix.rid }}
 
-      # The GUI needs a display; Linux runners have none, so it gets a virtual one.
+      # The GUI needs a display; Linux runners have none, so it gets a virtual one. Timings aren't
+      # gated on macOS, whose runners' speed swings between runs (decision 73).
       - name: Footprint
         run: >-
           ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
           dotnet run -c Release --project bench/Inu.Footprint --
           --package artifacts/package/${{ matrix.rid }} --rid ${{ matrix.rid }}
           --baseline bench/footprint/${{ matrix.rid }}.json --out artifacts/footprint/${{ matrix.rid }}
+          --gate-times ${{ runner.os != 'macOS' }}
 
       - uses: actions/upload-artifact@v6
         with:

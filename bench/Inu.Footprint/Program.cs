@@ -5,16 +5,18 @@ using System.Text.Json;
 using Inu.Footprint;
 using Inu.Testing;
 
-// inu-footprint --package <dir> --rid <rid> --out <dir> [--baseline <file>] [--record <file>] [--runs N] [--launches N]
+// inu-footprint --package <dir> --rid <rid> --out <dir> [--baseline <file>] [--record <file>] [--runs N] [--launches N] [--gate-times false]
 //
 // Measures the packaged binaries in <dir> (scripts/package.sh's layout) against PLAN §4.9 and, given
-// a baseline, fails with exit 1 on a regression of more than 15% (decision 16). Writes
+// a baseline, fails with exit 1 on a regression of more than 15% (decision 16). --gate-times false
+// still compares the timings but doesn't fail on them, for runners whose speed swings between runs
+// (CI's macOS machines, decision 73). Writes
 // footprint.json and footprint.md to --out, and appends the table to $GITHUB_STEP_SUMMARY when CI
 // sets it. --record writes this run's numbers as a new baseline. Exit 2 when it can't measure.
 var options = ParseArguments(args);
 if (options is null)
 {
-    Console.Error.WriteLine("usage: --package <dir> --rid <rid> --out <dir> [--baseline <file>] [--record <file>] [--runs N] [--launches N]");
+    Console.Error.WriteLine("usage: --package <dir> --rid <rid> --out <dir> [--baseline <file>] [--record <file>] [--runs N] [--launches N] [--gate-times false]");
     return 2;
 }
 
@@ -71,7 +73,7 @@ finally
 var baseline = options.Baseline is { } baselinePath && File.Exists(baselinePath)
     ? JsonSerializer.Deserialize(File.ReadAllText(baselinePath), FootprintJson.Default.FootprintReport)
     : null;
-var (markdown, regressions) = Render(report, baseline, options.Baseline);
+var (markdown, regressions) = Render(report, baseline, options.Baseline, options.GateTimes);
 
 Directory.CreateDirectory(options.Out);
 File.WriteAllText(Path.Combine(options.Out, "footprint.json"), JsonSerializer.Serialize(report, FootprintJson.Default.FootprintReport) + "\n");
@@ -106,13 +108,18 @@ static (string Cli, string App, string Install) Layout(string package, string ri
     return (Path.Join(root, "bin", "inu" + exe), Path.Join(root, "INU" + exe), install);
 }
 
-static (string Markdown, List<string> Regressions) Render(FootprintReport report, FootprintReport? baseline, string? baselinePath)
+static (string Markdown, List<string> Regressions) Render(FootprintReport report, FootprintReport? baseline, string? baselinePath, bool gateTimes)
 {
     var regressions = new List<string>();
     var md = new StringBuilder();
     md.Append(CultureInfo.InvariantCulture, $"## Footprint: {report.Rid}\n\n");
     md.Append(CultureInfo.InvariantCulture, $"{report.Machine}. Budgets are PLAN §4.9's, set for a mid-range laptop, so a CI runner's numbers are a guide; a regression is more than {MetricCatalogue.RegressionTolerance * 100:0}% and more than the metric's noise floor over the baseline");
     md.Append(baseline is null ? $" (no baseline at `{baselinePath ?? "none given"}`, so nothing is compared).\n\n" : $" measured {baseline.MeasuredAt:yyyy-MM-dd} on {baseline.Machine}.\n\n");
+    if (!gateTimes)
+    {
+        md.Append("Timings are compared but not gated on this runner: its speed swings too far between runs for a 15% bar (decision 73). Sizes and working sets are gated.\n\n");
+    }
+
     md.Append("| Metric | Measured | Budget | Baseline | Change |\n|---|---:|---:|---:|---|\n");
     foreach (var metric in MetricCatalogue.All)
     {
@@ -128,9 +135,10 @@ static (string Markdown, List<string> Regressions) Render(FootprintReport report
         {
             baselineText = MetricCatalogue.Format(metric, before);
             var ratio = (value - before) / before;
-            var regressed = ratio > MetricCatalogue.RegressionTolerance && value - before > metric.NoiseFloor;
-            change = ratio.ToString("+0.0%;-0.0%;0.0%", CultureInfo.InvariantCulture) + (regressed ? " **regression**" : "");
-            if (regressed)
+            var over = ratio > MetricCatalogue.RegressionTolerance && value - before > metric.NoiseFloor;
+            var gated = gateTimes || metric.Unit != "ms";
+            change = ratio.ToString("+0.0%;-0.0%;0.0%", CultureInfo.InvariantCulture) + (over ? gated ? " **regression**" : " over, not gated" : "");
+            if (over && gated)
             {
                 regressions.Add(metric.Key);
             }
@@ -189,7 +197,8 @@ static Options? ParseArguments(string[] args)
         values.GetValueOrDefault("baseline"),
         values.GetValueOrDefault("record"),
         int.Parse(values.GetValueOrDefault("runs", "21"), CultureInfo.InvariantCulture),
-        int.Parse(values.GetValueOrDefault("launches", "5"), CultureInfo.InvariantCulture));
+        int.Parse(values.GetValueOrDefault("launches", "5"), CultureInfo.InvariantCulture),
+        !string.Equals(values.GetValueOrDefault("gate-times", "true"), "false", StringComparison.OrdinalIgnoreCase));
 }
 
-internal sealed record Options(string Package, string Rid, string Out, string? Baseline, string? Record, int Runs, int Launches);
+internal sealed record Options(string Package, string Rid, string Out, string? Baseline, string? Record, int Runs, int Launches, bool GateTimes);
