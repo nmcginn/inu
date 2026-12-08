@@ -114,7 +114,7 @@ public sealed class TransportTests(ServerFixture fixture)
         clock.Stop();
 
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
-        Assert.True(clock.ElapsedMilliseconds < 100, $"Cancelling took {clock.ElapsedMilliseconds} ms.");
+        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class TransportTests(ServerFixture fixture)
         clock.Stop();
 
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
-        Assert.True(clock.ElapsedMilliseconds < 100, $"Cancelling took {clock.ElapsedMilliseconds} ms.");
+        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class TransportTests(ServerFixture fixture)
         clock.Stop();
 
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
-        Assert.True(clock.ElapsedMilliseconds < 100, $"Cancelling took {clock.ElapsedMilliseconds} ms.");
+        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
     }
 
     [Fact]

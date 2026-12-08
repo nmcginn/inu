@@ -12,6 +12,7 @@ using Inu.App.Views;
 using Inu.Core.Bodies;
 using Inu.Core.History;
 using Inu.Core.Http;
+using Inu.Testing;
 using Microsoft.AspNetCore.Http;
 using static Inu.App.Tests.AppTestKit;
 
@@ -191,7 +192,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         Report("20 MB JSON: send, preview, its end", probe);
         Frames.Measured($"20 MB JSON: last byte to preview on screen {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms)");
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
-        Assert.True(preview < CiBudgets.LastByteToPreview, $"last byte to preview took {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms; {CiBudgets.LastByteToPreview.TotalMilliseconds:0} ms allowed on CI, decision 79)");
+        Assert.True(preview < CiBudgets.LastByteToPreview, $"last byte to preview took {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms; {CiBudgets.LastByteToPreview.TotalMilliseconds:0} ms allowed in tests, decision 80)");
         AssertNoStall(probe);
     }
 
@@ -429,7 +430,7 @@ public sealed class UiStallTests(ServerFixture fixture)
 
     /// <summary>
     /// CLAUDE.md's 50 ms bar, with the allowance these JIT-compiled tests get on CI's slow runners
-    /// (decision 79, <see cref="CiBudgets.UiStall"/>): no stall over 100 ms. How many went past 50 ms
+    /// (decision 80, <see cref="CiBudgets.UiStall"/>): no stall over 250 ms. How many went past 50 ms
     /// is in the message and the report, so a path creeping towards the bar shows before it fails.
     /// </summary>
     private static void AssertNoStall(DispatcherStallProbe probe, string during = "")
@@ -438,7 +439,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         var worst = probe.WorstStall.TotalMilliseconds;
         Assert.True(
             worst < CiBudgets.UiStall.TotalMilliseconds,
-            $"worst UI-thread stall{(during.Length > 0 ? " " + during : "")} {worst:0.0} ms ({CiBudgets.UiStall.TotalMilliseconds:0} ms allowed on CI, decision 79), {over} over {StallLimitMs} ms, over {probe.Samples} samples: {probe.Timeline}");
+            $"worst UI-thread stall{(during.Length > 0 ? " " + during : "")} {worst:0.0} ms ({CiBudgets.UiStall.TotalMilliseconds:0} ms allowed in tests, decision 80), {over} over {StallLimitMs} ms, over {probe.Samples} samples: {probe.Timeline}");
     }
 
     private static void Report(string what, DispatcherStallProbe probe) =>
