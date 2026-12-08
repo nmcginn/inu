@@ -61,6 +61,27 @@ public sealed class HistoryConcurrencyTests
         Assert.Equal(200, (await Store(directory).ListAsync()).Count);
     }
 
+    [Fact]
+    public async Task Pruning_in_another_process_deletes_a_body_file_this_one_holds_open_and_the_open_entry_still_reads()
+    {
+        // On Windows a file held open can't be deleted unless it was opened sharing delete
+        // (decision 69): this is the GUI showing a large entry while an `inu send` prunes it.
+        var directory = NewDirectory();
+        var store = new HistoryStore(new HistoryStoreOptions { Directory = directory, KeepFullBodies = true });
+        var bytes = new byte[9 * 1024 * 1024];
+        new Random(69).NextBytes(bytes);
+        var id = await store.SaveAsync(Record(responseBody: bytes));
+        using var entry = await store.GetAsync(id);
+        Assert.Single(BodyFiles(directory));
+
+        using var pruner = Probe("write", directory, "pruner", "1", "1");
+        var (exitCode, _, stderr) = await OutcomeAsync(pruner);
+
+        Assert.True(exitCode == 0 && stderr.Length == 0, $"exit {exitCode}: {stderr}");
+        Assert.Empty(BodyFiles(directory));
+        Assert.True(bytes.AsSpan().SequenceEqual(entry.Exchanges[0].Response!.Body.Content.ReadAll().Span));
+    }
+
     private static Process Probe(params string[] args)
     {
         var probe = Path.Combine(AppContext.BaseDirectory, "Inu.HistoryProbe.dll");

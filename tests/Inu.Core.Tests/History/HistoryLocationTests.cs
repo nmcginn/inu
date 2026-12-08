@@ -12,7 +12,7 @@ public sealed class HistoryLocationTests
     public void Windows_uses_LOCALAPPDATA()
     {
         Assert.Equal(
-            Path.Join(@"C:\Users\shiba\AppData\Local", "INU"),
+            @"C:\Users\shiba\AppData\Local\INU",
             HistoryLocation.DefaultDirectory(HostPlatform.Windows, Env(("LOCALAPPDATA", @"C:\Users\shiba\AppData\Local"), ("HOME", "/ignored"))));
     }
 
@@ -20,7 +20,7 @@ public sealed class HistoryLocationTests
     public void MacOS_uses_Application_Support()
     {
         Assert.Equal(
-            Path.Join("/Users/shiba", "Library", "Application Support", "INU"),
+            "/Users/shiba/Library/Application Support/INU",
             HistoryLocation.DefaultDirectory(HostPlatform.MacOS, Env(("HOME", "/Users/shiba"), ("XDG_DATA_HOME", "/ignored"))));
     }
 
@@ -31,6 +31,13 @@ public sealed class HistoryLocationTests
         Assert.Equal("/home/shiba/.local/share/inu", HistoryLocation.DefaultDirectory(HostPlatform.Linux, Env(("HOME", "/home/shiba"))));
         // The XDG spec says to ignore a relative XDG_DATA_HOME.
         Assert.Equal("/home/shiba/.local/share/inu", HistoryLocation.DefaultDirectory(HostPlatform.Linux, Env(("XDG_DATA_HOME", "rel"), ("HOME", "/home/shiba"))));
+    }
+
+    [Fact]
+    public void Each_platform_gets_its_own_separator_whichever_platform_asks()
+    {
+        Assert.Equal(@"C:\Users\shiba\AppData\Local\INU", HistoryLocation.DefaultDirectory(HostPlatform.Windows, Env(("LOCALAPPDATA", @"C:\Users\shiba\AppData\Local\"))));
+        Assert.Equal("/home/shiba/.local/share/inu", HistoryLocation.DefaultDirectory(HostPlatform.Linux, Env(("HOME", "/home/shiba/"))));
     }
 
     [Theory]

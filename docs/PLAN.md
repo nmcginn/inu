@@ -197,6 +197,8 @@ These are targets, not measured facts. M6 produces the first real numbers, and D
 
 The bar that matters is a measurement against Bruno (GUI) and curl (CLI) on the maintainer's oldest real machines. CI enforces relative budgets on Linux.
 
+*Measured by M6 (decision 73):* the footprint harness (`bench/Inu.Footprint`, `make footprint`) reports these on every CI run for Linux, Windows, and both macOS architectures, and fails on a regression of more than 15% over each platform's baseline; on macOS it gates sizes and memory but not timings, whose runners vary too much between runs.
+
 ## Intended architecture
 
 *Intended until M0 makes `docs/ARCHITECTURE.md` as-built.*

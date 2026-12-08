@@ -11,7 +11,14 @@ Directory.Build.props       # net10.0, Nullable, warnings as errors, latest-reco
                             # IsAotCompatible + trim/AOT/single-file analyzers, Version (decision 21)
 Directory.Packages.props    # every package version, pinned in one place
 .editorconfig               # formatting and code style that `make check` verifies
-Makefile                    # check, format, run, run-cli, publish-aot, bench
+.gitattributes              # every text file checked out with LF, Windows included (decision 75)
+Makefile                    # check, format, run, run-cli, publish-aot, package, footprint, bench
+scripts/                    # bash, run by the Makefile and by CI on every platform (Git Bash on Windows):
+  publish-aot.sh            #   NativeAOT builds of both binaries for one RID; fails on any warning (decision 5)
+  package.sh                #   the install layout and its archive, then checks the packaged inu runs and finds
+                            #   SQLite, through a symlink too (decision 72)
+packaging/
+  macos/Info.plist          # INU.app's bundle description; version and minimum macOS filled in by package.sh
 src/
   Inu.Core/                 # pure: no UI, no console, no static mutable state, no ambient clock.
     ProductInfo.cs          #   name and version, shared by both front ends
@@ -56,12 +63,14 @@ src/
       HistoryRecord.cs, HistoryEntry.cs, HistoryQueries.cs, HistoryStoreOptions.cs, HistoryNames.cs
                             #   (planned: Bruno I/O M8, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
-    Program.cs              #   the only code that touches the real console, environment, and SIGINT; fills a CliHost
+    Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
     CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working and temporary
                             #   directories, resolver
     CliApp.cs               #   argv in, bytes out, exit code back: --version, --help, and routing to commands (decision 31)
     ExitCodes.cs, Text.cs   #   PLAN §4.3's exit codes; UTF-8, no BOM, \n output
-    WindowsConsole.cs       #   turns on ANSI colour in a Windows console (LibraryImport, so AllowUnsafeBlocks)
+    WindowsConsole.cs       #   a Windows console: ANSI colour on, and the code page UTF-8 while inu runs
+                            #   (LibraryImport, so AllowUnsafeBlocks)
+    Utf8ConsoleOutput.cs    #   switching the code page and putting it back exactly once (decisions 42, 74)
     Send/                   #   `inu send` (decisions 32-34):
       SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
       SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
@@ -75,6 +84,7 @@ src/
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
     Program.cs              #   startup
+    FootprintProbe.cs       #   `INU --footprint`: ready/shown on stdout, send/quit on stdin, for the harness (decision 73)
     App.axaml               #   theme, AvaloniaEdit's styles, the light grid-cell templates (decision 62), and
                             #   AvaloniaEdit's TextArea template without its Document.Text watermark (decision 68)
     AppServices.cs          #   everything outside the window: engine and its temporary folder, clock, history directory,
@@ -100,12 +110,15 @@ tests/
                             #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
                             #   FullDiskFileSystem, CountingFileSystem (open temporary files), SpilledBody,
                             #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s)
-  Inu.HistoryProbe/         # a console app the concurrency test runs as separate writer and reader processes
+  Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes
+  Inu.ConsoleProbe/         # plays the user's shell on a Windows console: sets its code page, runs inu, reports it after
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency);
                             #   Bodies/: every awkward body CLAUDE.md lists, charsets, hex, the formatter and its limits
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
-                            #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT)
+                            #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT);
+                            #   on Windows, the built inu on a real console through WindowsPseudoConsole (ConPTY):
+                            #   code pages, colour, Ctrl+C, temporary files (WindowsConsoleTests, decision 74)
   Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured) against Inu.Testing's
                             #   server and temporary history directories: sending, re-sending history entries on
                             #   /echo, the sidebar fed by Inu.HistoryProbe in another process, settings, keyboard;
@@ -117,11 +130,18 @@ tests/
 assets/
   mascot/                   # the shiba: originals in source/, and the PNGs build.py derives from them (decision 65);
                             #   referenced by no project, so not in any binary
-artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
+artifacts/                  # git-ignored build output:
+  publish/<rid>/            #   `make publish-aot`: cli/inu, app/INU
+  package/<rid>/            #   `make package`: the install (INU/ and INU/bin/, or INU.app), and inu-<version>-<rid>.zip
+                            #   (.tar.gz on Linux) beside it (decision 72)
+  footprint/<rid>/          #   `make footprint`: footprint.json and footprint.md
 bench/
   Inu.Bench/                # BenchmarkDotNet over Core's hot paths (`make bench`): history save and list, and the
                             #   response pane's body pipeline (BodyPresenterBenchmarks); baselines/ holds committed results
-                            #   (planned: the footprint harness, M6)
+  Inu.Footprint/            # the footprint harness (`make footprint`, decision 73): the packaged binaries against
+                            #   Inu.Testing's loopback server, timed and measured from outside; PLAN §4.9's budgets,
+                            #   and a regression of more than 15% over the baseline fails it
+  footprint/<rid>.json      # the committed baselines, one per platform CI builds (decision 73)
 fixtures/
   curl/                     # argv per shell (bash, pwsh 7.3, Windows PowerShell 5.1, cmd) -> expected request; README.md
                             # (planned) bruno/ (M8)
@@ -159,7 +179,8 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry) under a dispatcher-stall probe and fail if the UI thread is blocked for 50 ms or more (decision 62); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.
-- **Performance:** BenchmarkDotNet for hot paths; a footprint harness that launches both AOT binaries and compares startup time and working set against stored baselines (fails on a regression over 15%).
+- **Performance:** BenchmarkDotNet for hot paths; the footprint harness (`bench/Inu.Footprint`) launches both packaged AOT binaries, measures size, cold send, cold start, and working set, and fails on a regression of more than 15% (and more than a noise floor) over `bench/footprint/<rid>.json` (decision 73).
+- **Platforms:** CI's release jobs run the whole suite on Windows and macOS (Intel and Apple silicon) as well as Linux, then build, package, and measure each platform's binaries (decision 72). Tests for console and file-system behaviour only Windows has skip elsewhere and run there.
 
 ## Errors
 

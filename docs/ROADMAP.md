@@ -12,12 +12,14 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M5 and M14 are merged; M19 is in review. A response body over 8 MB now goes to a temporary file instead of memory, in both front ends: the CLI pipes 200 MB at a 21 to 30 MB peak (master: 225 to 457 MB), and the GUI shows and saves one with no stall over 50 ms (decisions 69 to 71).
-- Next up: M6, release builds for Windows and macOS with the footprint harness, now measuring the finished body pipeline.
-- Open PRs waiting on review: M19.
-- No questions are open.
-- For the maintainer, not blocking: the AOT window idles above the 120 MB budget on linux-x64 under Xvfb: 129 to 138 MB when M4 measured it, and 152 MB on `master` and 153 MB with M5 on the container M5 ran on; about 46 MB is Mesa's software OpenGL, which a real GPU driver replaces. Linux isn't a target, so M6's Windows and macOS numbers are the real test; decision 23 names the Fluent theme as the first thing to try if they miss.
-- For the maintainer, not blocking: M4's sidebar stall test fails now and then on this container, on `master` as well (2 of 5 runs alone, at 56 and 67 ms): garbage collection pauses (decision 68). If CI starts failing on it, that is the cause, not a regression.
+- Current: M0 to M5, M14, and M19 are merged; M6 is in review. CI now tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M7, `inu open`, which launches the GUI from the install layout M6 built; then M8.
+- Open PRs waiting on review: M6 (#14).
+- No questions are open. The maintainer answered M6's and M19's (decisions 76 to 79).
+- **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. Any CI run's **Artifacts** section has `inu-win-x64`, `inu-osx-arm64`, and `inu-osx-x64`; the README says how to open them unsigned.
+- For the maintainer, not blocking: the idle GUI is over the 120 MB budget on Apple silicon (122.8 and 126.2 MB on CI's runner, against 70 MB on Intel macOS and 80 MB on Windows) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL). Decision 23 names the Fluent theme as the first thing to try; the go/no-go run on a real Mac will say whether the runner's number holds.
+- For the maintainer, not blocking: on Windows, saving to history costs about 41 ms of `inu send`'s 61 ms on CI's runner (8 to 11 ms on Linux); decision 54 expected fsync to cost more on real disks. Within the 75 ms budget there, but with little room on an older laptop. A Ctrl+C mid-save waits for it (decision 77).
+- For the maintainer, not blocking: the UI-stall tests now fail CI on every platform, at twice the 50 ms bar on CI's slow runners (decisions 76 and 79); their timelines say how much of each stall was a garbage-collection pause, for whoever shortens those pauses next.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
 ## Open questions for the maintainer
@@ -29,24 +31,6 @@ None right now.
 ---
 
 ## Open
-
-### M6: Release builds and footprint harness
-
-- [ ] **AOT builds of both binaries for win-x64, osx-arm64, and osx-x64 from CI, with a footprint report.**
-  *Needs:* M5.
-  - A CI matrix on Windows and macOS runners, since NativeAOT can't cross-compile between operating systems.
-  - Unsigned artifacts: `inu` plus the GUI, as an `.app` bundle on macOS.
-  - *Decided (decision 44):* artifacts are unsigned; code signing is under Ideas as later polish.
-  - *Decided (decision 26):* the GUI is `INU` at the install root and `inu` is in a `bin/` subfolder on the PATH (`INU.exe` and `bin\inu.exe` on Windows).
-  - M19's temporary body files on Windows, which Linux can't show (decision 70): a body over 8 MB leaves no file in `%TEMP%\inu` after `inu send` ends normally, after Ctrl+C, and after the process is killed; and history pruning in one process can delete a body file another holds open.
-  - The Windows console paths M2 couldn't exercise on Linux: `inu` turns on virtual-terminal processing for colour (`WindowsConsole`), Ctrl+C reaches it through `PosixSignal.SIGINT`, and non-ASCII JSON pretty-printed to a console on a legacy code page (437, 1252) shows as mojibake, as curl's output does. Check the first two, and build decision 42: while `inu` runs on a Windows console, set its output code page to UTF-8 and restore the original on exit.
-  - A footprint harness covering both binaries: CLI cold overhead and size; GUI cold start, idle working set, and working set after loading the 20 MB response.
-
-  *Acceptance:*
-  - All six binaries build with zero AOT warnings.
-  - The footprint report is attached to the CI run, and the measured baselines are recorded in DECISIONS.
-  - CI fails on a regression of more than 15%.
-  - **Maintainer go/no-go:** after this merges, run the artifacts on the oldest machines, the GUI against Bruno and the CLI against curl.
 
 ### M7: `inu open` handoff
 
@@ -172,6 +156,7 @@ None right now.
 
 ## Done
 
+- M6 Release builds and footprint harness: a CI `release` job per platform (linux-x64, win-x64, osx-arm64, osx-x64) that tests, publishes with zero AOT warnings, packages, measures, and attaches the archive; `INU` with `inu` in `bin/`, and `INU.app` with it in `Contents/MacOS/bin`, ad-hoc signed; `scripts/publish-aot.sh` and `package.sh`, `make package` and `make footprint`; `bench/Inu.Footprint` and `INU --footprint`, with baselines per platform and a 15% gate; decision 42's UTF-8 code page; the built `inu` tested on a real Windows console through ConPTY; the suite passing on Windows and macOS (LF checkouts, platform separators in `HistoryLocation`); the stall tests' probe warm-up and their bar on shared runners, and what CI allows on slow runners (72–79).
 - M19 Response bodies over 8 MB in a temporary file: `MessageBody` (bytes or a file read by offset), the engine's 8 MB `BodyBuffer` in pooled segments, decoding a part at a time, `TempFileFailed`, files unlinked at once (delete-on-close on Windows) with leftovers swept at start, the CLI streaming to stdout and `-o` and pretty-printing in two passes, history hashing and copying in parts and reading bodies over 8 MB from their files, the GUI's response owning its body until nothing reads it, `JsonFormatter` over chunks, "Load full" capped at 8 MB (69–71).
 - M5 Large and awkward responses: Core's body pipeline (`BodyPresenter`, the CLI's formatter shared as `JsonFormatter`), pretty by default with Raw, 2 MB previews and Load full up to 200,000 lines, charsets by BOM then label then UTF-8, a `hexdump -C` view and Save to file, per-line JSON colouring, documents loaded in slices, AvaloniaEdit's text area without its `Document.Text` watermark binding, large pastes kept out of the request editor, `BodyPresenterBenchmarks` (66–68).
 - M4 GUI first slice: request editor with every header a row (Host and Content-Length following the request), response pane, live history sidebar over `PRAGMA data_version`, history entries reopened and re-sent byte for byte, Ctrl/Cmd+Enter, the keep-full-bodies setting in `settings.json`, the dispatcher-stall probe (57–62).

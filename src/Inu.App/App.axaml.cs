@@ -22,6 +22,12 @@ public sealed partial class App : Application
             window.Opened += async (_, _) => await viewModel.StartAsync();
             desktop.ShutdownRequested += async (_, _) => await viewModel.DisposeAsync();
             desktop.MainWindow = window;
+
+            // Only for the footprint harness (decision 73); the window is the same either way.
+            if (FootprintProbe.IsRequested(desktop.Args))
+            {
+                FootprintProbe.Attach(window, viewModel, desktop);
+            }
         }
 
         base.OnFrameworkInitializationCompleted();

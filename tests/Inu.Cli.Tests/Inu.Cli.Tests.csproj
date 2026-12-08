@@ -1,7 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- LibraryImport's generated marshalling for the Windows pseudoconsole (WindowsPseudoConsole) is unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Inu.Cli\Inu.Cli.csproj" />
     <ProjectReference Include="..\Inu.Testing\Inu.Testing.csproj" />
+    <!-- Runs the built inu on a Windows pseudoconsole and reports the code page (WindowsConsoleTests). -->
+    <ProjectReference Include="..\Inu.ConsoleProbe\Inu.ConsoleProbe.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -11,9 +11,11 @@
     <Project Path="tests/Inu.Architecture.Tests/Inu.Architecture.Tests.csproj" />
     <Project Path="tests/Inu.Testing/Inu.Testing.csproj" />
     <Project Path="tests/Inu.HistoryProbe/Inu.HistoryProbe.csproj" />
+    <Project Path="tests/Inu.ConsoleProbe/Inu.ConsoleProbe.csproj" />
   </Folder>
   <Folder Name="/bench/">
     <Project Path="bench/Inu.Bench/Inu.Bench.csproj" />
+    <Project Path="bench/Inu.Footprint/Inu.Footprint.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path="global.json" />

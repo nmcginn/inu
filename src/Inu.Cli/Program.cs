@@ -7,9 +7,12 @@ using Inu.Core.History;
 using var cancel = new CancellationTokenSource();
 var interrupts = 0;
 
+// On a Windows console, UTF-8 while inu runs, and the shell's code page back afterwards (decision 42).
+using var utf8Console = OperatingSystem.IsWindows() ? WindowsConsole.UseUtf8Output() : null;
+
 // The first Ctrl+C cancels the request, and inu exits 130 as soon as the engine returns (within
-// 100 ms). A second one falls through to the default handler, which ends the process at once.
-// PosixSignal.SIGINT is Ctrl+C on Windows too.
+// 100 ms). A second one falls through to the default handler, which ends the process at once, so
+// the console's code page goes back first. PosixSignal.SIGINT is Ctrl+C on Windows too.
 using var sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, context =>
 {
     if (Interlocked.Increment(ref interrupts) == 1)
@@ -17,7 +20,14 @@ using var sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, context =>
         context.Cancel = true;
         cancel.Cancel();
     }
+    else
+    {
+        utf8Console?.Restore();
+    }
 });
+
+// Ctrl+Break ends inu at once, as it ends curl; the code page goes back first.
+using var sigquit = utf8Console is null ? null : PosixSignalRegistration.Create(PosixSignal.SIGQUIT, _ => utf8Console.Restore());
 
 using var stdout = Console.OpenStandardOutput();
 using var stderr = Console.OpenStandardError();

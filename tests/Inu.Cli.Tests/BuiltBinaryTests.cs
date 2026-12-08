@@ -177,6 +177,87 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
     }
 
     [Fact]
+    public async Task A_killed_inu_leaves_no_temporary_body_file_behind()
+    {
+        // Decision 70: unlinked at once on macOS and Linux, delete-on-close on Windows, so even a
+        // kill, which runs none of inu's own clean-up, leaves nothing.
+        fixture.Server.Route("/built/killed", async context =>
+        {
+            var part = new byte[1024 * 1024];
+            for (var i = 0; i < 9; i++)
+            {
+                await context.Response.Body.WriteAsync(part, context.RequestAborted);
+            }
+
+            await context.Response.Body.FlushAsync(context.RequestAborted);
+            await Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
+        });
+        var home = TempDirectory.CreateEmpty();
+        var spillDirectory = Path.Join(TempOf(home), "inu");
+
+        using var process = Process.Start(StartInfoWithHome(home, "send", "-o", Path.Join(home, "out.bin"), fixture.Server.Url("/built/killed")))!;
+        process.StandardInput.Close();
+        var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        // Only Windows shows the file by name while it is open; elsewhere the open handle is the
+        // only way to it, so the test waits for the process to hold one.
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!HoldsBodyFile(process, spillDirectory))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "inu never opened a temporary body file.");
+            Assert.False(process.HasExited, $"inu exited {(process.HasExited ? process.ExitCode : 0)} before the body spilled: {(process.HasExited ? await stderr : "")}");
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        process.Kill();
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        await AssertEmptiesAsync(spillDirectory);
+    }
+
+    /// <summary>
+    /// Waits up to 5 seconds for <paramref name="directory"/> to have no files. Windows deletes a
+    /// delete-on-close file when the last handle to it closes, and a virus scanner may hold one for
+    /// a moment after inu's are gone; a file still there after that was left behind.
+    /// </summary>
+    internal static async Task AssertEmptiesAsync(string directory)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (Directory.EnumerateFiles(directory).Any() && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        var left = Directory.EnumerateFiles(directory).Select(Path.GetFileName).ToList();
+        Assert.True(left.Count == 0, $"Left behind in {directory}: {string.Join(", ", left)}");
+    }
+
+    /// <summary>Whether the process has a temporary body file open: by name on Windows, through /proc on Linux, by the folder alone on macOS.</summary>
+    private static bool HoldsBodyFile(Process process, string spillDirectory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Directory.Exists(spillDirectory) && Directory.EnumerateFiles(spillDirectory, "*.inu-body").Any();
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                return Directory.EnumerateFileSystemEntries($"/proc/{process.Id}/fd")
+                    .Select(fd => new FileInfo(fd).LinkTarget)
+                    .Any(target => target?.Contains(".inu-body", StringComparison.Ordinal) == true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        // macOS has no /proc; the folder is made just before the first file.
+        return Directory.Exists(spillDirectory);
+    }
+
+    [Fact]
     public async Task Two_built_inu_processes_sending_at_once_while_a_third_lists_lose_no_history_and_print_no_busy_error()
     {
         const int SendsEach = 12;
@@ -290,6 +371,9 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
 
     private static ProcessStartInfo StartInfo(params string[] args) => StartInfoWithHome(TempDirectory.CreateEmpty(), args);
 
+    /// <summary>The temporary directory <see cref="StartInfoWithHome"/> gives inu: its body files go in <c>inu</c> inside it.</summary>
+    internal static string TempOf(string home) => Path.Join(home, "temp");
+
     /// <summary>
     /// The built inu with its data directory pointed at <paramref name="home"/> on every platform
     /// (XDG_DATA_HOME on Linux, HOME on macOS, LOCALAPPDATA on Windows), so its history lands
@@ -315,10 +399,14 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         start.Environment["XDG_DATA_HOME"] = home;
         start.Environment["HOME"] = home;
         start.Environment["LOCALAPPDATA"] = home;
-        // A body over 8 MB spills to the temporary directory (decision 70): a test one, never the real one.
-        start.Environment["TMPDIR"] = home;
-        start.Environment["TEMP"] = home;
-        start.Environment["TMP"] = home;
+        // A body over 8 MB spills to the temporary directory (decision 70): a test one, never the
+        // real one, and not home itself, where Windows's case-blind INU (history) and inu
+        // (temporary files) would be one folder.
+        var temp = TempOf(home);
+        Directory.CreateDirectory(temp);
+        start.Environment["TMPDIR"] = temp;
+        start.Environment["TEMP"] = temp;
+        start.Environment["TMP"] = temp;
         start.Environment.Remove("INU_NO_HISTORY");
 
         // The machine's proxy variables would send these loopback requests somewhere else, or

@@ -140,19 +140,30 @@ public sealed class ExitCodeTests(ServerFixture fixture)
             arrived.TrySetResult();
             await Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
         });
-        using var ctrlC = new CancellationTokenSource();
+        // The same path once first, untimed, as the stall tests do (decision 62): a cancelled send is
+        // saved to history (decision 52), and the first save in a JIT-compiled test host spends
+        // 100 to 300 ms compiling SQLite's path, which the AOT-compiled inu never pays.
+        await CancelMidResponseAsync(arrived);
+        arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        var (run, elapsedMs) = await CancelMidResponseAsync(arrived);
+
+        Assert.Equal(ExitCodes.Cancelled, run.ExitCode);
+        Assert.Empty(run.StdoutBytes);
+        Assert.Empty(run.StderrBytes);
+        Assert.True(elapsedMs <= 100, $"Cancelling took {elapsedMs} ms.");
+    }
+
+    /// <summary>Sends to /exit/hang, presses Ctrl+C once the server has the request, and times how long the send takes to return.</summary>
+    private async Task<(CliRun Run, long ElapsedMs)> CancelMidResponseAsync(TaskCompletionSource arrived)
+    {
+        using var ctrlC = new CancellationTokenSource();
         var running = Cli.Piped.RunAsync(ctrlC.Token, "send", Server.Url("/exit/hang"));
         await arrived.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         var clock = Stopwatch.StartNew();
         await ctrlC.CancelAsync();
         var run = await running;
-        clock.Stop();
-
-        Assert.Equal(ExitCodes.Cancelled, run.ExitCode);
-        Assert.Empty(run.StdoutBytes);
-        Assert.Empty(run.StderrBytes);
-        Assert.True(clock.ElapsedMilliseconds <= 100, $"Cancelling took {clock.ElapsedMilliseconds} ms.");
+        return (run, clock.ElapsedMilliseconds);
     }
 
     [Fact]

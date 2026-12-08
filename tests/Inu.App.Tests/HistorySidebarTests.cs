@@ -26,7 +26,7 @@ public sealed class HistorySidebarTests(ServerFixture fixture)
         await WaitUntilAsync(() => vm.History.Items.Any(i => i.Url.Contains("from-another-process", StringComparison.Ordinal)), timeoutMs: 5_000, because: "the probe's row");
         var seenAfter = exited.Elapsed;
 
-        Assert.True(seenAfter < TimeSpan.FromSeconds(1.5), $"the row appeared {seenAfter.TotalMilliseconds:0} ms after the writing process exited");
+        Assert.True(seenAfter < CiBudgets.CliRequestInGui, $"the row appeared {seenAfter.TotalMilliseconds:0} ms after the writing process exited (PLAN §4.9: 1,500 ms; {CiBudgets.CliRequestInGui.TotalMilliseconds:0} ms allowed on CI, decision 79)");
         var item = Assert.Single(vm.History.Items);
         Assert.Equal("CLI", item.SourceText);
         Assert.Equal("POST", item.Method);
