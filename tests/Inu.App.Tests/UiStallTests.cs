@@ -126,7 +126,6 @@ public sealed class UiStallTests(ServerFixture fixture)
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
         AssertNoStall(probe);
         Report("trickling response", probe);
-        Frames.Measured($"EXPERIMENT trickle: {probe.Samples} samples over {clock.ElapsedMilliseconds} ms");
         window.Close();
     }
 
@@ -185,7 +184,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         loading.Mark("started");
         await WaitUntilAsync(() => vm.History.Items.Count == HistoryViewModel.ListedEntries, because: "the sidebar to fill");
         loading.Mark("listed");
-        await WaitUntilAsync(() => loading.Samples > 50, because: "more samples");
+        await loading.SampleOnAsync(50, because: "more samples");
         // A CLI send arriving while the sidebar is full: the reload every send causes, as against
         // the first fill above.
         var reloads = vm.History.Reloads;
@@ -194,7 +193,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         vm.History.PollNow();
         await WaitUntilAsync(() => vm.History.Reloads > reloads, because: "the CLI send in the sidebar");
         loading.Mark("relisted");
-        await WaitUntilAsync(() => loading.Samples > 100, because: "more samples");
+        await loading.SampleOnAsync(50, because: "more samples");
         loading.Dispose();
         Assert.Equal(["http://api.test/from-the-cli", "http://api.test/large"], vm.History.Items.Take(2).Select(i => i.Url));
         Assert.Equal(HistoryViewModel.ListedEntries, vm.History.Items.Count);
@@ -203,7 +202,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         probe.Mark("open");
         await vm.OpenEntryCommand.ExecuteAsync(vm.History.Items[1]);
         probe.Mark("opened");
-        await WaitUntilAsync(() => probe.Samples > 50, because: "more samples");
+        await probe.SampleOnAsync(50, because: "more samples");
         probe.Dispose();
         Report("1,000-entry sidebar loading", loading);
         AssertNoStall(loading, "loading the sidebar");

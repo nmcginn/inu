@@ -20,7 +20,7 @@ internal sealed partial class ProbeTimer : IDisposable
 
     public ProbeTimer()
     {
-        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("INU_PROBE_PLAIN_SLEEP") != "1")
+        if (OperatingSystem.IsWindows())
         {
             // Zero on Windows before 10 version 1803, which has no high-resolution timers: then
             // the probe sleeps as before.

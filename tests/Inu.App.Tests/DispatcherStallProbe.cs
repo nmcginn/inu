@@ -27,8 +27,6 @@ public sealed class DispatcherStallProbe : IDisposable
     private volatile bool _stopping;
     private long _worstTicks;
     private int _samples;
-    // EXPERIMENT: every job's post and run times, and which thread ran it.
-    public System.Collections.Concurrent.ConcurrentQueue<string> ExperimentJobs { get; } = new();
     private int _outstanding;
 
     /// <summary>When the probe's own thread last ran, and the longest it went without running while a job was out.</summary>
@@ -60,6 +58,19 @@ public sealed class DispatcherStallProbe : IDisposable
 
     /// <summary>How many probe jobs ran, warm-up included: enough to trust <see cref="WorstStall"/>.</summary>
     public int Samples => Volatile.Read(ref _samples);
+
+    /// <summary>
+    /// Waits for <paramref name="count"/> more samples than the probe has taken when called. Call it
+    /// after the step being measured and before reading the probe: one job is out at a time, so the
+    /// one queued behind the step's last stall has run by then. Waiting for a total instead can
+    /// return at once when the probe samples quickly, before that job has run, and miss the stall
+    /// (decision 89).
+    /// </summary>
+    public async Task SampleOnAsync(int count, string because)
+    {
+        var seen = Samples;
+        await AppTestKit.WaitUntilAsync(() => Samples >= seen + count, because: because);
+    }
 
     /// <summary>How many separate stalls were longer than <paramref name="limitMs"/> (at least 15 ms).</summary>
     public int StallsOver(double limitMs) => _long.Count(l => l.StallMs > limitMs);
@@ -93,7 +104,6 @@ public sealed class DispatcherStallProbe : IDisposable
                     {
                         var late = _clock.ElapsedTicks - posted;
                         var lateMs = late * 1000.0 / Stopwatch.Frequency;
-                        ExperimentJobs.Enqueue($"posted {posted * 1000.0 / Stopwatch.Frequency:0.0} ran {_clock.Elapsed.TotalMilliseconds:0.0} late {lateMs:0.0} thread {Environment.CurrentManagedThreadId} n {Volatile.Read(ref _samples) + 1}");
                         if (Interlocked.Increment(ref _samples) <= WarmUpSamples)
                         {
                             Volatile.Write(ref _outstanding, 0);
