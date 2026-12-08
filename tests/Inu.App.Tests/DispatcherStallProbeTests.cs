@@ -2,7 +2,12 @@ using Avalonia.Headless.XUnit;
 
 namespace Inu.App.Tests;
 
-/// <summary>The probe can't pass by measuring nothing: it sees a stall that is there, and doesn't invent one.</summary>
+/// <summary>
+/// The probe can't pass by measuring nothing: it sees a stall that is there, and doesn't invent one.
+/// In the stall tests' collection, which runs alone: every headless test shares one UI thread, so
+/// another test's work there would be measured here as a stall that isn't the one under test.
+/// </summary>
+[Collection(nameof(UiStallTests))]
 public sealed class DispatcherStallProbeTests
 {
     [AvaloniaFact]
