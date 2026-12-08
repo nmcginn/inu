@@ -23,6 +23,9 @@ public sealed record HistorySummary(
 /// <summary>Which entries <see cref="HistoryStore.ListAsync"/> returns. Every condition given must hold.</summary>
 public sealed record HistoryFilter
 {
+    /// <summary>The entry with exactly this id, for checking one exists without reading its bodies (<c>inu open</c>).</summary>
+    public string? Id { get; init; }
+
     /// <summary>The host, matched exactly and ignoring case (a Unicode host matches its IDN form).</summary>
     public string? Host { get; init; }
 

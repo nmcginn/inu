@@ -123,6 +123,12 @@ public sealed class HistoryStore
             await using var command = connection.CreateCommand();
             var sql = new StringBuilder(
                 "SELECT id, started_at_ms, source, method, url, host, outcome, status_code, total_ms, response_body_bytes FROM entries WHERE 1 = 1");
+            if (filter.Id is { } id)
+            {
+                sql.Append(" AND id = $id");
+                command.Parameters.AddWithValue("$id", id);
+            }
+
             if (filter.Host is { } host)
             {
                 sql.Append(" AND host = $host");

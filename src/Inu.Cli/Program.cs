@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Inu.Cli;
+using Inu.Core.Handoff;
 using Inu.Core.History;
 
 // The only place the CLI touches the real console, environment, and signals. Everything else
@@ -34,6 +35,7 @@ using var stderr = Console.OpenStandardError();
 using var stdin = Console.OpenStandardInput();
 var stdoutIsTerminal = !Console.IsOutputRedirected;
 
+var historyDirectory = HistoryLocation.DefaultDirectory(HistoryLocation.CurrentPlatform, Environment.GetEnvironmentVariable);
 var host = new CliHost
 {
     Stdout = stdout,
@@ -43,7 +45,9 @@ var host = new CliHost
     StdoutSupportsColor = stdoutIsTerminal && (!OperatingSystem.IsWindows() || WindowsConsole.TryEnableVirtualTerminal()),
     GetEnvironmentVariable = Environment.GetEnvironmentVariable,
     WorkingDirectory = Environment.CurrentDirectory,
-    HistoryDirectory = HistoryLocation.DefaultDirectory(HistoryLocation.CurrentPlatform, Environment.GetEnvironmentVariable),
+    HistoryDirectory = historyDirectory,
+    OpenEndpoint = OpenEndpoint.For(HistoryLocation.CurrentPlatform, Environment.UserName, historyDirectory),
+    BeforeHandingOff = OperatingSystem.IsWindows() ? WindowsConsole.LetAnyWindowComeToTheFront : null,
 };
 
 return await CliApp.RunAsync(args, host, cancel.Token);

@@ -101,4 +101,29 @@ public sealed class HistoryListTests
             ["https://API.test:8443/b"],
             await UrlsAsync(store, new HistoryFilter { Host = "api.test", Status = (400, 499), Since = Noon.AddDays(-1) }));
     }
+
+    [Fact]
+    public async Task An_id_filter_finds_exactly_that_entry_or_nothing()
+    {
+        var store = Store(NewDirectory());
+        var first = await store.SaveAsync(Record(url: "http://api.test/a"));
+        await store.SaveAsync(Record(url: "http://api.test/b"));
+
+        Assert.Equal(["http://api.test/a"], await UrlsAsync(store, new HistoryFilter { Id = first }));
+        Assert.Empty(await store.ListAsync(new HistoryFilter { Id = "00000000" }));
+    }
+
+    [Theory]
+    [InlineData("7f3a2c01", true)]
+    [InlineData("0", true)]
+    [InlineData("00000000000000000000000000000000", true)]
+    [InlineData("000000000000000000000000000000000", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    [InlineData("7F3A2C01", false)]
+    [InlineData("7f3a2c0g", false)]
+    [InlineData(" 7f3a2c01", false)]
+    [InlineData("7f3a-2c01", false)]
+    public void An_id_is_well_formed_when_it_is_1_to_32_lowercase_hex_digits(string? id, bool wellFormed) =>
+        Assert.Equal(wellFormed, HistoryIds.IsWellFormed(id));
 }

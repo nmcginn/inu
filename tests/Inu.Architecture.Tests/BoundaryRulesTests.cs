@@ -154,6 +154,36 @@ public sealed class BoundaryRulesTests
         Assert.Contains(new TypeUsage(FileSystemImplementation, "System.IO.Directory"), core.TypeUsages);
     }
 
+    // The CLI and the GUI talk directly in one place only: the `inu open` pipe, which carries one
+    // message type (decision 81). Pipes belong to Core's handoff, so neither front end can open a
+    // second channel of its own.
+    private const string HandoffNamespace = "Inu.Core.Handoff.";
+
+    private static bool IsPipeType(string type) => type.StartsWith("System.IO.Pipes.", StringComparison.Ordinal);
+
+    [Fact]
+    public void Only_Cores_handoff_uses_pipes()
+    {
+        var core = AssemblyMetadata.Load(Core);
+        var cli = AssemblyMetadata.Load(Cli);
+        var app = AssemblyMetadata.Load(App);
+
+        AssertNone(
+            core.TypeUsages.Where(u => IsPipeType(u.Used) && !u.User.StartsWith(HandoffNamespace, StringComparison.Ordinal)).Select(u => $"{u.User} uses {u.Used}")
+                .Concat(cli.TypeUsages.Concat(app.TypeUsages).Where(u => IsPipeType(u.Used)).Select(u => $"{u.User} uses {u.Used}")),
+            "Pipes are used outside Inu.Core.Handoff; the inu open handoff is the only channel between the front ends");
+    }
+
+    [Fact]
+    public void Cores_handoff_is_where_pipes_are_used()
+    {
+        // The rule above passes vacuously if the handoff moves or stops using pipes.
+        var core = AssemblyMetadata.Load(Core);
+
+        Assert.Contains(core.TypeUsages, u => u.User.StartsWith(HandoffNamespace + "OpenListener", StringComparison.Ordinal) && u.Used == "System.IO.Pipes.NamedPipeServerStream");
+        Assert.Contains(core.TypeUsages, u => u.User.StartsWith(HandoffNamespace + "OpenClient", StringComparison.Ordinal) && u.Used == "System.IO.Pipes.NamedPipeClientStream");
+    }
+
     private static bool IsUiAssembly(string assembly) =>
         UiAssemblyPrefixes.Any(prefix => assembly.StartsWith(prefix, StringComparison.Ordinal));
 

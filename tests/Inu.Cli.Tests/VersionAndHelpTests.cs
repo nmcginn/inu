@@ -68,6 +68,25 @@ public sealed class VersionAndHelpTests
     }
 
     [Fact]
+    public async Task Help_lists_the_open_command()
+    {
+        var run = await CliRun.OfAsync("--help");
+
+        Assert.Contains("inu open [id]", run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("opne")]
+    [InlineData("opem")]
+    public async Task A_mistyped_open_suggests_open(string typo)
+    {
+        var run = await CliRun.OfAsync(typo);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal($"inu: unknown command '{typo}'. Did you mean 'open'? Run 'inu --help' to see what is supported.\n", run.Stderr);
+    }
+
+    [Fact]
     public async Task Help_lists_the_send_command()
     {
         var run = await CliRun.OfAsync("--help");

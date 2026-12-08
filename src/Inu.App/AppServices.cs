@@ -1,3 +1,4 @@
+using Inu.Core.Handoff;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Settings;
@@ -29,6 +30,15 @@ public sealed record AppServices
     /// <summary>Asks where to save a response body: the platform's dialog, or a test's answer.</summary>
     public ISaveFilePicker? SaveFiles { get; init; }
 
+    /// <summary>
+    /// Where the window listens for <c>inu open</c> (decision 81): the user's own endpoint, the same
+    /// one the CLI works out; a fresh one in tests; <c>null</c> to not listen at all.
+    /// </summary>
+    public string? OpenEndpoint { get; init; }
+
+    /// <summary>How often a window that isn't the one <c>inu open</c> reaches checks whether it can be, once the other INU has closed.</summary>
+    public TimeSpan HandoffRetryInterval { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>How often the history list checks for changes (PLAN §4.4: about once a second).</summary>
     public TimeSpan HistoryPollInterval { get; init; } = TimeSpan.FromSeconds(1);
 
@@ -40,6 +50,7 @@ public sealed record AppServices
         var spill = SpillSettings.ForTempDirectory(Path.GetTempPath(), fileSystem);
         var engine = new RequestEngine(new SystemHostResolver(), time, spill);
         var directory = HistoryLocation.DefaultDirectory(HistoryLocation.CurrentPlatform, Environment.GetEnvironmentVariable);
+        var openEndpoint = Core.Handoff.OpenEndpoint.For(HistoryLocation.CurrentPlatform, Environment.UserName, directory);
         if (directory is null)
         {
             var variable = HistoryLocation.CurrentPlatform == HostPlatform.Windows ? "LOCALAPPDATA" : "HOME";
@@ -49,6 +60,7 @@ public sealed record AppServices
                 Spill = spill,
                 Time = time,
                 SaveFiles = new StorageSaveFilePicker(),
+                OpenEndpoint = openEndpoint,
                 Unavailable = $"INU can't tell where to keep history because {variable} isn't set. Requests still send; set {variable} and restart INU to keep them.",
             };
         }
@@ -59,6 +71,7 @@ public sealed record AppServices
             Spill = spill,
             Time = time,
             SaveFiles = new StorageSaveFilePicker(),
+            OpenEndpoint = openEndpoint,
             History = new HistoryStoreOptions { Directory = directory, FileSystem = fileSystem },
             Settings = new SettingsStore(directory, fileSystem),
         };

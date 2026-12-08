@@ -11,15 +11,15 @@ Fire a request from your terminal with the curl flags you already know (`inu sen
 
 犬 (inu) is Japanese for dog. The mascot is a shiba; the artwork is in [`assets/mascot/`](assets/mascot/).
 
-> **Status: early.** `inu send` works: curl's common flags, a byte-exact body on stdout, and pretty JSON on a terminal (`inu send --help` lists the flags). Every send is saved to history, and `inu history` lists it; the desktop app sends requests, browses that history as it grows, and shows large responses without freezing. The code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status: early.** `inu send` works: curl's common flags, a byte-exact body on stdout, and pretty JSON on a terminal (`inu send --help` lists the flags). Every send is saved to history, `inu history` lists it, and `inu open` shows an entry in the desktop app, starting the app if it isn't running. The desktop app sends requests, browses that history as it grows, and shows large responses without freezing. The code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Installing a build
 
 There are no releases yet. Every CI run attaches unsigned builds for Windows (x64) and macOS (Apple silicon and Intel) to its summary page, under **Artifacts**: `inu-win-x64`, `inu-osx-arm64`, `inu-osx-x64`. Each holds the desktop app with the `inu` CLI beside it.
 
-**Windows.** Unzip `inu-<version>-win-x64.zip` wherever you keep tools; you get `INU\INU.exe` and `INU\bin\inu.exe`. Add `INU\bin` to your `PATH` for `inu`. The files aren't signed, so SmartScreen may stop the first launch: choose **More info**, then **Run anyway**. Right-clicking the zip and ticking **Unblock** in its properties before unzipping avoids that.
+**Windows.** Unzip `inu-<version>-win-x64.zip` wherever you keep tools; you get `INU\INU.exe` and `INU\bin\inu.exe`. Add `INU\bin` to your `PATH` for `inu`, and keep it inside `INU`: `inu open` starts the app from the folder above its own. The files aren't signed, so SmartScreen may stop the first launch: choose **More info**, then **Run anyway**. Right-clicking the zip and ticking **Unblock** in its properties before unzipping avoids that.
 
-**macOS.** Unzip `inu-<version>-osx-arm64.zip` (or `osx-x64` on an Intel Mac) and move `INU.app` to `/Applications`. Because the app isn't signed with an Apple Developer ID, macOS refuses to open a downloaded copy; clear the download flag once with `xattr -dr com.apple.quarantine /Applications/INU.app`. For `inu` on your `PATH`, link it from inside the app: `sudo ln -s /Applications/INU.app/Contents/MacOS/bin/inu /usr/local/bin/inu`.
+**macOS.** Unzip `inu-<version>-osx-arm64.zip` (or `osx-x64` on an Intel Mac) and move `INU.app` to `/Applications`. Because the app isn't signed with an Apple Developer ID, macOS refuses to open a downloaded copy; clear the download flag once with `xattr -dr com.apple.quarantine /Applications/INU.app`. For `inu` on your `PATH`, link it from inside the app: `sudo ln -s /Applications/INU.app/Contents/MacOS/bin/inu /usr/local/bin/inu`. `inu open` asks macOS for the app named INU, which it finds in `/Applications` or anywhere you have opened it from before.
 
 ## Development
 

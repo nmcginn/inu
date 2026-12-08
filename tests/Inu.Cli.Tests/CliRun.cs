@@ -1,5 +1,7 @@
 using System.Text;
 using Inu.Cli;
+using Inu.Cli.Open;
+using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Storage;
 using Inu.Testing;
@@ -66,6 +68,18 @@ internal sealed record Cli
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
+    /// <summary>Where <c>inu open</c> looks for a running INU: a fresh endpoint nothing listens on when not set, never the user's own.</summary>
+    public string? OpenEndpoint { get; init; }
+
+    /// <summary>The platform whose launch command <c>inu open</c> builds; the running one when not set.</summary>
+    public HostPlatform? Platform { get; init; }
+
+    public string InuDirectory { get; init; } = "/opt/INU/bin";
+
+    /// <summary>What starting INU does. Never a real launch unless a test asks for one: by default it fails, naming itself.</summary>
+    public Func<GuiLaunchCommand, CancellationToken, Task<string?>> LaunchGui { get; init; } =
+        (command, _) => Task.FromResult<string?>($"the test didn't expect INU to be started ({command}).");
+
     public Task<CliRun> RunAsync(params string[] args) => RunAsync(TestContext.Current.CancellationToken, args);
 
     public async Task<CliRun> RunAsync(CancellationToken cancellationToken, params string[] args)
@@ -87,6 +101,10 @@ internal sealed record Cli
             FileSystem = FileSystem,
             TempDirectory = SystemTempDirectory ?? TempDirectory.CreateEmpty(),
             Time = Time,
+            OpenEndpoint = OpenEndpoint ?? Inu.Testing.HandoffPipes.UniqueEndpoint(),
+            Platform = Platform ?? HistoryLocation.CurrentPlatform,
+            InuDirectory = InuDirectory,
+            LaunchGui = LaunchGui,
         };
         var exitCode = await CliApp.RunAsync(args, host, cancellationToken);
         return new CliRun(exitCode, stdout.ToArray(), stderr.ToArray());

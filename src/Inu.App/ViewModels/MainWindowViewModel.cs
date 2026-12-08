@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Inu.Core;
+using Inu.Core.Handoff;
 using Inu.Core.History;
 using Inu.Core.Http;
 
@@ -16,6 +17,9 @@ namespace Inu.App.ViewModels;
 public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, IAsyncDisposable
 {
     private readonly AppServices _services;
+    private readonly CancellationTokenSource _stopListening = new();
+    private Task? _listening;
+    private OpenListener? _listener;
 
     public MainWindowViewModel(AppServices services)
     {
@@ -52,14 +56,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public bool HasOpenError => OpenError is not null;
 
+    /// <summary>
+    /// Whether this window takes <c>inu open</c>'s ids: <c>null</c> until it knows, then listening,
+    /// or not because another INU of this user's already does (decision 81).
+    /// </summary>
+    [ObservableProperty]
+    public partial OpenListenStatus? Handoff { get; private set; }
+
+    /// <summary>Raised when <c>inu open</c> hands this window an id: the window comes to the front.</summary>
+    public event EventHandler? ActivationRequested;
+
     public RequestEngine Engine => _services.Engine;
 
     public TimeProvider Time => _services.Time;
 
     public ISaveFilePicker? SaveFiles => _services.SaveFiles;
 
-    /// <summary>Loads settings and starts watching history. Called once the window is open, so neither delays it.</summary>
-    public async Task StartAsync()
+    /// <summary>
+    /// Loads settings, starts watching history, and starts listening for <c>inu open</c>. Called
+    /// once the window is open, so none of it delays the window.
+    /// </summary>
+    /// <param name="openId">The entry INU was started on (<c>INU --open &lt;id&gt;</c>), opened once the rest is going.</param>
+    public async Task StartAsync(string? openId = null)
     {
         if (_services.Spill is { } spill)
         {
@@ -68,8 +86,56 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         History.Start();
+        if (_services.OpenEndpoint is { } endpoint && _listening is null)
+        {
+            var fileSystem = _services.History?.FileSystem ?? new Core.Storage.PhysicalFileSystem();
+            _listening = Task.Run(() => ListenAsync(endpoint, fileSystem, _stopListening.Token));
+        }
+
         await Settings.LoadAsync().ConfigureAwait(true);
+        if (openId is not null)
+        {
+            await OpenHistoryIdAsync(openId).ConfigureAwait(true);
+        }
     }
+
+    /// <summary>
+    /// Off the UI thread: becomes the window <c>inu open</c> hands ids to, or, while another INU
+    /// is, checks again every <see cref="AppServices.HandoffRetryInterval"/> and takes over once it
+    /// closes. Otherwise <c>inu open</c> would find nothing listening and, on macOS, bring this
+    /// INU forward without the id (decision 81).
+    /// </summary>
+    private async Task ListenAsync(string endpoint, Core.Storage.IFileSystem fileSystem, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (true)
+            {
+                var result = await OpenListener.StartAsync(endpoint, fileSystem, OnHandedOff, cancellationToken).ConfigureAwait(false);
+                _listener = result.Listener;
+                Dispatcher.UIThread.Post(() => Handoff = result.Status);
+                if (result.Status != OpenListenStatus.AlreadyListening)
+                {
+                    // Listening, or failed in a way that waiting won't mend (the data directory can't be made).
+                    return;
+                }
+
+                await Task.Delay(_services.HandoffRetryInterval, _services.Time, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Closing.
+        }
+    }
+
+    /// <summary>On the listener's thread: an id from <c>inu open</c>, opened on the UI thread.</summary>
+    private void OnHandedOff(string id) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            ActivationRequested?.Invoke(this, EventArgs.Empty);
+            await OpenHistoryIdAsync(id).ConfigureAwait(true);
+        });
 
     public async Task<HistorySaveResult?> SaveAsync(HistoryRecord record)
     {
@@ -141,14 +207,27 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     /// unchanged is selected instead of opened twice.
     /// </summary>
     [RelayCommand]
-    private async Task OpenEntryAsync(HistoryItemViewModel? item)
+    private Task OpenEntryAsync(HistoryItemViewModel? item) => item is null ? Task.CompletedTask : OpenHistoryIdAsync(item.Id);
+
+    /// <summary>
+    /// Opens the entry with this id, from the sidebar, from <c>inu open</c>, or from <c>--open</c>.
+    /// An id that isn't one, or that history no longer has, is shown as an error, never thrown.
+    /// </summary>
+    public async Task OpenHistoryIdAsync(string id)
     {
-        if (item is null || _services.History is not { } options)
+        ArgumentNullException.ThrowIfNull(id);
+        if (!HistoryIds.IsWellFormed(id))
+        {
+            OpenError = $"INU was asked to open '{id}', which isn't a history id. Ids are 8 characters of 0-9 and a-f, as inu history lists them.";
+            return;
+        }
+
+        if (_services.History is not { } options)
         {
             return;
         }
 
-        var existing = Tabs.FirstOrDefault(t => t.HistoryId == item.Id && !t.IsSending);
+        var existing = Tabs.FirstOrDefault(t => t.HistoryId == id && !t.IsSending);
         if (existing is not null)
         {
             SelectedTab = existing;
@@ -156,12 +235,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         var store = new HistoryStore(options);
-        var got = await Task.Run(() => store.GetAsync(item.Id, CancellationToken.None)).ConfigureAwait(true);
+        var got = await Task.Run(() => store.GetAsync(id, CancellationToken.None)).ConfigureAwait(true);
         if (!got.Succeeded || got.Entry is null)
         {
             OpenError = got.Error is { } error
-                ? $"Couldn't open history entry {item.Id}: {error}"
-                : $"History entry {item.Id} is no longer in history. It may have been pruned to keep history within its limits.";
+                ? $"Couldn't open history entry {id}: {error}"
+                : $"History entry {id} is no longer in history. It may have been pruned to keep history within its limits.";
             return;
         }
 
@@ -208,6 +287,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         await History.DisposeAsync().ConfigureAwait(false);
+
+        // Stop listening, so the next INU can (on macOS and Linux this deletes the socket file).
+        await _stopListening.CancelAsync().ConfigureAwait(false);
+        if (_listening is not null)
+        {
+            await _listening.ConfigureAwait(false);
+        }
+
+        if (_listener is not null)
+        {
+            await _listener.DisposeAsync().ConfigureAwait(false);
+        }
+
+        _stopListening.Dispose();
     }
 
     private static bool IsUntouched(RequestTabViewModel tab) =>

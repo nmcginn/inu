@@ -1,3 +1,5 @@
+using Inu.Cli.Open;
+using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Storage;
 
@@ -50,4 +52,23 @@ public sealed class CliHost
     public string TempDirectory { get; init; } = Path.GetTempPath();
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// Where a running INU listens for <c>inu open</c> (<c>OpenEndpoint</c>, decision 81): from
+    /// <c>Program</c> the user's own, in tests a fresh one. <c>null</c> when there is none to
+    /// reach, and <c>inu open</c> starts INU instead.
+    /// </summary>
+    public string? OpenEndpoint { get; init; }
+
+    /// <summary>Which operating system's launch command <c>inu open</c> builds (decision 26).</summary>
+    public HostPlatform Platform { get; init; } = HistoryLocation.CurrentPlatform;
+
+    /// <summary>The folder inu runs from: <c>bin/</c> in an install, with INU in the folder above (decision 26).</summary>
+    public string InuDirectory { get; init; } = AppContext.BaseDirectory;
+
+    /// <summary>Starts the GUI and says why it couldn't; tests record the command instead.</summary>
+    public Func<GuiLaunchCommand, CancellationToken, Task<string?>> LaunchGui { get; init; } = GuiLaunch.RunAsync;
+
+    /// <summary>Called just before <c>inu open</c> hands an id over or starts INU: on Windows, lets INU come to the front.</summary>
+    public Action? BeforeHandingOff { get; init; }
 }
