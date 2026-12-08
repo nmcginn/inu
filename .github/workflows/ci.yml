@@ -59,18 +59,18 @@ jobs:
         with:
           global-json-file: global.json
 
-      # The check job runs the suite on Linux. One test project at a time (-m:1), so another
-      # assembly's 200 MB tests don't share the CPU with the timing tests, and the UI-stall tests
-      # in a process of their own, so the garbage of the 90 tests before them isn't on the heap
-      # their collections pause for (decision 75).
+      # The check job runs the suite on Linux, in parallel. These runners have 3 or 4 slow cores,
+      # so here one test at a time: one project at a time (-m:1) with its collections in turn, so
+      # no other test's 200 MB body shares the CPU with a timeout or cancellation being timed; and
+      # the UI-stall tests in a process of their own, so the garbage of the 90 tests before them
+      # isn't on the heap their collections pause for (decision 75).
       - name: Test on ${{ runner.os }}
         if: runner.os != 'Linux'
         continue-on-error: true # WIP-REMOVE: gathering data
-        timeout-minutes: 30
+        timeout-minutes: 40
         run: |
           dotnet build Inu.slnx -warnaserror
-          dotnet test tests/Inu.Cli.Tests --no-build --filter "FullyQualifiedName~Diag" --logger "console;verbosity=detailed" # WIP-REMOVE
-          dotnet test Inu.slnx --no-build -m:1 --filter "FullyQualifiedName!~UiStallTests"
+          dotnet test Inu.slnx --no-build -m:1 --filter "FullyQualifiedName!~UiStallTests" -- xUnit.ParallelizeTestCollections=false
           dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests"
 
       # NativeAOT needs clang and zlib headers on Linux (ubuntu-latest ships both), the Xcode

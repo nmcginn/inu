@@ -93,7 +93,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
 
         var home = TempDirectory.CreateEmpty();
         using var console = StartOnConsoleWithHome(437, home, "send", "-o", Path.Join(home, "out.bin"), fixture.Server.Url("/console/spill"));
-        var spillDirectory = Path.Join(home, "inu");
+        var spillDirectory = Path.Join(BuiltBinaryTests.TempOf(home), "inu");
         // On Windows the file has a name until it is closed, so the test can see it's really there.
         await WaitUntilAsync(() => Directory.Exists(spillDirectory) && Directory.EnumerateFiles(spillDirectory, "*.inu-body").Any(), "a temporary body file to appear");
         console.PressCtrlC();

@@ -193,7 +193,7 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
             await Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
         });
         var home = TempDirectory.CreateEmpty();
-        var spillDirectory = Path.Join(home, "inu");
+        var spillDirectory = Path.Join(TempOf(home), "inu");
 
         using var process = Process.Start(StartInfoWithHome(home, "send", "-o", Path.Join(home, "out.bin"), fixture.Server.Url("/built/killed")))!;
         process.StandardInput.Close();
@@ -354,6 +354,9 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
 
     private static ProcessStartInfo StartInfo(params string[] args) => StartInfoWithHome(TempDirectory.CreateEmpty(), args);
 
+    /// <summary>The temporary directory <see cref="StartInfoWithHome"/> gives inu: its body files go in <c>inu</c> inside it.</summary>
+    internal static string TempOf(string home) => Path.Join(home, "temp");
+
     /// <summary>
     /// The built inu with its data directory pointed at <paramref name="home"/> on every platform
     /// (XDG_DATA_HOME on Linux, HOME on macOS, LOCALAPPDATA on Windows), so its history lands
@@ -379,10 +382,14 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         start.Environment["XDG_DATA_HOME"] = home;
         start.Environment["HOME"] = home;
         start.Environment["LOCALAPPDATA"] = home;
-        // A body over 8 MB spills to the temporary directory (decision 70): a test one, never the real one.
-        start.Environment["TMPDIR"] = home;
-        start.Environment["TEMP"] = home;
-        start.Environment["TMP"] = home;
+        // A body over 8 MB spills to the temporary directory (decision 70): a test one, never the
+        // real one, and not home itself, where Windows's case-blind INU (history) and inu
+        // (temporary files) would be one folder.
+        var temp = TempOf(home);
+        Directory.CreateDirectory(temp);
+        start.Environment["TMPDIR"] = temp;
+        start.Environment["TEMP"] = temp;
+        start.Environment["TMP"] = temp;
         start.Environment.Remove("INU_NO_HISTORY");
 
         // The machine's proxy variables would send these loopback requests somewhere else, or

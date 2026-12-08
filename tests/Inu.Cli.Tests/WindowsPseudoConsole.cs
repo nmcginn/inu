@@ -177,8 +177,18 @@ internal sealed partial class WindowsPseudoConsole : IDisposable
         _process.Dispose();
     }
 
-    /// <summary>Text without CSI (colours, cursor moves, erasing), OSC (titles), or other escapes.</summary>
-    internal static string StripVt(string output) => VtSequence().Replace(output, "");
+    /// <summary>
+    /// Text without CSI (colours, cursor moves, erasing), OSC (titles), or other escapes. ConPTY
+    /// draws a run of spaces as a cursor-forward move, so those become the spaces they stand for.
+    /// </summary>
+    internal static string StripVt(string output)
+    {
+        var spaced = CursorForward().Replace(output, m => new string(' ', m.Groups[1].Length == 0 ? 1 : int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
+        return VtSequence().Replace(spaced, "");
+    }
+
+    [GeneratedRegex(@"\x1b\[([0-9]*)C")]
+    private static partial Regex CursorForward();
 
     [GeneratedRegex(@"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78])")]
     private static partial Regex VtSequence();
