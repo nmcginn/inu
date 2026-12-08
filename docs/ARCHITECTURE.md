@@ -25,11 +25,10 @@ src/
       ContentDecoder.cs     #     gzip, deflate, br; anything else left as received, with a note
       RedirectRewriter.cs   #     the next hop's request when following a redirect
       SendResult.cs, Exchange.cs, ReceivedResponse.cs, PhaseTimings.cs, SendOutcome.cs, SendOptions.cs
-      SensitiveHeaders.cs   #     Authorization, Proxy-Authorization, Cookie: never stored or printed in plain text
+      SensitiveHeaders.cs   #     Authorization, Proxy-Authorization, Cookie: redacted from --json-result
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50)
-    Secrets/                #   ISecretStore; UnavailableSecretStore keeps nothing until M16 (decision 51)
     History/                #   the shared history store (decisions 48, 49):
-      HistoryStore.cs       #     save (bodies, secrets, one transaction, retention), list with filters, get one entry
+      HistoryStore.cs       #     save (bodies, one transaction, retention), list with filters, get one entry
       HistorySchema.cs      #     the SQLite tables and triggers, schema version 1
       HistoryDetail.cs      #     the per-entry JSON: options, request, every hop (Utf8JsonWriter / JsonDocument)
       HistoryLocation.cs    #     the platform data directory
@@ -59,10 +58,10 @@ tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
                             #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
-                            #   InMemorySecretStore, FullDiskFileSystem
+                            #   FullDiskFileSystem
   Inu.HistoryProbe/         # a console app the concurrency test runs as separate writer and reader processes
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
-                            #   (round-trips, secrets scans, retention, failures, filters, multi-process concurrency)
+                            #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency)
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT)
   Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured)
@@ -104,7 +103,7 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 
 - **Engine (Core):** in-process Kestrel on loopback (`Inu.Testing.LoopbackServer`) with an endpoint per awkward case; `/echo` returns the raw request as received, so header case, order, duplicates, and bodies are asserted byte for byte. `RawServer` scripts the responses Kestrel won't send (mixed-case duplicate headers, bare LF, truncation, garbage) and records requests Kestrel would reject. Timeouts, cancellation (≤ 100 ms), trickling chunked responses, redirect loops, and TLS failures with a generated self-signed certificate. DNS goes through `FakeHostResolver`, so no query leaves the machine.
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
-- **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable directory, and a scan of everything written proving no secret value appears.
+- **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **Collections:** golden round-trip tests over `fixtures/bruno`; output must equal input byte for byte, including blocks INU doesn't understand.
 - **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels; a dispatcher-stall probe fails any test that blocks the UI thread for 50 ms or more.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.

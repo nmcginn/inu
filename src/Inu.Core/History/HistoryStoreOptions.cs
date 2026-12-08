@@ -1,5 +1,3 @@
-using Inu.Core.Http;
-using Inu.Core.Secrets;
 using Inu.Core.Storage;
 
 namespace Inu.Core.History;
@@ -27,11 +25,6 @@ public sealed record HistoryStoreOptions
 
     public IFileSystem FileSystem { get; init; } = new PhysicalFileSystem();
 
-    public ISecretStore Secrets { get; init; } = new UnavailableSecretStore();
-
-    /// <summary>Request headers whose values go to <see cref="Secrets"/> rather than the database, compared ignoring case.</summary>
-    public IReadOnlySet<string> SensitiveHeaderNames { get; init; } = SensitiveHeaders.Default;
-
     public int MaxEntries { get; init; } = DefaultMaxEntries;
 
     public long MaxTotalBytes { get; init; } = DefaultMaxTotalBytes;
@@ -40,7 +33,10 @@ public sealed record HistoryStoreOptions
 
     public int TruncateBodiesOverBytes { get; init; } = DefaultTruncateBodiesOverBytes;
 
-    /// <summary>The user's opt-in to keeping bodies over the truncation limit in full (PLAN §4.4).</summary>
+    /// <summary>
+    /// The user's opt-in to keeping bodies over the truncation limit in full (PLAN §4.4): the CLI's
+    /// <c>INU_HISTORY_FULL_BODIES</c> now, and a GUI setting with M4 (decision 55).
+    /// </summary>
     public bool KeepFullBodies { get; init; }
 
     public int BusyTimeoutMs { get; init; } = DefaultBusyTimeoutMs;

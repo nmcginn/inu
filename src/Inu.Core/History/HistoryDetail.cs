@@ -11,18 +11,14 @@ internal sealed record PreparedBody(string Hash, ReadOnlyMemory<byte> Stored, lo
 /// <summary>
 /// The <c>detail</c> column: one JSON object holding the options, the request, and every hop,
 /// written with <see cref="Utf8JsonWriter"/> and read with <see cref="JsonDocument"/> so nothing
-/// needs reflection (decision 49). Header values of sensitive headers never appear here; a header
-/// carries either <c>value</c>, <c>secret</c> (an index into the secret store under this entry's
-/// id), or <c>withheld: true</c>. Bodies appear as a hash into <c>blobs</c>.
+/// needs reflection (decision 49). Every header is stored with its value as sent, sensitive ones
+/// included (decision 51). Bodies appear as a hash into <c>blobs</c>.
 /// </summary>
 internal static class HistoryDetail
 {
     private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>What the writer needs to know about each sensitive header value: its secret index, or null when withheld.</summary>
-    public delegate int? SecretSlot(string value);
-
-    public static byte[] Write(HistoryRecord record, Func<string, bool> isSensitive, SecretSlot secretSlot, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
+    public static byte[] Write(HistoryRecord record, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
     {
         var buffer = new ArrayBufferWriter<byte>(2048);
         using (var json = new Utf8JsonWriter(buffer, WriterOptions))
@@ -30,13 +26,13 @@ internal static class HistoryDetail
             json.WriteStartObject();
             WriteOptions(json, record.Options);
             json.WritePropertyName("request");
-            WriteRequest(json, record.Request, isSensitive, secretSlot, body);
+            WriteRequest(json, record.Request, body);
             json.WriteStartArray("exchanges");
             foreach (var exchange in record.Result.Exchanges)
             {
                 json.WriteStartObject();
                 json.WritePropertyName("request");
-                WriteRequest(json, exchange.Request, isSensitive, secretSlot, body);
+                WriteRequest(json, exchange.Request, body);
                 json.WriteString("remoteAddress", exchange.RemoteAddress);
                 if (exchange.Response is { } response)
                 {
@@ -86,7 +82,7 @@ internal static class HistoryDetail
         json.WriteEndObject();
     }
 
-    private static void WriteRequest(Utf8JsonWriter json, RequestSpec request, Func<string, bool> isSensitive, SecretSlot secretSlot, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
+    private static void WriteRequest(Utf8JsonWriter json, RequestSpec request, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
     {
         json.WriteStartObject();
         json.WriteString("method", request.Method);
@@ -101,18 +97,7 @@ internal static class HistoryDetail
                 json.WriteString("separator", header.Separator);
             }
 
-            if (!isSensitive(header.Name))
-            {
-                json.WriteString("value", header.Value);
-            }
-            else if (secretSlot(header.Value) is { } slot)
-            {
-                json.WriteNumber("secret", slot);
-            }
-            else
-            {
-                json.WriteBoolean("withheld", true);
-            }
+            json.WriteString("value", header.Value);
 
             json.WriteEndObject();
         }
@@ -228,17 +213,16 @@ internal static class HistoryDetail
     private static IEnumerable<JsonElement> Requests(JsonElement detail) =>
         detail.GetProperty("exchanges").EnumerateArray().Select(e => e.GetProperty("request")).Prepend(detail.GetProperty("request"));
 
-    /// <summary>Reads what <see cref="Write"/> wrote, with bodies and secrets looked up by the caller.</summary>
+    /// <summary>Reads what <see cref="Write"/> wrote, with bodies looked up by the caller.</summary>
     /// <param name="body">The stored bytes for a hash, or <c>null</c> when they are gone.</param>
-    /// <param name="secret">The value of a secret slot, or <c>null</c> when the secret store doesn't have it.</param>
     public static (SendOptions Options, StoredRequest Request, IReadOnlyList<StoredExchange> Exchanges) Read(
-        JsonElement detail, Func<string, ReadOnlyMemory<byte>?> body, Func<int, string?> secret)
+        JsonElement detail, Func<string, ReadOnlyMemory<byte>?> body)
     {
         var options = ReadOptions(detail.GetProperty("options"));
-        var request = ReadRequest(detail.GetProperty("request"), body, secret);
+        var request = ReadRequest(detail.GetProperty("request"), body);
         var exchanges = detail.GetProperty("exchanges").EnumerateArray()
             .Select(e => new StoredExchange(
-                ReadRequest(e.GetProperty("request"), body, secret),
+                ReadRequest(e.GetProperty("request"), body),
                 e.GetProperty("response") is { ValueKind: JsonValueKind.Object } response ? ReadResponse(response, body) : null,
                 ReadTimings(e.GetProperty("timingTicks")),
                 e.GetProperty("remoteAddress").GetString()))
@@ -259,16 +243,13 @@ internal static class HistoryDetail
             .ToHashSet(StringComparer.OrdinalIgnoreCase),
     };
 
-    private static StoredRequest ReadRequest(JsonElement request, Func<string, ReadOnlyMemory<byte>?> body, Func<int, string?> secret)
+    private static StoredRequest ReadRequest(JsonElement request, Func<string, ReadOnlyMemory<byte>?> body)
     {
-        var headers = request.GetProperty("headers").EnumerateArray().Select(h =>
+        var headers = request.GetProperty("headers").EnumerateArray().Select(h => new HttpHeader(
+            h.GetProperty("name").GetString()!,
+            h.GetProperty("value").GetString()!)
         {
-            var name = h.GetProperty("name").GetString()!;
-            var separator = h.TryGetProperty("separator", out var s) ? s.GetString()! : HttpHeader.DefaultSeparator;
-            string? value = h.TryGetProperty("value", out var v) ? v.GetString()
-                : h.TryGetProperty("secret", out var slot) ? secret(slot.GetInt32())
-                : null;
-            return new StoredHeader(new HttpHeader(name, value ?? "") { Separator = separator }, Withheld: value is null);
+            Separator = h.TryGetProperty("separator", out var s) ? s.GetString()! : HttpHeader.DefaultSeparator,
         }).ToList();
 
         return new StoredRequest(

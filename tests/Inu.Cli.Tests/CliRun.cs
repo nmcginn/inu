@@ -1,7 +1,6 @@
 using System.Text;
 using Inu.Cli;
 using Inu.Core.Http;
-using Inu.Core.Secrets;
 using Inu.Core.Storage;
 using Inu.Testing;
 
@@ -59,8 +58,6 @@ internal sealed record Cli
 
     public IFileSystem FileSystem { get; init; } = new PhysicalFileSystem();
 
-    public ISecretStore Secrets { get; init; } = new UnavailableSecretStore();
-
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
     public Task<CliRun> RunAsync(params string[] args) => RunAsync(TestContext.Current.CancellationToken, args);
@@ -82,7 +79,6 @@ internal sealed record Cli
             Resolver = Resolver,
             HistoryDirectory = NoHistoryDirectory ? null : HistoryDirectory ?? TempDirectory.CreateEmpty(),
             FileSystem = FileSystem,
-            Secrets = Secrets,
             Time = Time,
         };
         var exitCode = await CliApp.RunAsync(args, host, cancellationToken);

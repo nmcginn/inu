@@ -9,8 +9,8 @@ namespace Inu.Core.History;
 
 /// <summary>
 /// The history both front ends share (PLAN §4.4): one SQLite database in WAL mode, with large
-/// bodies stored as files beside it and sensitive header values in the secret store (decisions
-/// 48 to 51). Any number of processes may use one directory at once: every write is one short
+/// bodies stored as files beside it (decisions 48 to 51). Requests are kept exactly as sent,
+/// sensitive header values included (decision 51). Any number of processes may use one directory at once: every write is one short
 /// <c>BEGIN IMMEDIATE</c> transaction that waits out the others, and a read never blocks a writer.
 /// </summary>
 /// <remarks>
@@ -42,8 +42,6 @@ public sealed class HistoryStore
 
         var bodies = PrepareBodies(record);
         var tempFiles = new List<string>();
-        // Secrets stored under an id the database doesn't (yet) refer to; deleted unless the entry commits.
-        (string Id, int Count)? unclaimedSecrets = null;
         try
         {
             _options.FileSystem.CreateDirectory(_options.Directory);
@@ -71,19 +69,12 @@ public sealed class HistoryStore
             for (var attempt = 1; ; attempt++)
             {
                 var id = _options.NewId?.Invoke() ?? RandomHex(4);
-                var secrets = await StoreSecretsAsync(id, record, cancellationToken).ConfigureAwait(false);
-                unclaimedSecrets = (id, secrets.Count);
-                var saved = await TryInsertAsync(connection, id, record, bodies, pendingFiles, secrets, cancellationToken).ConfigureAwait(false);
-                if (saved is { } pruned)
+                if (await TryInsertAsync(connection, id, record, bodies, pendingFiles, cancellationToken).ConfigureAwait(false))
                 {
-                    unclaimedSecrets = null;
-                    await DeleteSecretsAsync(pruned).ConfigureAwait(false);
-                    return new HistorySaveResult(id, null, secrets.WithheldNames);
+                    return new HistorySaveResult(id, null);
                 }
 
-                // Another entry already has this id: forget the secrets stored under it and draw again.
-                await DeleteSecretsAsync([(id, secrets.Count)]).ConfigureAwait(false);
-                unclaimedSecrets = null;
+                // Another entry already has this id: draw again.
                 if (attempt == IdAttempts)
                 {
                     return HistorySaveResult.Failed($"couldn't save to history in '{_options.Directory}': no unused entry id after {IdAttempts} tries.");
@@ -105,11 +96,6 @@ public sealed class HistoryStore
             foreach (var temp in tempFiles)
             {
                 TryDelete(temp);
-            }
-
-            if (unclaimedSecrets is { } orphaned)
-            {
-                await DeleteSecretsAsync([orphaned]).ConfigureAwait(false);
             }
         }
     }
@@ -190,7 +176,7 @@ public sealed class HistoryStore
         }
     }
 
-    /// <summary>One entry with its bodies and, where the secret store has them, its secret header values.</summary>
+    /// <summary>One entry, with its bodies.</summary>
     public async Task<HistoryGetResult> GetAsync(string id, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -207,11 +193,10 @@ public sealed class HistoryStore
             HistorySource source;
             SendOutcome outcome;
             string? error;
-            int secretCount;
             string detailText;
             await using (var command = connection.CreateCommand())
             {
-                command.CommandText = "SELECT seq, started_at_ms, source, outcome, error, secret_count, detail FROM entries WHERE id = $id";
+                command.CommandText = "SELECT seq, started_at_ms, source, outcome, error, detail FROM entries WHERE id = $id";
                 command.Parameters.AddWithValue("$id", id);
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
                 if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -224,8 +209,7 @@ public sealed class HistoryStore
                 source = HistoryNames.Source(reader.GetString(2));
                 outcome = HistoryNames.Outcome(reader.GetString(3));
                 error = reader.IsDBNull(4) ? null : reader.GetString(4);
-                secretCount = reader.GetInt32(5);
-                detailText = reader.GetString(6);
+                detailText = reader.GetString(5);
             }
 
             var blobs = new Dictionary<string, ReadOnlyMemory<byte>?>(StringComparer.Ordinal);
@@ -243,17 +227,8 @@ public sealed class HistoryStore
                 }
             }
 
-            var secrets = new string?[secretCount];
-            for (var slot = 0; slot < secretCount; slot++)
-            {
-                secrets[slot] = await _options.Secrets.TryGetAsync(SecretKey(id, slot), cancellationToken).ConfigureAwait(false);
-            }
-
             using var detail = JsonDocument.Parse(detailText);
-            var (options, request, exchanges) = HistoryDetail.Read(
-                detail.RootElement,
-                hash => blobs.GetValueOrDefault(hash),
-                slot => slot >= 0 && slot < secrets.Length ? secrets[slot] : null);
+            var (options, request, exchanges) = HistoryDetail.Read(detail.RootElement, hash => blobs.GetValueOrDefault(hash));
 
             return new HistoryGetResult(
                 new HistoryEntry
@@ -312,84 +287,18 @@ public sealed class HistoryStore
 
     private string BodyPath(string hash) => Path.Join(BodiesDirectory, hash);
 
-    private sealed record StoredSecrets(Dictionary<string, int> Slots, IReadOnlyList<string> WithheldNames)
-    {
-        public int Count => Slots.Count;
-    }
-
     /// <summary>
-    /// Puts each distinct sensitive value into the secret store under this entry's id. A value the
-    /// store refuses is withheld: the database records that it existed, never what it was.
+    /// One transaction: the bodies, the entry, then retention. False when the id is already taken.
     /// </summary>
-    private async Task<StoredSecrets> StoreSecretsAsync(string id, HistoryRecord record, CancellationToken cancellationToken)
-    {
-        var slots = new Dictionary<string, int>(StringComparer.Ordinal);
-        var refused = new HashSet<string>(StringComparer.Ordinal);
-        var withheldNames = new List<string>();
-        foreach (var header in AllRequestHeaders(record).Where(h => IsSensitive(h.Name)))
-        {
-            if (!slots.ContainsKey(header.Value) && !refused.Contains(header.Value))
-            {
-                var slot = slots.Count;
-                if (await _options.Secrets.TrySetAsync(SecretKey(id, slot), header.Value, cancellationToken).ConfigureAwait(false))
-                {
-                    slots[header.Value] = slot;
-                }
-                else
-                {
-                    refused.Add(header.Value);
-                }
-            }
-
-            if (refused.Contains(header.Value) && !withheldNames.Contains(header.Name, StringComparer.OrdinalIgnoreCase))
-            {
-                withheldNames.Add(header.Name);
-            }
-        }
-
-        return new StoredSecrets(slots, withheldNames);
-    }
-
-    private static IEnumerable<HttpHeader> AllRequestHeaders(HistoryRecord record) =>
-        record.Request.Headers.Concat(record.Result.Exchanges.SelectMany(e => e.Request.Headers));
-
-    private bool IsSensitive(string headerName) => _options.SensitiveHeaderNames.Contains(headerName);
-
-    private static string SecretKey(string id, int slot) => $"history/{id}/{slot.ToString(CultureInfo.InvariantCulture)}";
-
-    /// <summary>
-    /// Removes the secrets of entries that are gone. Not cancellable: once the database no longer
-    /// refers to them, stopping halfway would only leave secrets nothing can find.
-    /// </summary>
-    private async Task DeleteSecretsAsync(IEnumerable<(string Id, int Count)> entries)
-    {
-        foreach (var (id, count) in entries)
-        {
-            for (var slot = 0; slot < count; slot++)
-            {
-                await _options.Secrets.DeleteAsync(SecretKey(id, slot), CancellationToken.None).ConfigureAwait(false);
-            }
-        }
-    }
-
-    /// <summary>
-    /// One transaction: the bodies, the entry, then retention. Returns the pruned entries (whose
-    /// secrets the caller deletes after the commit), or <c>null</c> when the id is already taken.
-    /// </summary>
-    private async Task<List<(string Id, int Count)>?> TryInsertAsync(
+    private async Task<bool> TryInsertAsync(
         SqliteConnection connection,
         string id,
         HistoryRecord record,
         Dictionary<ReadOnlyMemory<byte>, PreparedBody> bodies,
         Dictionary<string, string> pendingFiles,
-        StoredSecrets secrets,
         CancellationToken cancellationToken)
     {
-        var detail = HistoryDetail.Write(
-            record,
-            IsSensitive,
-            value => secrets.Slots.TryGetValue(value, out var slot) ? slot : null,
-            body => body.IsEmpty ? null : bodies[body]);
+        var detail = HistoryDetail.Write(record, body => body.IsEmpty ? null : bodies[body]);
         var detailText = Encoding.UTF8.GetString(detail);
 
         var final = record.Result.Response;
@@ -406,7 +315,7 @@ public sealed class HistoryStore
             taken.Parameters.AddWithValue("$id", id);
             if (await taken.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null)
             {
-                return null;
+                return false;
             }
         }
 
@@ -416,9 +325,9 @@ public sealed class HistoryStore
             transaction,
             """
             INSERT INTO entries (id, started_at_ms, source, method, url, host, outcome, status_code, total_ms,
-                                 response_body_bytes, secret_count, record_bytes, error, detail)
+                                 response_body_bytes, record_bytes, error, detail)
             VALUES ($id, $started, $source, $method, $url, $host, $outcome, $status, $total,
-                    $responseBytes, $secretCount, $recordBytes, $error, $detail)
+                    $responseBytes, $recordBytes, $error, $detail)
             RETURNING seq
             """))
         {
@@ -432,7 +341,6 @@ public sealed class HistoryStore
             insert.Parameters.AddWithValue("$status", final is null ? DBNull.Value : final.StatusCode);
             insert.Parameters.AddWithValue("$total", totalMs);
             insert.Parameters.AddWithValue("$responseBytes", final is null ? DBNull.Value : final.DecodedSizeBytes);
-            insert.Parameters.AddWithValue("$secretCount", secrets.Count);
             insert.Parameters.AddWithValue("$recordBytes", detail.Length + Encoding.UTF8.GetByteCount(url) + 128);
             insert.Parameters.AddWithValue("$error", (object?)record.Result.ErrorMessage ?? DBNull.Value);
             insert.Parameters.AddWithValue("$detail", detailText);
@@ -481,18 +389,17 @@ public sealed class HistoryStore
             }
         }
 
-        var pruned = await PruneAsync(connection, transaction, seq, cancellationToken).ConfigureAwait(false);
+        await PruneAsync(connection, transaction, seq, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return pruned;
+        return true;
     }
 
     /// <summary>
     /// Deletes the oldest entries until the store is within both caps (PLAN §4.4), never the entry
     /// just saved, then any body no remaining entry uses. Runs inside the save's transaction.
     /// </summary>
-    private async Task<List<(string Id, int Count)>> PruneAsync(SqliteConnection connection, SqliteTransaction transaction, long newSeq, CancellationToken cancellationToken)
+    private async Task PruneAsync(SqliteConnection connection, SqliteTransaction transaction, long newSeq, CancellationToken cancellationToken)
     {
-        var pruned = new List<(string Id, int Count)>();
         while (true)
         {
             long count, bytes;
@@ -508,17 +415,17 @@ public sealed class HistoryStore
             var excessBytes = Math.Max(0, bytes - _options.MaxTotalBytes);
             if (excessEntries == 0 && excessBytes == 0)
             {
-                return pruned;
+                return;
             }
 
             // Oldest first, each with what deleting it would roughly free (a body another entry
             // shares is counted here but freed only with its last user, hence the outer loop).
-            var victims = new List<(long Seq, string Id, int Secrets)>();
+            var victims = new List<long>();
             await using (var oldest = Command(
                 connection,
                 transaction,
                 """
-                SELECT e.seq, e.id, e.secret_count,
+                SELECT e.seq,
                        e.record_bytes + COALESCE((SELECT SUM(b.size_bytes) FROM entry_blobs l JOIN blobs b ON b.hash = l.hash WHERE l.entry_seq = e.seq), 0)
                 FROM entries e WHERE e.seq <> $new ORDER BY e.started_at_ms, e.seq LIMIT 256
                 """))
@@ -528,23 +435,22 @@ public sealed class HistoryStore
                 long freed = 0;
                 while ((victims.Count < excessEntries || freed < excessBytes) && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    victims.Add((reader.GetInt64(0), reader.GetString(1), reader.GetInt32(2)));
-                    freed += reader.GetInt64(3);
+                    victims.Add(reader.GetInt64(0));
+                    freed += reader.GetInt64(1);
                 }
             }
 
             if (victims.Count == 0)
             {
                 // Only the new entry is left; it stays even if it alone is over the size cap.
-                return pruned;
+                return;
             }
 
             foreach (var victim in victims)
             {
                 await using var delete = Command(connection, transaction, "DELETE FROM entries WHERE seq = $seq");
-                delete.Parameters.AddWithValue("$seq", victim.Seq);
+                delete.Parameters.AddWithValue("$seq", victim);
                 await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                pruned.Add((victim.Id, victim.Secrets));
             }
 
             var unused = new List<(string Hash, bool InFile)>();

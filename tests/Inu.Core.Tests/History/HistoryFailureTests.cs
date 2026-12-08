@@ -49,22 +49,19 @@ public sealed class HistoryFailureTests
     {
         var directory = NewDirectory();
         await Store(directory).SaveAsync(Record());
-        var secrets = new InMemorySecretStore();
-        var store = new HistoryStore(new HistoryStoreOptions { Directory = directory, BusyTimeoutMs = 200, Secrets = secrets });
+        var store = new HistoryStore(new HistoryStoreOptions { Directory = directory, BusyTimeoutMs = 200 });
 
         await using var holder = new SqliteConnection($"Data Source={Path.Join(directory, "history.db")};Pooling=False");
         await holder.OpenAsync(Token);
         await using var hold = holder.BeginTransaction(deferred: false);
         var clock = Stopwatch.StartNew();
-        var saved = await store.SaveAsync(Record(headers: [new("Authorization", "Bearer x")]), Token);
+        var saved = await store.SaveAsync(Record(), Token);
         clock.Stop();
 
         Assert.False(saved.Saved);
         Assert.Contains("stayed locked by another process", saved.Error, StringComparison.Ordinal);
         // Microsoft.Data.Sqlite rounds its own retry budget up to whole seconds.
         Assert.True(clock.ElapsedMilliseconds < 5_000, $"Gave up after {clock.ElapsedMilliseconds} ms.");
-        // The secret it stored before finding the lock is gone again.
-        Assert.Empty(secrets.Contents);
     }
 
     [Fact]

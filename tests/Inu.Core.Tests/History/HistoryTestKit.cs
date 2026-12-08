@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using Inu.Core.History;
 using Inu.Core.Http;
-using Inu.Core.Secrets;
 
 namespace Inu.Core.Tests.History;
 
@@ -15,8 +14,7 @@ internal static class HistoryTestKit
 
     public static string NewDirectory() => Path.Combine(Root, Guid.NewGuid().ToString("N"));
 
-    public static HistoryStore Store(string directory, ISecretStore? secrets = null) =>
-        new(new HistoryStoreOptions { Directory = directory, Secrets = secrets ?? new UnavailableSecretStore() });
+    public static HistoryStore Store(string directory) => new(new HistoryStoreOptions { Directory = directory });
 
     public static CancellationToken Token => TestContext.Current.CancellationToken;
 

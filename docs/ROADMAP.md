@@ -13,10 +13,9 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 Update this at the end of every session.
 
 - Current: M0 to M3 are built; M3 (the history store and `inu history`) is in review. Every `inu send` is saved to a SQLite store shared by both front ends, and `inu history` lists it.
-- Next up: M14, proxy support, then M16, the OS secret stores.
+- Next up: M14, proxy support.
 - Open PRs waiting on review: M3 history store.
-- For the maintainer: two new questions, Q1 (which headers are secret by default) and Q2 (how the user opts into keeping bodies over 8 MB). Neither blocks the next task.
-- Until M16 lands, history keeps a sensitive header's name but never its value (decision 51): nothing secret is written, and an entry sent with `Authorization` can't be re-sent as it was.
+- For the maintainer: Q1 and Q2 from PR #6's review are answered and recorded. History keeps secret headers as sent (decision 51; `CLAUDE.md` and PLAN amended), and `INU_HISTORY_FULL_BODIES` keeps bodies over 8 MB whole, with a GUI setting to follow in M4 (decision 55). No questions are open.
 - Proxy support (M14) is scheduled right after M3, per the maintainer; move it earlier if it is needed sooner.
 - For the maintainer, not blocking: the empty AOT window idles at about 115 MB RSS on linux-x64 under Xvfb, against a 120 MB budget (decision 23). Linux isn't a target, so M6's Windows and macOS numbers are the real test, but it is worth knowing now.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
@@ -25,9 +24,7 @@ Update this at the end of every session.
 
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
 
-**Q1. Which headers are secret by default, and how does a CLI user mark one?** PLAN §4.3 names `Authorization`, `Cookie`, `Proxy-Authorization`, "and any header the user marks sensitive". M3 treats exactly those three as secret (decision 51), but mid-incident traffic often carries keys in `X-Api-Key`, `X-Auth-Token`, `Api-Key`, or `X-Amz-Security-Token`, which are saved in plain text today, and responses carry session tokens in `Set-Cookie`, saved as received. Options: (A) keep the three; marking more waits for the GUI's settings. (B) Add a fixed list of common key headers to the default, and `Set-Cookie` on responses. (C) B, plus a CLI way to mark more, such as `INU_SENSITIVE_HEADERS=X-Foo,X-Bar`. *Recommendation:* B now (it is a list in `SensitiveHeaders`, and a false positive costs only a re-typed value), with the GUI setting as the way to add more. Blocks nothing; the next session after an answer does it.
-
-**Q2. How does the user opt into keeping bodies over 8 MB?** PLAN §4.4 truncates bodies over 8 MB "unless the user opts into keeping them in full". Core has the switch (`HistoryStoreOptions.KeepFullBodies`, decision 49); nothing sets it yet. Options: (A) a GUI setting, read by the CLI from the same place, once M4 has settings; (B) an environment variable such as `INU_HISTORY_FULL_BODIES=1`; (C) a per-send flag (`inu send --save-full-body`). *Recommendation:* A, since this is a standing preference rather than a per-request one, and the GUI is where large bodies get looked at; B as a stopgap only if it is wanted before M4. Blocks nothing.
+None open.
 
 ---
 
@@ -39,7 +36,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   *Needs:* M2. *Scheduled by the maintainer (decision 35):* proxies are needed early, so this sits right after M3.
   - The engine: for an `http://` URL, send the request to the proxy with an absolute-form request target (`GET http://host/path HTTP/1.1`); for `https://`, open a `CONNECT host:port` tunnel, then do TLS to the origin through it. Each is recorded and timed like any other phase, and `-v` shows the `CONNECT` exchange.
   - The CLI, as curl does it: `-x/--proxy <[scheme://][user:password@]host[:port]>`, `--noproxy <hosts>`, `-U/--proxy-user <user:password>`, and the environment variables curl reads: `http_proxy` (lowercase only, as curl, because `HTTP_PROXY` can be set by a CGI request), `https_proxy`/`HTTPS_PROXY`, `ALL_PROXY`/`all_proxy`, and `no_proxy`/`NO_PROXY`. Precedence as in curl: `-x` over the environment, and `--noproxy` over `no_proxy`.
-  - Proxy credentials go in `Proxy-Authorization`, treated as a secret everywhere (redacted in `--json-result`, never in history, shown only by `-v`).
+  - Proxy credentials go in `Proxy-Authorization`: redacted in `--json-result`, and never in stderr or error messages without `-v`; history keeps the header as sent, like any other (decision 51).
   - SOCKS proxies (`socks4://`, `socks5://`, `--socks5`) are refused by name until scheduled.
   - Out of scope here: the GUI's proxy settings, and whether the GUI should follow the operating system's proxy configuration (as browsers do, and curl doesn't). Raise that as a question when the GUI work reaches it.
 
@@ -50,19 +47,6 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   - No proxy password appears in `--json-result`, stderr (without `-v`), or error messages.
   - `make publish-aot` stays warning-free, and a direct send costs no more than before (no proxy lookup work when none is configured).
 
-### M16: OS secret stores
-
-- [ ] **Keep secret header values in Keychain on macOS and DPAPI on Windows, so history entries sent with them can be re-sent.**
-  *Needs:* M3. Split from M3 (decision 51) because neither store can be run or tested on the Linux machine the nightly loop builds on.
-  - An `ISecretStore` over Keychain (Security.framework's `SecItemAdd`, `SecItemCopyMatching`, `SecItemDelete`, through `LibraryImport`, no reflection) and one over DPAPI (`CryptProtectData`, current-user scope, with the ciphertext in a table beside the history it belongs to). Both front ends pick the platform's store; Linux keeps `UnavailableSecretStore`.
-  - A CI job on a macOS and a Windows runner that runs the secret store tests against the real store (this task can't wait for M6's matrix).
-
-  *Acceptance:*
-  - On each platform, a value stored by `inu` reads back in a second process, and is gone after its entry is pruned.
-  - A locked or denied store (Keychain access refused, DPAPI failing) withholds the value with the same warning as today and never writes it anywhere else.
-  - The secrets scan over the history directory still finds nothing, and no secret appears in an error message.
-  - `inu send`'s cold overhead stays within PLAN §4.9 with the store in use; the PR reports the measured cost of one store write.
-
 ### M4: GUI first slice
 
 - [ ] **A desktop window for sending requests and browsing history, including requests sent from the CLI.**
@@ -72,7 +56,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   - A history sidebar fed by the store, polling `data_version`.
   - Opening a history entry into a tab, ready to edit and re-send.
   - Ctrl/Cmd+Enter sends.
-  - An entry whose secret header values were withheld (decision 51, until M16) opens with those headers present and empty, for the user to fill in before re-sending.
+  - A setting to keep history bodies over 8 MB whole, the GUI's half of decision 55. The CLI reads it too, and `INU_HISTORY_FULL_BODIES` overrides it for a run (proposed in decision 55; confirm with the maintainer when this starts).
 
   *Acceptance:*
   - A headless test shows that a row written by a separate process appears in the history view-model within 1.5 s.
@@ -169,7 +153,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   *Acceptance:*
   - Tests cover scope precedence, undefined variables (with the warning), cycles (reported, never looped), and nested references.
   - `inu run` and the GUI send identical requests for the same file and environment.
-  - Secret values never appear in any written collection file or in the history database.
+  - Secret values never appear in any written collection file. History keeps the requests they resolve into as sent (decision 51).
 
 ### M11: Auth
 
@@ -182,7 +166,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   *Acceptance:*
   - The echo fixture verifies the auth header and API-key placement.
   - A fake token endpoint verifies token fetch, caching, and refresh on expiry.
-  - Tokens are treated as secrets under the M3 and M10 rules.
+  - Tokens are never written to collection files and are redacted from `--json-result` (decision 51, and M10's rules).
 
 ### M12: GraphQL (GUI)
 
@@ -208,7 +192,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 ## Done
 
-- M3 History store: SQLite WAL shared by both front ends (Microsoft.Data.Sqlite 10.0.15, AOT-clean), content-addressed bodies with the 256 KB and 8 MB rules, retention caps, sensitive values withheld behind `ISecretStore`, `IFileSystem` and its IL-checked rule, every `inu send` saved after printing, `inu history` with filters and `--json`, `bench/Inu.Bench` (48–54).
+- M3 History store: SQLite WAL shared by both front ends (Microsoft.Data.Sqlite 10.0.15, AOT-clean), content-addressed bodies with the 256 KB and 8 MB rules, retention caps, requests kept exactly as sent (secret headers included, by the maintainer's decision), `INU_HISTORY_FULL_BODIES`, `IFileSystem` and its IL-checked rule, every `inu send` saved after printing, `inu history` with filters and `--json`, `bench/Inu.Bench` (48–55).
 - M0 Bootstrap: SDK 10.0.115 pinned, `make check`/`format`/`run`/`run-cli`/`publish-aot`, architecture tests over IL metadata, `inu --version`, an empty Avalonia 12 window, CI on (21–25).
 - M2 `inu send`: hand-routed commands, the curl-subset parser and curl's default headers, PLAN §4.3's output rules (pretty JSON on a TTY, the binary guard, quiet stderr with `-i`/`-v` on request, `--json-result`), `-H` lines sent as typed, `-X` and the user's headers kept across redirects as in curl, exit codes 0/1/2/3/130, curl options outside the subset refused by name, `fixtures/curl` (31–40, 45–46).
 - M1 Request engine: Core's own HTTP/1.1 engine over sockets and `SslStream` (header case, order, and duplicates exact; nothing added), hand-parsed URLs, curl-style redirects, gzip/deflate/br, full timing, timeouts and cancellation as values; shared `Inu.Testing` Kestrel and raw-socket fixtures; architecture tests fixed for `inu`/`INU` (27–30).

@@ -100,7 +100,7 @@ internal static class SendCommand
     private static async Task<HistorySaveResult> SaveAsync(CliHost host, HistoryRecord record) =>
         CliHistory.Open(host) is { } store
             ? await store.SaveAsync(record, CancellationToken.None).ConfigureAwait(false)
-            : new HistorySaveResult(null, CliHistory.NoDirectory, []);
+            : new HistorySaveResult(null, CliHistory.NoDirectory);
 
     /// <summary>A failed save is a warning, never a failed request (PLAN §4.4). With -v, where it went (decision 47).</summary>
     private static void ReportSave(SendArguments args, CliHost host, HistorySaveResult saved)
@@ -116,10 +116,6 @@ internal static class SendCommand
             if (args.Verbose)
             {
                 Text.Write(host.Stderr, $"* Saved to history as {saved.Id}\n");
-                foreach (var name in saved.WithheldHeaderNames)
-                {
-                    Text.Write(host.Stderr, $"* The {name} value wasn't saved: no secret store is available, so history keeps only the header's name\n");
-                }
             }
         }
         catch (IOException)
@@ -324,8 +320,10 @@ internal static class SendCommand
         unless -H replaces or removes them; -v shows every header sent. Any curl option not
         listed here is refused by name.
 
-        Each request is saved to history, which 'inu history' lists. The values of
-        Authorization, Cookie, and Proxy-Authorization are never written there.
+        Each request is saved to history, which 'inu history' lists, exactly as sent,
+        Authorization included. History stays on this machine; --json-result still leaves
+        out Authorization, Cookie, and Proxy-Authorization values. Bodies over 8 MB keep
+        their first 8 MB unless INU_HISTORY_FULL_BODIES=1 is set.
 
         Exit codes: 0 success, 1 usage error, 2 transport failure (DNS, connect, TLS,
         timeout), 3 HTTP 4xx or 5xx with -f, 130 cancelled with Ctrl+C.

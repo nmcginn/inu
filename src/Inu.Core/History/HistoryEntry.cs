@@ -24,22 +24,15 @@ public sealed record HistoryEntry
     public required IReadOnlyList<StoredExchange> Exchanges { get; init; }
 }
 
-/// <summary>A request as stored. A sensitive header's value comes back from the secret store, or is withheld.</summary>
-public sealed record StoredRequest(string Method, string Url, IReadOnlyList<StoredHeader> Headers, StoredBody Body)
+/// <summary>A request as stored: every header exactly as sent, sensitive ones included (decision 51).</summary>
+public sealed record StoredRequest(string Method, string Url, IReadOnlyList<HttpHeader> Headers, StoredBody Body)
 {
-    /// <summary>True when every header value and the whole body came back, so the request can be sent again as it was.</summary>
-    public bool IsComplete => !Headers.Any(h => h.Withheld) && Body.IsComplete;
+    /// <summary>True when the whole body came back, so the request can be sent again as it was.</summary>
+    public bool IsComplete => Body.IsComplete;
 
     /// <summary>The request to send again, or <c>null</c> when <see cref="IsComplete"/> is false.</summary>
-    public RequestSpec? ToRequestSpec() =>
-        IsComplete ? new RequestSpec(Method, Url, [.. Headers.Select(h => h.Header)], Body.Bytes) : null;
+    public RequestSpec? ToRequestSpec() => IsComplete ? new RequestSpec(Method, Url, Headers, Body.Bytes) : null;
 }
-
-/// <summary>
-/// A header line as stored. When <see cref="Withheld"/> is true its value was a secret the secret store
-/// didn't keep (decision 51), and <see cref="HttpHeader.Value"/> is empty: the user has to supply it again.
-/// </summary>
-public readonly record struct StoredHeader(HttpHeader Header, bool Withheld);
 
 /// <summary>A body as stored: whole, cut at the truncation limit, or gone because its file went missing.</summary>
 /// <param name="Bytes">What was kept.</param>
@@ -53,7 +46,7 @@ public sealed record StoredBody(ReadOnlyMemory<byte> Bytes, long OriginalSizeByt
     public bool IsComplete => !Truncated && !Missing;
 }
 
-/// <summary>One hop as stored. The exact request-head bytes aren't kept: they hold secrets, and the request rebuilds them.</summary>
+/// <summary>One hop as stored. The exact request-head bytes aren't kept: the request's headers rebuild them.</summary>
 public sealed record StoredExchange(StoredRequest Request, StoredResponse? Response, PhaseTimings Timings, string? RemoteAddress);
 
 /// <summary>A response as stored: status, header lines exactly as received, and the body (decoded when it was decoded).</summary>

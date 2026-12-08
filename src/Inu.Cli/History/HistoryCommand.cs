@@ -258,8 +258,9 @@ internal static class HistoryCommand
           -h, --help                   Print this help.
 
         History is kept in one database shared with the INU app: under %LOCALAPPDATA%\INU
-        on Windows, ~/Library/Application Support/INU on macOS. 'inu send --no-save' or
-        INU_NO_HISTORY=1 keeps a request out of it.
+        on Windows, ~/Library/Application Support/INU on macOS. It keeps requests as sent,
+        Authorization headers included. 'inu send --no-save' or INU_NO_HISTORY=1 keeps a
+        request out of it, and INU_HISTORY_FULL_BODIES=1 keeps bodies over 8 MB whole.
 
         """;
 }

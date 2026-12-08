@@ -30,7 +30,6 @@ internal static class HistorySchema
             status_code INTEGER,
             total_ms REAL NOT NULL,
             response_body_bytes INTEGER,
-            secret_count INTEGER NOT NULL,
             record_bytes INTEGER NOT NULL,
             error TEXT,
             detail TEXT NOT NULL

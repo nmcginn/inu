@@ -104,45 +104,61 @@ public sealed class SendHistoryTests(ServerFixture fixture)
     }
 
     [Fact]
-    public async Task Verbose_says_where_the_send_was_saved_and_which_secret_values_were_kept_out()
+    public async Task Verbose_says_where_the_send_was_saved()
     {
         var history = TempDirectory.CreateEmpty();
 
         var run = await (Cli.Piped with { HistoryDirectory = history }).RunAsync("send", "-v", "-u", "admin:hunter2", "-H", "Cookie: a=b", Server.Url("/echo"));
 
         var id = Assert.Single(await ListAsync(history)).Id;
-        Assert.EndsWith(
-            $"* Saved to history as {id}\n"
-            + "* The Authorization value wasn't saved: no secret store is available, so history keeps only the header's name\n"
-            + "* The Cookie value wasn't saved: no secret store is available, so history keeps only the header's name\n",
-            run.Stderr,
-            StringComparison.Ordinal);
+        Assert.EndsWith($"\n* Saved to history as {id}\n", run.Stderr, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Credentials_from_u_and_a_Cookie_header_never_reach_the_history_directory()
+    public async Task Credentials_from_u_and_a_Cookie_header_are_saved_so_the_entry_resends_exactly_as_sent()
     {
+        // History keeps requests as sent, secrets included (decision 51); only --json-result
+        // redacts them, and inu history never prints headers at all.
         var history = TempDirectory.CreateEmpty();
         var cli = Cli.Piped with { HistoryDirectory = history };
-        // Large enough that the request body goes to a body file, which is scanned too. (Not
-        // /echo: its response body would carry the header back, and that is the server's to send.)
-        var large = new string('z', 300 * 1024);
-        Server.RouteBytes("/history/secret", "ok"u8.ToArray());
 
-        var run = await cli.RunAsync("send", "-u", "admin:hunter2", "-H", "Cookie: session=c00kie77", "--data-binary", large, Server.Url("/history/secret"));
+        var run = await cli.RunAsync("send", "-u", "admin:hunter2", "-H", "Cookie: session=c00kie77", "-H", "Proxy-Authorization: Bearer t0k", Server.Url("/echo"));
 
         Assert.Equal(0, run.ExitCode);
-        Assert.NotEmpty(Directory.EnumerateFiles(Path.Join(history, "bodies")));
-        foreach (var file in Directory.EnumerateFiles(history, "*", SearchOption.AllDirectories))
-        {
-            var bytes = await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken);
-            Assert.True(bytes.AsSpan().IndexOf("YWRtaW46aHVudGVyMg=="u8) < 0, $"{file} holds the -u credentials.");
-            Assert.True(bytes.AsSpan().IndexOf("hunter2"u8) < 0, $"{file} holds the -u password.");
-            Assert.True(bytes.AsSpan().IndexOf("c00kie77"u8) < 0, $"{file} holds the cookie.");
-        }
+        var id = Assert.Single(await ListAsync(history)).Id;
+        var entry = (await new HistoryStore(new HistoryStoreOptions { Directory = history }).GetAsync(id, TestContext.Current.CancellationToken)).Entry!;
+        Assert.Contains(new Inu.Core.Http.HttpHeader("Authorization", "Basic YWRtaW46aHVudGVyMg=="), entry.Request.Headers);
+        Assert.Contains(new Inu.Core.Http.HttpHeader("Cookie", "session=c00kie77"), entry.Request.Headers);
+        var engine = new Inu.Core.Http.RequestEngine(FakeHostResolver.Loopback(), TimeProvider.System);
+        var resent = await engine.SendAsync(entry.Request.ToRequestSpec()!, entry.Options, TestContext.Current.CancellationToken);
+        Assert.Equal(run.StdoutBytes, resent.Response!.Body.ToArray());
 
-        var listed = await (Cli.Piped with { HistoryDirectory = history }).RunAsync("history", "--json");
-        Assert.DoesNotContain("hunter2", listed.Stdout, StringComparison.Ordinal);
+        var table = await cli.RunAsync("history");
+        var json = await cli.RunAsync("history", "--json");
+        Assert.DoesNotContain("hunter2", table.Stdout + json.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("YWRtaW46aHVudGVyMg==", table.Stdout + json.Stdout, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("0", true)]
+    [InlineData("1", false)]
+    public async Task INU_HISTORY_FULL_BODIES_keeps_a_body_over_8_MB_whole(string? value, bool truncated)
+    {
+        var history = TempDirectory.CreateEmpty();
+        var body = new byte[(8 * 1024 * 1024) + 100];
+        body.AsSpan().Fill((byte)'b');
+        Server.RouteBytes($"/history/large-{value ?? "unset"}", body);
+        var environment = value is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["INU_HISTORY_FULL_BODIES"] = value };
+
+        var run = await (Cli.Piped with { HistoryDirectory = history, Environment = environment }).RunAsync("send", Server.Url($"/history/large-{value ?? "unset"}"));
+
+        Assert.Equal(body.Length, run.StdoutBytes.Length);
+        var id = Assert.Single(await ListAsync(history)).Id;
+        var stored = (await new HistoryStore(new HistoryStoreOptions { Directory = history }).GetAsync(id, TestContext.Current.CancellationToken)).Entry!.Exchanges[0].Response!.Body;
+        Assert.Equal(truncated, stored.Truncated);
+        Assert.Equal(truncated ? 8 * 1024 * 1024 : body.Length, stored.Bytes.Length);
+        Assert.Equal(body.Length, stored.OriginalSizeBytes);
     }
 
     [Fact]
