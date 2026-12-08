@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using AvaloniaEdit;
+using Inu.App;
 using Inu.App.ViewModels;
 using Inu.App.Views;
 using Inu.Core.Bodies;
@@ -231,11 +232,14 @@ public sealed class UiStallTests(ServerFixture fixture)
 
         using var probe = new DispatcherStallProbe();
         await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
+        StallTrace.Mark = probe.Mark;
         await using var shown = await LargeResponseAsync("/stall-20mb", probe);
         var preview = await PreviewStepsAsync(shown, probe);
+        StallTrace.Mark = null;
         probe.Dispose();
 
         Report("20 MB JSON: send, preview, its end", probe);
+        Frames.Measured("EXPERIMENT timeline: " + probe.Timeline);
         Frames.Measured($"20 MB JSON: last byte to preview on screen {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms)");
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
         Assert.True(preview < CiBudgets.LastByteToPreview, $"last byte to preview took {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms; {CiBudgets.LastByteToPreview.TotalMilliseconds:0} ms allowed in tests, decision 80)");
@@ -480,16 +484,22 @@ public sealed class UiStallTests(ServerFixture fixture)
     /// <summary>A window holding the response to <paramref name="path"/>, sent and saved, its preview on screen.</summary>
     private async Task<Shown> LargeResponseAsync(string path, DispatcherStallProbe? probe)
     {
+        probe?.Mark("new window");
         var vm = new MainWindowViewModel(Services());
         var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
         window.Show();
+        probe?.Mark("shown");
         await vm.StartAsync();
+        probe?.Mark("started");
         var tab = vm.SelectedTab!;
         tab.Url = fixture.Server.Url(path);
         probe?.Mark("send");
         await tab.SendAsync();
+        probe?.Mark("send returned");
         await tab.Response!.LoadingRest;
+        probe?.Mark("rest loaded");
         await SettleAsync();
+        probe?.Mark("settled");
         Assert.True(tab.Response.IsPretty);
         Assert.True(tab.Response.CanShowMore);
         Assert.True(tab.Response.HighlightJson);

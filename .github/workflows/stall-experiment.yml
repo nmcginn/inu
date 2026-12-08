@@ -1,0 +1,40 @@
+# TEMPORARY (M21): the 20 MB first-display stall test, many times on the Intel macOS runner. Removed before merge.
+name: stall-experiment
+on:
+  push:
+    branches: [nightly/2026-12-08-first-display-stall]
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  AVALONIA_TELEMETRY_OPTOUT: 1
+jobs:
+  stall:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        part: [a, b]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet build tests/Inu.App.Tests -warnaserror
+      - name: The 20 MB first display, 8 times
+        env:
+          INU_TEST_FRAMES: ${{ github.workspace }}/frames
+        run: |
+          for i in $(seq 1 8); do
+            echo "=== round $i"
+            mkdir -p frames && echo "=== round $i" >> frames/measurements.txt
+            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~A_20_MB_single_line_JSON_response_shows" 2>&1 | grep -E -A4 "Passed!|Failed!|^\s+Failed |Error Message" || true
+          done
+          echo "=== measurements"
+          cat frames/measurements.txt
