@@ -26,7 +26,7 @@ public sealed class ExitCodeTests(ServerFixture fixture)
 
         Assert.Equal(ExitCodes.Success, run.ExitCode);
         Assert.Equal("no such dog", run.Stdout);
-        Assert.Equal("HTTP/1.1 404 Not Found\n", run.Stderr);
+        Assert.Empty(run.StderrBytes);
     }
 
     [Theory]

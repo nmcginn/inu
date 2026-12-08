@@ -6,7 +6,7 @@ using Inu.Core.Http;
 namespace Inu.Cli.Send;
 
 /// <summary>
-/// <c>--json</c>: one JSON object describing the send (decision 34). Written by hand with
+/// <c>--json-result</c>: one JSON object describing the send (decisions 34 and 37). Written by hand with
 /// <see cref="Utf8JsonWriter"/>, so no reflection and nothing to trim. The values of sensitive
 /// request headers are left out and marked <c>"redacted": true</c>; only <c>-v</c> prints them.
 /// </summary>

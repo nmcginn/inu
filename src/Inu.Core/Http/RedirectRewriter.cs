@@ -21,6 +21,7 @@ internal static class RedirectRewriter
         RequestSpec request,
         RequestUrl url,
         ReceivedResponse response,
+        bool keepMethod,
         [NotNullWhen(true)] out RequestSpec? next,
         [NotNullWhen(true)] out RequestUrl? nextUrl,
         [NotNullWhen(false)] out string? error)
@@ -39,7 +40,16 @@ internal static class RedirectRewriter
 
         var method = request.Method;
         var dropBody = false;
-        if (response.StatusCode == 303 && method != "HEAD")
+        if (keepMethod)
+        {
+            // curl's -X with -L: the method word stays. Where curl switches to GET (a 301 or 302
+            // after a request that carried a body, and any 303) it stops sending the body.
+            var carriedBody = !request.Body.IsEmpty
+                || request.Headers.Any(h => h.Name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
+                    || h.Name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase));
+            dropBody = response.StatusCode == 303 || (response.StatusCode is 301 or 302 && carriedBody);
+        }
+        else if (response.StatusCode == 303 && method != "HEAD")
         {
             (method, dropBody) = ("GET", true);
         }

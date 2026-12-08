@@ -11,6 +11,14 @@ public sealed record SendOptions
     /// <summary>Off by default: a 3xx is a response like any other unless the user asks to follow it.</summary>
     public bool FollowRedirects { get; init; }
 
+    /// <summary>
+    /// curl's rule for a method the user named with <c>-X</c>: every redirect hop keeps that method,
+    /// and the body is dropped exactly where curl's <c>-L</c> would switch to GET (a 301 or 302 after
+    /// a request with a body, and any 303). Off, a redirect rewrites the method by decision 29
+    /// (decision 39).
+    /// </summary>
+    public bool KeepMethodOnRedirect { get; init; }
+
     /// <summary>The most redirects followed before the send stops with <see cref="SendOutcome.RedirectStopped"/>.</summary>
     public int MaxRedirects { get; init; } = DefaultMaxRedirects;
 

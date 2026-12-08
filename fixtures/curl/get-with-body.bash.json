@@ -22,6 +22,7 @@
       "Content-Type: application/json",
       "Content-Length: 7"
     ],
-    "body": "{\"q\":1}"
+    "body": "{\"q\":1}",
+    "keepMethodOnRedirect": true
   }
 }

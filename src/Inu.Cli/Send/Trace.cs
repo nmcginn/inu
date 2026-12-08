@@ -5,9 +5,10 @@ using Inu.Core.Http;
 namespace Inu.Cli.Send;
 
 /// <summary>
-/// What <c>inu send</c> writes to stderr about the exchange (PLAN §4.3): the status line by
-/// default, every hop's status and headers with <c>-i</c>, and with <c>-v</c> the request head
-/// exactly as written to the connection, the response head, sizes, and timing. Never the body.
+/// What <c>inu send</c> writes to stderr about the exchange when asked (PLAN §4.3; by default,
+/// nothing, as with curl, decision 40): every hop's status and headers with <c>-i</c>, and with
+/// <c>-v</c> the request head exactly as written to the connection, the response head, sizes, and
+/// timing. Never the body.
 /// </summary>
 internal static class Trace
 {

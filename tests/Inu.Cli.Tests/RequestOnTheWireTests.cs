@@ -72,7 +72,45 @@ public sealed class RequestOnTheWireTests(ServerFixture fixture)
         var run = await CliRun.OfAsync(
             "send", Server.Url("/echo"), "-H", "Accept: application/json", "-H", "User-Agent:", "-H", "X-Empty;");
 
-        Assert.Equal($"GET /echo HTTP/1.1\r\nHost: {Authority}\r\nAccept: application/json\r\nX-Empty: \r\n\r\n", run.Stdout);
+        Assert.Equal($"GET /echo HTTP/1.1\r\nHost: {Authority}\r\nAccept: application/json\r\nX-Empty:\r\n\r\n", run.Stdout);
+    }
+
+    [Fact]
+    public async Task Header_lines_reach_the_server_exactly_as_typed_like_curl()
+    {
+        var run = await CliRun.OfAsync("send", Server.Url("/echo"), "-H", "X-Tight:1", "-H", "X-Wide:   2  ", "-H", "X-Tab:\t3");
+
+        Assert.EndsWith("Accept: */*\r\nX-Tight:1\r\nX-Wide:   2  \r\nX-Tab:\t3\r\n\r\n", run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("301")]
+    [InlineData("302")]
+    [InlineData("303")]
+    public async Task An_explicit_method_is_kept_on_every_redirect_hop_without_the_body_like_curl(string status)
+    {
+        var run = await CliRun.OfAsync("send", "-X", "POST", "-d", "x=1", "-L", Server.Url($"/redirect/{status}/1"));
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal($"POST /echo HTTP/1.1\r\nHost: {Authority}\r\nUser-Agent: {Ua}\r\nAccept: */*\r\n\r\n", run.Stdout);
+    }
+
+    [Fact]
+    public async Task Without_an_explicit_method_a_302_after_a_post_continues_as_a_get()
+    {
+        var run = await CliRun.OfAsync("send", "-d", "x=1", "-L", Server.Url("/redirect/302/1"));
+
+        Assert.Equal($"GET /echo HTTP/1.1\r\nHost: {Authority}\r\nUser-Agent: {Ua}\r\nAccept: */*\r\n\r\n", run.Stdout);
+    }
+
+    [Fact]
+    public async Task An_explicit_method_and_its_body_survive_a_307()
+    {
+        var run = await CliRun.OfAsync("send", "-X", "PUT", "-d", "x=1", "-L", Server.Url("/redirect/307/1"));
+
+        Assert.Equal(
+            $"PUT /echo HTTP/1.1\r\nHost: {Authority}\r\nUser-Agent: {Ua}\r\nAccept: */*\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nx=1",
+            run.Stdout);
     }
 
     [Fact]

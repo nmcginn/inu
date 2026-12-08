@@ -37,8 +37,8 @@ src/
       SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
       RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-
       SendCommand.cs        #     send through the engine, then the output rules and exit codes; the help text
-      Trace.cs              #     stderr: the status line, -i, -v
-      ResultJson.cs         #     --json, with sensitive header values redacted
+      Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
+      ResultJson.cs         #     --json-result, with sensitive header values redacted
       JsonPrettyPrinter.cs  #     TTY indentation and colour that copies every token's bytes
       MediaTypes.cs         #     JSON media types; curl's NUL-byte binary test
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot).

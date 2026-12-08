@@ -5,8 +5,8 @@ using Inu.Testing;
 namespace Inu.Cli.Tests;
 
 /// <summary>
-/// <c>--json</c> prints one JSON object describing the request, the response's metadata, and
-/// timing, in place of the body (decision 34). Sensitive request header values never appear in it.
+/// <c>--json-result</c> prints one JSON object describing the request, the response's metadata, and
+/// timing, in place of the body (decisions 34 and 37). Sensitive request header values never appear in it.
 /// </summary>
 public sealed class JsonOutputTests(ServerFixture fixture)
 {
@@ -17,7 +17,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
     {
         Server.RouteBytes("/json/ok", "{\"a\":1}"u8.ToArray(), ("Content-Type", "application/json"), ("X-Case", "Kept"));
 
-        var run = await CliRun.OfAsync("send", "--json", "-H", "X-Mine: 1", Server.Url("/json/ok"));
+        var run = await CliRun.OfAsync("send", "--json-result", "-H", "X-Mine: 1", Server.Url("/json/ok"));
 
         Assert.Equal(0, run.ExitCode);
         Assert.Single(run.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries));
@@ -57,7 +57,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
     public async Task Sensitive_header_values_are_redacted_and_never_printed()
     {
         var run = await CliRun.OfAsync(
-            "send", "--json", "-u", "admin:hunter2", "-H", "Cookie: session=s3cr3t", "-H", "proxy-authorization: Bearer t0ken", Server.Url("/echo"));
+            "send", "--json-result", "-u", "admin:hunter2", "-H", "Cookie: session=s3cr3t", "-H", "proxy-authorization: Bearer t0ken", Server.Url("/echo"));
 
         Assert.Equal(0, run.ExitCode);
         Assert.DoesNotContain("hunter2", run.Stdout, StringComparison.Ordinal);
@@ -79,7 +79,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
     [Fact]
     public async Task Json_lists_every_redirect_hop()
     {
-        var run = await CliRun.OfAsync("send", "--json", "-L", Server.Url("/redirect/307/2"));
+        var run = await CliRun.OfAsync("send", "--json-result", "-L", Server.Url("/redirect/307/2"));
 
         using var json = JsonDocument.Parse(run.StdoutBytes);
         var statuses = json.RootElement.GetProperty("exchanges").EnumerateArray()
@@ -91,7 +91,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
     [Fact]
     public async Task A_transport_failure_is_still_one_json_object_with_the_outcome_and_message()
     {
-        var run = await (Cli.Piped with { Resolver = new FakeHostResolver() }).RunAsync("send", "--json", "http://nowhere.invalid/");
+        var run = await (Cli.Piped with { Resolver = new FakeHostResolver() }).RunAsync("send", "--json-result", "http://nowhere.invalid/");
 
         Assert.Equal(ExitCodes.TransportFailure, run.ExitCode);
         using var json = JsonDocument.Parse(run.StdoutBytes);
@@ -104,7 +104,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
     [Fact]
     public async Task Json_with_fail_still_prints_the_object_and_exits_3()
     {
-        var run = await CliRun.OfAsync("send", "--json", "-f", Server.Url("/status/503"));
+        var run = await CliRun.OfAsync("send", "--json-result", "-f", Server.Url("/status/503"));
 
         Assert.Equal(ExitCodes.HttpError, run.ExitCode);
         using var json = JsonDocument.Parse(run.StdoutBytes);
@@ -116,7 +116,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
     {
         var directory = TempDirectory.CreateEmpty();
 
-        var run = await (Cli.Piped with { WorkingDirectory = directory }).RunAsync("send", "--json", "-o", "echo.txt", Server.Url("/echo"));
+        var run = await (Cli.Piped with { WorkingDirectory = directory }).RunAsync("send", "--json-result", "-o", "echo.txt", Server.Url("/echo"));
 
         Assert.Equal(0, run.ExitCode);
         Assert.StartsWith("GET /echo HTTP/1.1\r\n", File.ReadAllText(Path.Combine(directory, "echo.txt")), StringComparison.Ordinal);
@@ -127,7 +127,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
     [Fact]
     public async Task Json_on_a_terminal_is_indented_and_still_parses()
     {
-        var run = await (Cli.Terminal with { StdoutSupportsColor = false }).RunAsync("send", "--json", Server.Url("/echo"));
+        var run = await (Cli.Terminal with { StdoutSupportsColor = false }).RunAsync("send", "--json-result", Server.Url("/echo"));
 
         Assert.StartsWith("{\n  \"outcome\": \"completed\",\n", run.Stdout, StringComparison.Ordinal);
         using var json = JsonDocument.Parse(run.StdoutBytes);

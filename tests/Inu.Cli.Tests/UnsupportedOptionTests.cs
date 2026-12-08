@@ -120,14 +120,14 @@ public sealed class UnsupportedOptionTests(ServerFixture fixture)
 
     [Theory]
     [InlineData("{\"name\":\"shiba\"}")]
-    [InlineData("[1,2]")]
     [InlineData("@body.json")]
-    public async Task Curls_json_option_with_data_is_explained_rather_than_sent_to_a_url_made_of_json(string data)
+    public async Task Curls_json_option_is_refused_by_name_pointing_to_d_and_to_inus_own_json_result(string data)
     {
         var run = await CliRun.OfAsync("send", "--json", data, "http://localhost/");
 
         Assert.Equal(ExitCodes.UsageError, run.ExitCode);
-        Assert.Contains("inu's --json prints the result as one JSON object and takes no value", run.Stderr, StringComparison.Ordinal);
-        Assert.Contains("-H 'Content-Type: application/json'", run.Stderr, StringComparison.Ordinal);
+        Assert.StartsWith("inu: --json isn't supported. curl's --json <data> isn't supported yet.", run.Stderr, StringComparison.Ordinal);
+        Assert.Contains("-H 'Content-Type: application/json' -H 'Accept: application/json'", run.Stderr, StringComparison.Ordinal);
+        Assert.Contains("--json-result", run.Stderr, StringComparison.Ordinal);
     }
 }

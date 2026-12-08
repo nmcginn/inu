@@ -55,7 +55,8 @@ internal sealed class SendArguments
 
     public bool Raw { get; set; }
 
-    public bool Json { get; set; }
+    /// <summary><c>--json-result</c>: print the exchange as one JSON object instead of the body (decision 37).</summary>
+    public bool JsonResult { get; set; }
 
     public bool Force { get; set; }
 
@@ -76,7 +77,6 @@ internal sealed class SendArguments
     {
         var result = new SendArguments();
         parsed = null;
-        string? previousOption = null;
 
         for (var i = 0; i < args.Count; i++)
         {
@@ -108,7 +108,6 @@ internal sealed class SendArguments
                     return false;
                 }
 
-                previousOption = arg;
                 continue;
             }
 
@@ -157,17 +156,7 @@ internal sealed class SendArguments
                     }
                 }
 
-                previousOption = $"-{arg[^1]}";
                 continue;
-            }
-
-            // curl 7.82 added --json <data>; inu's --json is PLAN §4.3's output switch and takes
-            // nothing, so a body right after it is the curl form, never a URL.
-            if (previousOption == "--json" && arg.Length > 0 && arg[0] is '{' or '[' or '@')
-            {
-                error = "inu's --json prints the result as one JSON object and takes no value. curl's --json <data> isn't supported; "
-                    + "send the body with -d and the headers with -H 'Content-Type: application/json' -H 'Accept: application/json'.";
-                return false;
             }
 
             if (result.Url is not null)
@@ -184,7 +173,6 @@ internal sealed class SendArguments
             }
 
             result.Url = arg;
-            previousOption = null;
         }
 
         if (result.Help)
@@ -260,8 +248,8 @@ internal sealed class SendArguments
             case SendOption.Raw:
                 Raw = true;
                 break;
-            case SendOption.Json:
-                Json = true;
+            case SendOption.JsonResult:
+                JsonResult = true;
                 break;
             case SendOption.Force:
                 Force = true;

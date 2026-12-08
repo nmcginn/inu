@@ -5,8 +5,8 @@ namespace Inu.Cli.Send;
 
 /// <summary>
 /// <c>inu send</c>: parse curl-style arguments, send through Core's engine, and print under
-/// PLAN §4.3's rules. stdout carries only the body (or <c>--json</c>'s object); everything about
-/// the exchange goes to stderr.
+/// PLAN §4.3's rules. stdout carries only the body (or <c>--json-result</c>'s object); what
+/// inu says about the exchange (-i, -v, warnings, errors) goes to stderr.
 /// </summary>
 internal static class SendCommand
 {
@@ -75,17 +75,15 @@ internal static class SendCommand
         {
             Text.Write(host.Stderr, Trace.Include(result));
         }
-        else if (result.Succeeded && result.Response is { } final)
-        {
-            Text.Write(host.Stderr, Trace.StatusLine(final) + "\n");
-        }
+
+        // Without -i or -v, a success prints nothing to stderr, as with curl (decision 40).
 
         if (result.Response is { DecodingNote: { } decodingNote })
         {
             Text.Warning(host, decodingNote);
         }
 
-        if (args.Json)
+        if (args.JsonResult)
         {
             // One line for a pipe (a log or jq); indented for a person at a terminal, unless --raw.
             var json = ResultJson.Write(result);
@@ -120,7 +118,7 @@ internal static class SendCommand
             return WriteToFile(host, path, response);
         }
 
-        if (args.Json)
+        if (args.JsonResult)
         {
             return ExitCodes.Success;
         }
@@ -217,13 +215,16 @@ internal static class SendCommand
         Usage: inu send [options] <url>
 
         Sends one HTTP request the way curl would and prints the response body to stdout,
-        exactly as it arrived. The status line goes to stderr.
+        exactly as it arrived. Like curl, it prints nothing else unless asked (-i, -v) or
+        something goes wrong.
 
         Request:
           -X, --request <method>       Method. GET by default, or POST when there is a body.
-          -H, --header <header>        Add a header: 'Name: value'. 'Name:' removes a default
-                                       header, 'Name;' sends one with an empty value, and
-                                       @file reads one header per line from a file.
+                                       Like curl, it is used for every redirect hop too.
+          -H, --header <header>        Add a header, sent exactly as typed: 'Name: value'.
+                                       'Name:' removes a default header, 'Name;' sends one
+                                       with an empty value, and @file reads one header per
+                                       line from a file.
           -d, --data <data>            Body. @file reads a file without its line breaks.
                                        Sets Content-Type: {RequestBuilder.FormContentType}
                                        unless -H gives one. Repeats are joined with '&'.
@@ -243,7 +244,7 @@ internal static class SendCommand
           -f, --fail                   On a 4xx or 5xx, write no body and exit 3.
               --raw                    Print JSON exactly as received on a terminal too.
               --force                  Print a binary body to a terminal anyway.
-              --json                   Print one JSON object describing the request, the
+              --json-result            Print one JSON object describing the request, the
                                        response's status and headers, and timing, instead of
                                        the body.
               --no-save                Don't save to history. (Nothing is saved yet.)

@@ -113,6 +113,52 @@ public sealed class RedirectTests(ServerFixture fixture)
         Assert.StartsWith("DELETE /echo HTTP/1.1\r\n", result.BodyText(), StringComparison.Ordinal);
     }
 
+    private static readonly SendOptions FollowKeepingMethod = new() { FollowRedirects = true, KeepMethodOnRedirect = true };
+
+    [Theory]
+    [InlineData(301, "POST")]
+    [InlineData(302, "POST")]
+    [InlineData(303, "POST")]
+    [InlineData(301, "PUT")]
+    [InlineData(303, "PATCH")]
+    public async Task Keeping_the_method_sends_it_on_without_the_body_where_curl_would_switch_to_GET(int status, string method)
+    {
+        var body = Encoding.UTF8.GetBytes("{\"a\":1}");
+        var result = await Send.Async(
+            Send.Request(method, Server.Url($"/redirect/{status}/1"), body,
+                ("Host", Host), ("Content-Type", "application/json"), ("Content-Length", "7"), ("X-Keep", "me")),
+            FollowKeepingMethod);
+
+        Assert.Equal($"{method} /echo HTTP/1.1\r\nHost: {Host}\r\nX-Keep: me\r\n\r\n", result.BodyText());
+        Assert.True(result.Exchanges[1].Request.Body.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(301)]
+    [InlineData(302)]
+    [InlineData(303)]
+    [InlineData(307)]
+    [InlineData(308)]
+    public async Task Keeping_the_method_without_a_body_sends_the_same_method_to_every_hop(int status)
+    {
+        var result = await Send.Async(Send.Request("DELETE", Server.Url($"/redirect/{status}/2"), ("Host", Host)), FollowKeepingMethod);
+
+        Assert.Equal(["DELETE", "DELETE", "DELETE"], result.Exchanges.Select(e => e.Request.Method).ToArray());
+        Assert.Equal($"DELETE /echo HTTP/1.1\r\nHost: {Host}\r\n\r\n", result.BodyText());
+    }
+
+    [Theory]
+    [InlineData(307)]
+    [InlineData(308)]
+    public async Task Keeping_the_method_through_a_307_or_308_repeats_the_body_too(int status)
+    {
+        var result = await Send.Async(
+            Send.Request("POST", Server.Url($"/redirect/{status}/1"), "x=1"u8.ToArray(), ("Host", Host), ("Content-Length", "3")),
+            FollowKeepingMethod);
+
+        Assert.Equal($"POST /echo HTTP/1.1\r\nHost: {Host}\r\nContent-Length: 3\r\n\r\nx=1", result.BodyText());
+    }
+
     [Fact]
     public async Task A_redirect_to_another_host_drops_credentials_and_names_the_new_host()
     {

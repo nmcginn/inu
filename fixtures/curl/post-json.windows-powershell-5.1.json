@@ -23,6 +23,7 @@
       "Content-Length: 12"
     ],
     "body": "{name:shiba}",
+    "keepMethodOnRedirect": true,
     "warnings": [
       "isn't valid JSON",
       "Windows PowerShell 5.1"

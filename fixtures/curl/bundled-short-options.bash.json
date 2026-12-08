@@ -22,6 +22,7 @@
     "followRedirects": true,
     "allowInvalidCertificates": true,
     "timeoutMs": 2500,
-    "decodeContent": true
+    "decodeContent": true,
+    "keepMethodOnRedirect": true
   }
 }

@@ -20,6 +20,7 @@ persist() {
 }
 persist 'export DOTNET_CLI_TELEMETRY_OPTOUT=1'
 persist 'export DOTNET_NOLOGO=1'
+persist 'export AVALONIA_TELEMETRY_OPTOUT=1'
 persist 'export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1'
 
 # With global.json (from M0), `dotnet --version` fails unless the pinned SDK

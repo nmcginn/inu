@@ -41,6 +41,12 @@ internal static class RequestWriter
                 return false;
             }
 
+            if (header.Separator.Length == 0 || header.Separator[0] != ':' || header.Separator.AsSpan(1).IndexOfAnyExcept(' ', '\t') >= 0)
+            {
+                error = $"The {header.Name} header's separator must be a colon followed only by spaces or tabs.";
+                return false;
+            }
+
             if (header.Value.AsSpan().IndexOfAny('\r', '\n', '\0') >= 0)
             {
                 error = $"The value of the {header.Name} header contains a line break or NUL. Remove it; it would split the header.";
@@ -57,7 +63,7 @@ internal static class RequestWriter
         head.Append(spec.Method).Append(' ').Append(url.RequestTarget).Append(" HTTP/1.1\r\n");
         foreach (var header in spec.Headers)
         {
-            head.Append(header.Name).Append(": ").Append(header.Value).Append("\r\n");
+            head.Append(header.Name).Append(header.Separator).Append(header.Value).Append("\r\n");
         }
 
         head.Append("\r\n");

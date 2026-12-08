@@ -18,7 +18,7 @@ internal enum SendOption
     Compressed,
     Fail,
     Raw,
-    Json,
+    JsonResult,
     Force,
     NoSave,
     Help,
@@ -58,7 +58,7 @@ internal static class SendOptionTable
         new(SendOption.Compressed, null, "--compressed", null),
         new(SendOption.Fail, 'f', "--fail", null),
         new(SendOption.Raw, null, "--raw", null),
-        new(SendOption.Json, null, "--json", null),
+        new(SendOption.JsonResult, null, "--json-result", null),
         new(SendOption.Force, null, "--force", null),
         new(SendOption.NoSave, null, "--no-save", null),
         new(SendOption.Help, 'h', "--help", null),
@@ -143,11 +143,13 @@ internal static class SendOptionTable
         Add("inu doesn't keep a cookie jar yet; -i shows any Set-Cookie headers.", "-c", "--cookie-jar", "-j", "--junk-session-cookies");
         Add("Multipart forms aren't supported yet. Send a prepared body with --data-binary @file and set its Content-Type with -H.", "-F", "--form", "--form-string");
         Add("URL-encode the value yourself and use -d.", "--data-urlencode");
+        Add("curl's --json <data> isn't supported yet. Send the body with -d and add -H 'Content-Type: application/json' -H 'Accept: application/json'. "
+            + "For inu's own summary of the exchange as JSON, use --json-result.", "--json");
         Add("Use -d, which is the same thing in curl.", "--data-ascii");
         Add("Use -X PUT --data-binary @<file> instead.", "-T", "--upload-file");
         Add("Use -o <file> to choose where the body goes.", "-O", "--remote-name", "--remote-name-all", "-J", "--remote-header-name", "--output-dir");
         Add("Create the directory first, then use -o.", "--create-dirs");
-        Add("Use --json, which prints the status, headers, and timing as one JSON object.", "-w", "--write-out");
+        Add("Use --json-result, which prints the status, headers, and timing as one JSON object.", "-w", "--write-out");
         Add("Use -i, which prints the response headers to stderr.", "-D", "--dump-header");
         Add("Use -v, which prints the request, the response headers, and timing to stderr.", "--trace", "--trace-ascii", "--trace-time");
         Add("Redirect stderr with 2> instead.", "--stderr");
@@ -155,6 +157,7 @@ internal static class SendOptionTable
         Add("-L follows up to 50 redirects, curl's default cap; a different cap isn't supported yet.", "--max-redirs");
         Add("Use -L; on a redirect to another host inu drops Authorization, as curl does without this flag.", "--location-trusted");
         Add("Use -L, which rewrites methods on redirects the way curl does by default.", "--post301", "--post302", "--post303");
+        Add("Use -L, which follows redirects as curl's -L does.", "--follow");
         Add("Use -f; inu prints no body for a 4xx or 5xx with -f, and exits 3.", "--fail-with-body", "--fail-early");
         Add("inu sends a request once; retry from your shell if you need to.", "--retry", "--retry-delay", "--retry-max-time", "--retry-connrefused", "--retry-all-errors");
         Add("inu speaks HTTP/1.1 only, so remove it.", "-0", "--http1.0", "--http1.1", "--http2", "--http2-prior-knowledge", "--http3", "--http3-only");

@@ -13,7 +13,7 @@ public sealed class StderrTests(ServerFixture fixture)
     private LoopbackServer Server => fixture.Server;
 
     [Fact]
-    public async Task By_default_stderr_gets_only_the_status_line_as_the_server_sent_it()
+    public async Task By_default_stderr_stays_empty_like_curls_even_for_an_error_status()
     {
         Server.Route("/stderr/teapot", context =>
         {
@@ -24,7 +24,8 @@ public sealed class StderrTests(ServerFixture fixture)
 
         var run = await CliRun.OfAsync("send", Server.Url("/stderr/teapot"));
 
-        Assert.Equal("HTTP/1.1 418 I'm a little teapot\n", run.Stderr);
+        Assert.Equal(0, run.ExitCode);
+        Assert.Empty(run.StderrBytes);
     }
 
     [Fact]

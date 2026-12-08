@@ -79,6 +79,7 @@ public sealed class CurlFixtureTests
 
         var options = built.Options;
         Assert.Equal(Flag(expect, "followRedirects"), options.FollowRedirects);
+        Assert.Equal(Flag(expect, "keepMethodOnRedirect"), options.KeepMethodOnRedirect);
         Assert.Equal(Flag(expect, "allowInvalidCertificates"), options.AllowInvalidCertificates);
         Assert.Equal(Flag(expect, "decodeContent"), options.DecodeContent);
         Assert.Equal(expect.TryGetProperty("timeoutMs", out var timeout) ? timeout.GetInt32() : null, options.TimeoutMs);

@@ -40,7 +40,7 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
 
         Assert.Equal(0, exitCode);
         Assert.Equal(body, stdout);
-        Assert.Equal("HTTP/1.1 200 OK\n", Encoding.UTF8.GetString(stderr));
+        Assert.Empty(stderr);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
 
         Assert.Equal(body[..10], first);
         Assert.Equal(0, process.ExitCode);
-        Assert.Equal("HTTP/1.1 200 OK\n", await stderr);
+        Assert.Equal("", await stderr);
     }
 
     [Fact]

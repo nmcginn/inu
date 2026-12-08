@@ -59,13 +59,13 @@ public sealed class BodyOutputTests(ServerFixture fixture)
     [Theory]
     [InlineData(204)]
     [InlineData(304)]
-    public async Task A_bodyless_status_prints_nothing_to_stdout_and_its_status_to_stderr(int status)
+    public async Task A_bodyless_status_prints_nothing_at_all(int status)
     {
         var run = await CliRun.OfAsync("send", Server.Url($"/status/{status}"));
 
         Assert.Equal(0, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
-        Assert.StartsWith($"HTTP/1.1 {status} ", run.Stderr, StringComparison.Ordinal);
+        Assert.Empty(run.StderrBytes);
     }
 
     [Fact]

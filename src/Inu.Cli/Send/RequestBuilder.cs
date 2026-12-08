@@ -157,7 +157,7 @@ internal static class RequestBuilder
             AddDefault("Accept-Encoding", AcceptEncoding);
         }
 
-        headers.AddRange(custom.Where(c => !c.Remove).Select(c => new HttpHeader(c.Name, c.Value)));
+        headers.AddRange(custom.Where(c => !c.Remove).Select(c => new HttpHeader(c.Name, c.Value) { Separator = c.Separator }));
 
         if (hasData)
         {
@@ -174,6 +174,8 @@ internal static class RequestBuilder
         var options = new SendOptions
         {
             FollowRedirects = args.FollowRedirects,
+            // curl's -X names the method for every hop, redirects included (decision 39).
+            KeepMethodOnRedirect = args.Method is not null,
             TimeoutMs = args.TimeoutMs,
             AllowInvalidCertificates = args.Insecure,
             DecodeContent = args.Compressed,
@@ -192,7 +194,8 @@ internal static class RequestBuilder
         return true;
     }
 
-    private readonly record struct CustomHeader(string Name, string Value, bool Remove);
+    /// <param name="Separator">The colon and any spaces or tabs after it, exactly as typed.</param>
+    private readonly record struct CustomHeader(string Name, string Separator, string Value, bool Remove);
 
     private static bool TryReadCustomHeaders(
         SendArguments args,
@@ -239,8 +242,8 @@ internal static class RequestBuilder
 
     /// <summary>
     /// curl's <c>-H</c> forms: <c>Name: value</c> sends it, <c>Name:</c> removes it, and
-    /// <c>Name;</c> sends it with an empty value. The value starts after the colon and any spaces
-    /// or tabs; the engine writes <c>Name: value</c> (decision 33).
+    /// <c>Name;</c> sends it as <c>Name:</c>, with an empty value. Like curl, the line goes out as
+    /// typed: <c>X:1</c> stays <c>X:1</c>, and spaces after the colon or the value are kept (decision 38).
     /// </summary>
     private static bool TryParseHeader(string text, string source, out CustomHeader header, [NotNullWhen(false)] out string? error)
     {
@@ -249,14 +252,16 @@ internal static class RequestBuilder
         if (colon > 0)
         {
             var value = text[(colon + 1)..].TrimStart(' ', '\t');
-            header = new CustomHeader(text[..colon], value, Remove: value.Length == 0);
+            var separator = text[colon..^value.Length];
+            header = new CustomHeader(text[..colon], separator, value, Remove: value.Length == 0);
             error = null;
             return true;
         }
 
         if (colon < 0 && text.Length > 1 && text[^1] == ';' && text.IndexOf(';', StringComparison.Ordinal) == text.Length - 1)
         {
-            header = new CustomHeader(text[..^1], "", Remove: false);
+            // curl turns the semicolon into a colon and sends nothing after it.
+            header = new CustomHeader(text[..^1], ":", "", Remove: false);
             error = null;
             return true;
         }
