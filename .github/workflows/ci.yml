@@ -34,3 +34,27 @@ jobs:
 
       # NativeAOT needs clang and zlib headers; ubuntu-latest ships both.
       - run: make publish-aot
+
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet build Inu.slnx -warnaserror
+      - run: dotnet test Inu.slnx --no-build --logger "console;verbosity=normal"
+        continue-on-error: true
+      - run: dotnet publish src/Inu.Cli -c Release -r ${{ matrix.rid }} -o out/cli
+        shell: bash
+      - run: dotnet publish src/Inu.App -c Release -r ${{ matrix.rid }} -o out/app
+        shell: bash
+      - run: ls -la out/cli out/app
+        shell: bash
