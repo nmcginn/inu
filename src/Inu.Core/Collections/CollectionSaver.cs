@@ -31,19 +31,18 @@ public static class CollectionSaver
         StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Saves <paramref name="entry"/>'s request as <c>&lt;name&gt;.yml</c> in the folder
-    /// <paramref name="target"/> names: <c>&lt;collection&gt;/&lt;folder&gt;/&lt;name&gt;</c>, an absolute path
-    /// whose last part is the request's name (a <c>.yml</c> on it is taken off). Never replaces a
-    /// file. Throws only for cancellation.
+    /// Saves <paramref name="entry"/>'s request as <c>&lt;name&gt;.yml</c> in <paramref name="folder"/>,
+    /// a folder of a collection (an absolute path). <paramref name="name"/> is taken exactly as typed,
+    /// a <c>.yml</c> on it taken off; it is never normalised, so a name a file system would change is
+    /// refused rather than saved under another name. Never replaces a file. Throws only for cancellation.
     /// </summary>
-    public static async Task<CollectionSaveResult> SaveHistoryEntryAsync(HistoryEntry entry, string target, IFileSystem fileSystem, CancellationToken cancellationToken)
+    public static async Task<CollectionSaveResult> SaveHistoryEntryAsync(HistoryEntry entry, string folder, string name, IFileSystem fileSystem, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(folder);
+        ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(fileSystem);
 
-        var trimmed = Path.TrimEndingDirectorySeparator(target);
-        var name = Path.GetFileName(trimmed);
         if (name.EndsWith(OpenCollectionFormat.RequestExtension, StringComparison.OrdinalIgnoreCase))
         {
             name = name[..^OpenCollectionFormat.RequestExtension.Length];
@@ -54,11 +53,11 @@ public static class CollectionSaver
             return CollectionSaveResult.Failed(nameProblem);
         }
 
-        var directory = Path.GetDirectoryName(trimmed) is { Length: > 0 } parent ? Path.GetFullPath(parent) : null;
-        if (directory is null || FindCollectionRoot(directory, fileSystem) is not { } root)
+        var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if (FindCollectionRoot(directory, fileSystem) is not { } root)
         {
             return CollectionSaveResult.Failed(
-                $"{directory ?? target} isn't in a Bruno collection: neither it nor a folder above it has an {OpenCollectionFormat.CollectionFileName}. Give the request's place as <collection>/<folder>/<name>.");
+                $"{directory} isn't in a Bruno collection: neither it nor a folder above it has an {OpenCollectionFormat.CollectionFileName}. Give the request's place as <collection>/<folder>/<name>.");
         }
 
         var opened = await CollectionFormats.OpenAsync(root, fileSystem, cancellationToken).ConfigureAwait(false);
@@ -67,7 +66,7 @@ public static class CollectionSaver
             return CollectionSaveResult.Failed(opened.Error!);
         }
 
-        if (FindFolder(collection.Root, directory) is not { } folder)
+        if (FindFolder(collection.Root, directory) is not { } into)
         {
             var exists = fileSystem.ListDirectories(Path.GetDirectoryName(directory) ?? directory)
                 .Any(d => string.Equals(Path.GetFullPath(d), directory, StringComparison.OrdinalIgnoreCase));
@@ -76,13 +75,13 @@ public static class CollectionSaver
                 : $"there's no folder {Path.GetRelativePath(root, directory)} in the collection '{collection.Name}' ({root}). Create it first (in Bruno, or as a new directory), or choose a folder that exists.");
         }
 
-        var path = Path.Join(folder.Path, name + OpenCollectionFormat.RequestExtension);
+        var path = Path.Join(into.Path, name + OpenCollectionFormat.RequestExtension);
         if (fileSystem.FileExists(path))
         {
             return CollectionSaveResult.Failed($"{path} already exists, and saving never replaces a request. Choose another name.");
         }
 
-        var seq = (int)Math.Floor(folder.Items.OfType<CollectionRequest>().Select(r => r.Seq).DefaultIfEmpty(0).Max()) + 1;
+        var seq = (int)Math.Floor(into.Items.OfType<CollectionRequest>().Select(r => r.Seq).DefaultIfEmpty(0).Max()) + 1;
         var promoted = HistoryPromotion.Promote(entry, name, seq);
         if (promoted.Promoted is not { } promotion)
         {
@@ -104,12 +103,12 @@ public static class CollectionSaver
             return CollectionSaveResult.Failed($"INU wrote a request it couldn't read back ({readError}), so it removed {path} again. This is a bug in INU; please report it with the entry.");
         }
 
-        saved.Parent = folder;
+        saved.Parent = into;
         var prepared = await CollectionRequestPreparer.PrepareAsync(collection, saved, fileSystem, cancellationToken).ConfigureAwait(false);
         var notes = new List<string>(promotion.Notes);
         if (prepared.Request is { } request)
         {
-            notes.AddRange(Differences(entry.Request, request, promotion.SecretValues, collection, folder));
+            notes.AddRange(Differences(entry.Request, request, promotion.SecretValues, collection, into));
         }
 
         return new CollectionSaveResult(path, notes, null);

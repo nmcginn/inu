@@ -105,8 +105,11 @@ internal static class SaveCommand
 
             using (entry)
             {
-                var target = Path.GetFullPath(to, host.WorkingDirectory);
-                var saved = await CollectionSaver.SaveHistoryEntryAsync(entry, target, host.FileSystem, cancellationToken).ConfigureAwait(false);
+                // The name is the text after the last separator exactly as typed: resolving the whole
+                // path would let Windows drop a trailing dot or space and save under another name.
+                var name = Path.GetFileName(to);
+                var folder = Path.GetFullPath(to[..^name.Length] is { Length: > 0 } typedFolder ? typedFolder : ".", host.WorkingDirectory);
+                var saved = await CollectionSaver.SaveHistoryEntryAsync(entry, folder, name, host.FileSystem, cancellationToken).ConfigureAwait(false);
                 if (!saved.Saved)
                 {
                     Text.Error(host, saved.Error!);

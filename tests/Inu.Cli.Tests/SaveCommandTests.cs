@@ -356,6 +356,8 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         var badName = await cli.RunAsync("save", id, "--to", "api/a:b");
         var device = await cli.RunAsync("save", id, "--to", "api/CON.yml");
         var trailingDot = await cli.RunAsync("save", id, "--to", "api/name.");
+        var trailingSpace = await cli.RunAsync("save", id, "--to", "api/name ");
+        var noName = await cli.RunAsync("save", id, "--to", "api/");
 
         Assert.Equal($"inu: {outside} isn't in a Bruno collection: neither it nor a folder above it has an opencollection.yml. Give the request's place as <collection>/<folder>/<name>.\n", notCollection.Stderr);
         Assert.Equal($"inu: there's no folder missing in the collection 'Saved' ({root}). Create it first (in Bruno, or as a new directory), or choose a folder that exists.\n", noFolder.Stderr);
@@ -364,7 +366,9 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         Assert.Equal("inu: 'a:b' can't be a file name everywhere INU runs. Choose a name without < > : \" / \\ | ? * or control characters.\n", badName.Stderr);
         Assert.Equal("inu: 'CON' is a device name on Windows and can't be a file there. Choose another name.\n", device.Stderr);
         Assert.Equal("inu: 'name.' ends with a dot or a space, which Windows takes off file names. Choose a name without one.\n", trailingDot.Stderr);
-        Assert.All(new[] { notCollection, noFolder, ignored, folderFile, badName, device, trailingDot }, r => Assert.Equal(1, r.ExitCode));
+        Assert.Equal("inu: 'name ' ends with a dot or a space, which Windows takes off file names. Choose a name without one.\n", trailingSpace.Stderr);
+        Assert.Equal("inu: the request needs a name: give its place as <collection>/<folder>/<name>.\n", noName.Stderr);
+        Assert.All(new[] { notCollection, noFolder, ignored, folderFile, badName, device, trailingDot, trailingSpace, noName }, r => Assert.Equal(1, r.ExitCode));
         Assert.Equal(["opencollection.yml"], Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(Path.GetFileName));
     }
 
