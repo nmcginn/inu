@@ -1,5 +1,7 @@
 # INU
 
+[![CI](https://github.com/nmcginn/inu/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/nmcginn/inu/actions/workflows/ci.yml?query=branch%3Amaster)
+
 <img src="assets/mascot/inu-256.png" width="128" align="right" alt="INU's mascot, a shiba with a </> tag on its collar">
 
 **INU's Not Unwieldy.** A fast, local-first REST and GraphQL client for Windows and macOS: a curl-shaped CLI and a light native desktop app that share one engine and one history.
