@@ -44,8 +44,10 @@ jobs:
           done
           echo "=== measurements"
           cat frames/measurements.txt
-      - uses: actions/upload-artifact@v6
-        with:
-          name: traces-${{ matrix.part }}
-          path: keep/
-          retention-days: 3
+      - name: What the UI thread was doing in each stall over 40 ms
+        run: |
+          cd experiment/traceparse
+          for f in ../../keep/*.nettrace; do
+            echo "######## $f"
+            TOP=30 dotnet run -c Release -- "$f" 40 2>&1 | grep -v "^\s*$" | head -400 || true
+          done
