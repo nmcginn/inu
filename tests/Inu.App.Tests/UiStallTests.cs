@@ -312,8 +312,12 @@ public sealed class UiStallTests(ServerFixture fixture)
         var (_, _, tab, editor) = shown;
         probe?.Mark("present again");
         var clock = Stopwatch.StartNew();
-        tab.Response = await ResponseViewModel.CreateAsync(tab.Response!.Snapshot, CancellationToken.None);
+        var presented = await ResponseViewModel.CreateAsync(tab.Response!.Snapshot, CancellationToken.None);
+        probe?.Mark("presented");
+        tab.Response = presented;
+        probe?.Mark("old response released");
         await WaitUntilAsync(() => ReferenceEquals(editor.Document, tab.Response.Body), because: "the preview in the editor");
+        probe?.Mark("in the editor");
         editor.UpdateLayout();
         var preview = clock.Elapsed;
         probe?.Mark("scroll to the end of the preview");
@@ -443,5 +447,5 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     private static void Report(string what, DispatcherStallProbe probe) =>
-        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples");
+        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples\n    EXPERIMENT timeline: {probe.Timeline}");
 }
