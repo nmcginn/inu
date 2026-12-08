@@ -3,6 +3,7 @@ using System.Text;
 using Avalonia.Headless.XUnit;
 using Inu.App.ViewModels;
 using Inu.Core.Http;
+using Inu.Testing;
 using Microsoft.AspNetCore.Http;
 using static Inu.App.Tests.AppTestKit;
 
@@ -186,7 +187,7 @@ public sealed class RequestTabTests(ServerFixture fixture)
         clock.Stop();
         await sending;
 
-        Assert.True(clock.ElapsedMilliseconds < 100, $"cancelling took {clock.ElapsedMilliseconds} ms");
+        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
         Assert.Equal("Cancelled", tab.Response!.StatusText);
         Assert.True(tab.IsIdle);
     }

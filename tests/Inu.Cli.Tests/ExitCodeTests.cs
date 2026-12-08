@@ -151,7 +151,7 @@ public sealed class ExitCodeTests(ServerFixture fixture)
         Assert.Equal(ExitCodes.Cancelled, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
         Assert.Empty(run.StderrBytes);
-        Assert.True(elapsedMs <= 100, $"Cancelling took {elapsedMs} ms.");
+        Assert.True(elapsedMs < CiBudgets.Cancel.TotalMilliseconds, CiBudgets.CancelTook(elapsedMs));
     }
 
     /// <summary>Sends to /exit/hang, presses Ctrl+C once the server has the request, and times how long the send takes to return.</summary>
@@ -183,7 +183,7 @@ public sealed class ExitCodeTests(ServerFixture fixture)
 
         Assert.Equal(ExitCodes.Cancelled, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
-        Assert.True(clock.ElapsedMilliseconds <= 100, $"Cancelling took {clock.ElapsedMilliseconds} ms.");
+        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
     }
 
     /// <summary>

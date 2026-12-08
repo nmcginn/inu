@@ -165,7 +165,7 @@ public sealed class SpillTests : IDisposable
         await cancel.CancelAsync();
         using var result = await sending;
 
-        Assert.True(clock.ElapsedMilliseconds < 100, $"took {clock.ElapsedMilliseconds} ms");
+        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
         Assert.Null(result.Response);
         Assert.Equal(0, files.TemporaryFilesOpen);
