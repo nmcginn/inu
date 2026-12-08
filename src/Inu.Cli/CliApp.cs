@@ -1,3 +1,4 @@
+using Inu.Cli.History;
 using Inu.Cli.Send;
 using Inu.Core;
 
@@ -9,7 +10,7 @@ namespace Inu.Cli;
 /// </summary>
 public static class CliApp
 {
-    private static readonly string[] Commands = ["send"];
+    private static readonly string[] Commands = ["send", "history"];
 
     private static readonly string Usage =
         $"""
@@ -17,6 +18,7 @@ public static class CliApp
 
         Usage:
           inu send [options] <url>   Send a request with curl's options. See 'inu send --help'.
+          inu history [options]      List the requests you've sent. See 'inu history --help'.
           inu --version              Print the version and exit.
           inu --help                 Print this help and exit.
 
@@ -37,6 +39,11 @@ public static class CliApp
         if (first == "send")
         {
             return await SendCommand.RunAsync([.. args.Skip(1)], host, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (first == "history")
+        {
+            return await HistoryCommand.RunAsync([.. args.Skip(1)], host, cancellationToken).ConfigureAwait(false);
         }
 
         if (args.Count == 1 && first == "--version")

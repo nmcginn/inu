@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- BenchmarkDotNet over Core's hot paths (PLAN, Testing strategy). Never shipped, so
+       BenchmarkDotNet's reflection doesn't reach a binary; `make bench` runs it in Release. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+    <ProjectReference Include="..\..\src\Inu.Core\Inu.Core.csproj" />
+  </ItemGroup>
+</Project>

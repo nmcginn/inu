@@ -1,5 +1,7 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 
@@ -17,8 +19,10 @@ internal sealed class AssemblyMetadata
         IReadOnlyList<string> assemblyReferences,
         IReadOnlyList<string> typeReferences,
         IReadOnlyList<string> memberReferences,
-        IReadOnlyList<string> staticMutableFields)
+        IReadOnlyList<string> staticMutableFields,
+        IReadOnlyList<TypeUsage> typeUsages)
     {
+        TypeUsages = typeUsages;
         Name = name;
         AssemblyReferences = assemblyReferences;
         TypeReferences = typeReferences;
@@ -39,6 +43,14 @@ internal sealed class AssemblyMetadata
 
     /// <summary>Static fields that are neither readonly nor const, as <c>Type::field</c>.</summary>
     public IReadOnlyList<string> StaticMutableFields { get; }
+
+    /// <summary>
+    /// Which of this assembly's types uses which referenced type, read from method bodies: every
+    /// call, field access, <c>newobj</c>, and token load. Code in a nested type (a lambda's closure,
+    /// an async state machine) counts as its outermost declaring type's, since that is where the
+    /// author wrote it.
+    /// </summary>
+    public IReadOnlyList<TypeUsage> TypeUsages { get; }
 
     /// <summary>Simple names of every assembly in the shared .NET runtime this test runs on.</summary>
     public static IReadOnlySet<string> FrameworkAssemblyNames { get; } =
@@ -118,7 +130,78 @@ internal sealed class AssemblyMetadata
             }
         }
 
-        return new AssemblyMetadata(assemblyName, assemblies, types, members, staticMutable);
+        var usages = new HashSet<TypeUsage>();
+        foreach (var typeHandle in md.TypeDefinitions)
+        {
+            var type = md.GetTypeDefinition(typeHandle);
+            var user = FullName(md, Outermost(md, type));
+            foreach (var methodHandle in type.GetMethods())
+            {
+                var method = md.GetMethodDefinition(methodHandle);
+                if (method.RelativeVirtualAddress == 0)
+                {
+                    continue;
+                }
+
+                var il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILReader();
+                foreach (var token in ILTokens.Read(il))
+                {
+                    if (ReferencedTypeName(md, MetadataTokens.EntityHandle(token)) is { } referenced)
+                    {
+                        usages.Add(new TypeUsage(user, referenced));
+                    }
+                }
+            }
+        }
+
+        return new AssemblyMetadata(assemblyName, assemblies, types, members, staticMutable, [.. usages]);
+    }
+
+    private static TypeDefinition Outermost(MetadataReader md, TypeDefinition type)
+    {
+        while (!type.GetDeclaringType().IsNil)
+        {
+            type = md.GetTypeDefinition(type.GetDeclaringType());
+        }
+
+        return type;
+    }
+
+    /// <summary>The type an IL token refers to, or whose member it refers to; <c>null</c> for anything else.</summary>
+    private static string? ReferencedTypeName(MetadataReader md, EntityHandle handle)
+    {
+        switch (handle.Kind)
+        {
+            case HandleKind.TypeReference:
+                return TypeName(md, (TypeReferenceHandle)handle);
+            case HandleKind.TypeDefinition:
+                return FullName(md, md.GetTypeDefinition((TypeDefinitionHandle)handle));
+            case HandleKind.TypeSpecification:
+                return GenericTypeName(md, (TypeSpecificationHandle)handle);
+            case HandleKind.MemberReference:
+                return ReferencedTypeName(md, md.GetMemberReference((MemberReferenceHandle)handle).Parent);
+            case HandleKind.MethodSpecification:
+                return ReferencedTypeName(md, md.GetMethodSpecification((MethodSpecificationHandle)handle).Method);
+            case HandleKind.MethodDefinition:
+                return FullName(md, md.GetTypeDefinition(md.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType()));
+            case HandleKind.FieldDefinition:
+                return FullName(md, md.GetTypeDefinition(md.GetFieldDefinition((FieldDefinitionHandle)handle).GetDeclaringType()));
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>For <c>List&lt;T&gt;</c>-style instantiations, the generic type's name; <c>null</c> for arrays and the like.</summary>
+    private static string? GenericTypeName(MetadataReader md, TypeSpecificationHandle handle)
+    {
+        var blob = md.GetBlobReader(md.GetTypeSpecification(handle).Signature);
+        if (blob.ReadSignatureTypeCode() != SignatureTypeCode.GenericTypeInstance)
+        {
+            return null;
+        }
+
+        blob.ReadSignatureTypeCode(); // class or valuetype
+        return ReferencedTypeName(md, blob.ReadTypeHandle());
     }
 
     private static bool IsCompilerGenerated(MetadataReader md, TypeDefinition type)
@@ -164,5 +247,59 @@ internal sealed class AssemblyMetadata
 
         var ns = md.GetString(type.Namespace);
         return ns.Length == 0 ? md.GetString(type.Name) : $"{ns}.{md.GetString(type.Name)}";
+    }
+}
+
+/// <summary>Code in <paramref name="User"/> (a type in the inspected assembly) uses <paramref name="Used"/>.</summary>
+internal readonly record struct TypeUsage(string User, string Used);
+
+/// <summary>Walks a method body and yields the metadata token of every instruction that carries one.</summary>
+internal static class ILTokens
+{
+    private static readonly Dictionary<short, OperandType> Operands =
+        typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Select(f => (OpCode)f.GetValue(null)!)
+            .ToDictionary(o => o.Value, o => o.OperandType);
+
+    public static IEnumerable<int> Read(BlobReader il)
+    {
+        var tokens = new List<int>();
+        while (il.RemainingBytes > 0)
+        {
+            short code = il.ReadByte();
+            if (code == 0xFE)
+            {
+                code = (short)(0xFE00 | il.ReadByte());
+            }
+
+            switch (Operands[code])
+            {
+                case OperandType.InlineField or OperandType.InlineMethod or OperandType.InlineType or OperandType.InlineTok:
+                    tokens.Add(il.ReadInt32());
+                    break;
+                case OperandType.InlineNone:
+                    break;
+                case OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar:
+                    il.Offset += 1;
+                    break;
+                case OperandType.InlineVar:
+                    il.Offset += 2;
+                    break;
+                case OperandType.InlineI8 or OperandType.InlineR:
+                    il.Offset += 8;
+                    break;
+                case OperandType.InlineSwitch:
+                    // Read the count first: `Offset += 4 * ReadInt32()` would take Offset from
+                    // before the count was read and land four bytes short.
+                    var targets = il.ReadInt32();
+                    il.Offset += 4 * targets;
+                    break;
+                default: // InlineI, InlineBrTarget, InlineSig, InlineString, ShortInlineR
+                    il.Offset += 4;
+                    break;
+            }
+        }
+
+        return tokens;
     }
 }

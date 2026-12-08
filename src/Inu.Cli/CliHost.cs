@@ -1,4 +1,6 @@
 using Inu.Core.Http;
+using Inu.Core.Secrets;
+using Inu.Core.Storage;
 
 namespace Inu.Cli;
 
@@ -32,6 +34,18 @@ public sealed class CliHost
     public required string WorkingDirectory { get; init; }
 
     public IHostResolver Resolver { get; init; } = new SystemHostResolver();
+
+    /// <summary>
+    /// Where history lives: the platform data directory (PLAN §4.4) from <c>Program</c>, a temporary
+    /// directory in tests. <c>null</c> when the environment doesn't say where home is; sends then
+    /// warn that nothing was saved.
+    /// </summary>
+    public required string? HistoryDirectory { get; init; }
+
+    public IFileSystem FileSystem { get; init; } = new PhysicalFileSystem();
+
+    /// <summary>Where sensitive header values go instead of the database (decision 51).</summary>
+    public ISecretStore Secrets { get; init; } = new UnavailableSecretStore();
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 }

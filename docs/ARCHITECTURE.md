@@ -11,7 +11,7 @@ Directory.Build.props       # net10.0, Nullable, warnings as errors, latest-reco
                             # IsAotCompatible + trim/AOT/single-file analyzers, Version (decision 21)
 Directory.Packages.props    # every package version, pinned in one place
 .editorconfig               # formatting and code style that `make check` verifies
-Makefile                    # check, format, run, run-cli, publish-aot (+ bench targets from M3)
+Makefile                    # check, format, run, run-cli, publish-aot, bench
 src/
   Inu.Core/                 # pure: no UI, no console, no static mutable state, no ambient clock.
     ProductInfo.cs          #   name and version, shared by both front ends
@@ -25,7 +25,16 @@ src/
       ContentDecoder.cs     #     gzip, deflate, br; anything else left as received, with a note
       RedirectRewriter.cs   #     the next hop's request when following a redirect
       SendResult.cs, Exchange.cs, ReceivedResponse.cs, PhaseTimings.cs, SendOutcome.cs, SendOptions.cs
-                            #   (planned: history store M3, Bruno I/O M8, variables M10, GraphQL schema logic M12)
+      SensitiveHeaders.cs   #     Authorization, Proxy-Authorization, Cookie: never stored or printed in plain text
+    Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50)
+    Secrets/                #   ISecretStore; UnavailableSecretStore keeps nothing until M16 (decision 51)
+    History/                #   the shared history store (decisions 48, 49):
+      HistoryStore.cs       #     save (bodies, secrets, one transaction, retention), list with filters, get one entry
+      HistorySchema.cs      #     the SQLite tables and triggers, schema version 1
+      HistoryDetail.cs      #     the per-entry JSON: options, request, every hop (Utf8JsonWriter / JsonDocument)
+      HistoryLocation.cs    #     the platform data directory
+      HistoryRecord.cs, HistoryEntry.cs, HistoryQueries.cs, HistoryStoreOptions.cs, HistoryNames.cs
+                            #   (planned: Bruno I/O M8, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and SIGINT; fills a CliHost
     CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working directory, resolver
@@ -41,6 +50,7 @@ src/
       ResultJson.cs         #     --json-result, with sensitive header values redacted
       JsonPrettyPrinter.cs  #     TTY indentation and colour that copies every token's bytes
       MediaTypes.cs         #     JSON media types; curl's NUL-byte binary test
+    History/                #   `inu history` (decision 53), and how both commands open the store (CliHistory)
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot).
     Program.cs, App.axaml   #   startup and application resources
     Views/MainWindow.axaml  #   the window (one centred version line for now)
@@ -48,15 +58,20 @@ src/
 tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
-                            #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver
-  Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers (planned: history store M3)
-  Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host) against Inu.Testing's servers;
+                            #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
+                            #   InMemorySecretStore, FullDiskFileSystem
+  Inu.HistoryProbe/         # a console app the concurrency test runs as separate writer and reader processes
+  Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
+                            #   (round-trips, secrets scans, retention, failures, filters, multi-process concurrency)
+  Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT)
   Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
 artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
-bench/                      # (planned, M3) Inu.Bench: BenchmarkDotNet + footprint harness
+bench/
+  Inu.Bench/                # BenchmarkDotNet over Core's hot paths (`make bench`): history save and list
+                            #   (planned: the footprint harness, M6)
 fixtures/
   curl/                     # argv per shell (bash, pwsh 7.3, Windows PowerShell 5.1, cmd) -> expected request; README.md
                             # (planned) bruno/ (M8)
@@ -79,9 +94,9 @@ This boundary is load-bearing because it is what makes the first two priorities 
 - Core references no UI assembly (Avalonia, SkiaSharp, HarfBuzzSharp, MicroCom, CommunityToolkit.Mvvm), no `System.Console`, and neither front end.
 - Core has no static field that is neither `readonly` nor `const` (static auto-properties with setters included; compiler-generated lambda caches and state machines excluded).
 - Core never reads `DateTime.Now`/`UtcNow`/`Today` or `DateTimeOffset.Now`/`UtcNow`; it takes a `TimeProvider`.
-- Core and the CLI each reference only the shared framework plus an explicit allow-list of packages (empty for Core; `Inu.Core` for the CLI). Adding a package to either list is the visible half of a `docs/DECISIONS.md` entry.
+- Core and the CLI each reference only the shared framework plus an explicit allow-list of packages (`Microsoft.Data.Sqlite` for Core; `Inu.Core` for the CLI). Adding a package to either list is the visible half of a `docs/DECISIONS.md` entry.
 - The CLI references no UI assembly, and the CLI and the GUI never reference each other.
-- Not yet enforced: filesystem access only through an abstraction. The abstraction arrives with the history store in M3, which adds the rule.
+- Core touches the filesystem (`File`, `Directory`, `FileInfo`, `DirectoryInfo`, `FileSystemInfo`, `FileStream`, `RandomAccess`) only inside `PhysicalFileSystem`, read from method-body IL so lambdas and async methods count (decision 50). SQLite opening its own database file is the one exception.
 
 ## Testing
 

@@ -1,4 +1,6 @@
 using System.Globalization;
+using Inu.Cli.History;
+using Inu.Core.History;
 using Inu.Core.Http;
 
 namespace Inu.Cli.Send;
@@ -41,13 +43,32 @@ internal static class SendCommand
             Text.Warning(host, note);
         }
 
-        // --no-save is accepted now so scripts can use it today; history arrives in M3 and nothing is saved before then.
         var engine = new RequestEngine(host.Resolver, host.Time);
+        var startedAt = host.Time.GetUtcNow();
         var result = await engine.SendAsync(built.Request, built.Options, cancellationToken).ConfigureAwait(false);
 
+        var save = !parsed.NoSave && !CliHistory.DisabledByEnvironment(host);
+        var record = new HistoryRecord
+        {
+            Request = built.Request,
+            Options = built.Options,
+            Result = result,
+            StartedAt = startedAt,
+            Source = HistorySource.Cli,
+        };
+
+        // Saving never delays the body (PLAN §4.9): it happens after printing. The exception is
+        // --json-result, whose object carries the new entry's id, so there it comes first (decision 52).
+        HistorySaveResult? saved = null;
+        if (save && parsed.JsonResult)
+        {
+            saved = await SaveAsync(host, record).ConfigureAwait(false);
+        }
+
+        int exitCode;
         try
         {
-            return Report(parsed, host, result);
+            exitCode = Report(parsed, host, result, saved?.Id);
         }
         catch (IOException e)
         {
@@ -55,11 +76,59 @@ internal static class SendCommand
             // this too (its exit 23). A reader that closes early (`| head`) isn't this: .NET's Unix
             // console stream treats EPIPE as success, so inu ends quietly with 0, as it should.
             TryWriteError(host, $"couldn't write the output ({e.Message}).");
-            return ExitCodes.UsageError;
+            exitCode = ExitCodes.UsageError;
+        }
+
+        if (save && !parsed.JsonResult)
+        {
+            saved = await SaveAsync(host, record).ConfigureAwait(false);
+        }
+
+        // After Ctrl+C, inu prints nothing more, but the cancelled send is still recorded (PLAN §4.2).
+        if (saved is not null && result.Outcome != SendOutcome.Cancelled)
+        {
+            ReportSave(parsed, host, saved);
+        }
+
+        return exitCode;
+    }
+
+    /// <summary>
+    /// Not cancellable: by the time it runs the request has happened, and a cancelled send is
+    /// recorded too. A second Ctrl+C still ends the process at once.
+    /// </summary>
+    private static async Task<HistorySaveResult> SaveAsync(CliHost host, HistoryRecord record) =>
+        CliHistory.Open(host) is { } store
+            ? await store.SaveAsync(record, CancellationToken.None).ConfigureAwait(false)
+            : new HistorySaveResult(null, CliHistory.NoDirectory, []);
+
+    /// <summary>A failed save is a warning, never a failed request (PLAN §4.4). With -v, where it went (decision 47).</summary>
+    private static void ReportSave(SendArguments args, CliHost host, HistorySaveResult saved)
+    {
+        try
+        {
+            if (saved.Error is { } error)
+            {
+                Text.Warning(host, $"this request wasn't saved to history: {error} The response is unaffected; --no-save or INU_NO_HISTORY=1 skips saving.");
+                return;
+            }
+
+            if (args.Verbose)
+            {
+                Text.Write(host.Stderr, $"* Saved to history as {saved.Id}\n");
+                foreach (var name in saved.WithheldHeaderNames)
+                {
+                    Text.Write(host.Stderr, $"* The {name} value wasn't saved: no secret store is available, so history keeps only the header's name\n");
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // stderr is gone; the exit code already says how the request went.
         }
     }
 
-    private static int Report(SendArguments args, CliHost host, SendResult result)
+    private static int Report(SendArguments args, CliHost host, SendResult result, string? historyId)
     {
         if (result.Outcome == SendOutcome.Cancelled)
         {
@@ -86,7 +155,7 @@ internal static class SendCommand
         if (args.JsonResult)
         {
             // One line for a pipe (a log or jq); indented for a person at a terminal, unless --raw.
-            var json = ResultJson.Write(result);
+            var json = ResultJson.Write(result, historyId);
             if (host.StdoutIsTerminal && !args.Raw && JsonPrettyPrinter.TryFormat(json, UseColor(host), out var pretty))
             {
                 host.Stdout.Write(pretty.WrittenSpan);
@@ -247,12 +316,16 @@ internal static class SendCommand
               --json-result            Print one JSON object describing the request, the
                                        response's status and headers, and timing, instead of
                                        the body.
-              --no-save                Don't save to history. (Nothing is saved yet.)
+              --no-save                Don't save this request to history. INU_NO_HISTORY=1
+                                       does the same for every request.
           -h, --help                   Print this help.
 
         Like curl, inu sends Host, User-Agent: {RequestDefaults.UserAgent}, and Accept: */*
         unless -H replaces or removes them; -v shows every header sent. Any curl option not
         listed here is refused by name.
+
+        Each request is saved to history, which 'inu history' lists. The values of
+        Authorization, Cookie, and Proxy-Authorization are never written there.
 
         Exit codes: 0 success, 1 usage error, 2 transport failure (DNS, connect, TLS,
         timeout), 3 HTTP 4xx or 5xx with -f, 130 cancelled with Ctrl+C.

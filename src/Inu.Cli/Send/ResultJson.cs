@@ -12,18 +12,14 @@ namespace Inu.Cli.Send;
 /// </summary>
 internal static class ResultJson
 {
-    /// <summary>PLAN §4.3's sensitive headers. M3 adds headers the user marks sensitive.</summary>
-    public static readonly IReadOnlySet<string> SensitiveHeaders =
-        new HashSet<string>(["Authorization", "Proxy-Authorization", "Cookie"], StringComparer.OrdinalIgnoreCase);
-
     private static readonly JsonWriterOptions WriterOptions = new()
     {
         // Header values and URLs stay readable: this is stdout, not HTML.
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    /// <summary>The object on one line, ending in a newline.</summary>
-    public static byte[] Write(SendResult result)
+    /// <summary>The object on one line, ending in a newline. <paramref name="historyId"/> is <c>null</c> when nothing was saved.</summary>
+    public static byte[] Write(SendResult result, string? historyId)
     {
         var buffer = new ArrayBufferWriter<byte>(1024);
         using (var json = new Utf8JsonWriter(buffer, WriterOptions))
@@ -31,7 +27,7 @@ internal static class ResultJson
             json.WriteStartObject();
             json.WriteString("outcome", OutcomeName(result.Outcome));
             json.WriteString("error", result.ErrorMessage);
-            json.WriteNull("historyId");
+            json.WriteString("historyId", historyId);
             if (result.Response is { } final)
             {
                 json.WriteNumber("statusCode", final.StatusCode);
@@ -114,7 +110,7 @@ internal static class ResultJson
         {
             json.WriteStartObject();
             json.WriteString("name", header.Name);
-            if (redact && SensitiveHeaders.Contains(header.Name))
+            if (redact && SensitiveHeaders.Default.Contains(header.Name))
             {
                 json.WriteBoolean("redacted", true);
             }
@@ -144,7 +140,7 @@ internal static class ResultJson
     private static double Ms(TimeSpan value) => Math.Round(value.TotalMilliseconds, 3);
 
     // Spelled out rather than derived from the enum names, so renaming a Core member can't change the format.
-    private static string OutcomeName(SendOutcome outcome) => outcome switch
+    public static string OutcomeName(SendOutcome outcome) => outcome switch
     {
         SendOutcome.Completed => "completed",
         SendOutcome.InvalidRequest => "invalidRequest",

@@ -4,13 +4,14 @@ SOLUTION := Inu.slnx
 RID ?= linux-x64
 PUBLISH_DIR := artifacts/publish/$(RID)
 ARGS ?=
+BENCH ?= *
 
 export DOTNET_CLI_TELEMETRY_OPTOUT := 1
 export DOTNET_NOLOGO := 1
 # Avalonia's build task sends build telemetry unless this is set (decision 45).
 export AVALONIA_TELEMETRY_OPTOUT := 1
 
-.PHONY: check restore format build test run run-cli publish-aot clean
+.PHONY: check restore format build test run run-cli publish-aot bench clean
 
 ## check: everything CI runs (format, warnings-as-errors build, tests). Must pass before a push.
 check: restore
@@ -51,6 +52,11 @@ publish-aot:
 		find $(PUBLISH_DIR)/$$d -type f ! -name '*.dbg' ! -name '*.pdb' -printf '%s %p\n' \
 			| awk -v d=$$d '{ printf "  %-52s %6.1f MB\n", $$2, $$1 / 1048576; t += $$1 } END { printf "  %-52s %6.1f MB\n", d " total", t / 1048576 }'; \
 	done
+
+## bench: BenchmarkDotNet in Release over Core's hot paths, e.g. make bench BENCH='*Save*'.
+# Not part of `make check`: a full run takes a few minutes. Results go to artifacts/bench.
+bench:
+	dotnet run -c Release --project bench/Inu.Bench -- --filter '$(BENCH)' --artifacts artifacts/bench
 
 clean:
 	dotnet clean $(SOLUTION)

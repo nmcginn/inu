@@ -32,6 +32,29 @@ public sealed class RuleSelfTests
     }
 
     [Fact]
+    public void The_reader_sees_which_type_uses_the_filesystem_including_from_lambdas_and_async_methods()
+    {
+        Func<string, bool> exists = Directory.Exists;
+        Assert.True(exists(AppContext.BaseDirectory));
+
+        var self = AssemblyMetadata.Load("Inu.Architecture.Tests");
+
+        // AssemblyMetadata.Load opens the file with File.OpenRead.
+        Assert.Contains(new TypeUsage("Inu.Architecture.Tests.AssemblyMetadata", "System.IO.File"), self.TypeUsages);
+        // From inside a lambda's closure and an async state machine, attributed to the type that wrote them.
+        Assert.Contains(new TypeUsage("Inu.Architecture.Tests.RuleSelfTests", "System.IO.Directory"), self.TypeUsages);
+        Assert.Contains(new TypeUsage("Inu.Architecture.Tests.RuleSelfTests", "System.IO.FileInfo"), self.TypeUsages);
+        Assert.DoesNotContain(self.TypeUsages, u => u.User.Contains('+', StringComparison.Ordinal));
+    }
+
+    // Never called; it only has to compile into an async state machine that uses FileInfo.
+    private static async Task<long> SizeLaterAsync(string path)
+    {
+        await Task.Yield();
+        return new FileInfo(path).Length;
+    }
+
+    [Fact]
     public void The_reader_ignores_compiler_generated_lambda_caches()
     {
         Func<int, int> twice = x => x * 2;

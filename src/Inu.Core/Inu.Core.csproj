@@ -8,4 +8,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Inu.Core.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- The history store (decision 48). -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
 </Project>

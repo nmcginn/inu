@@ -247,6 +247,7 @@ public sealed class BodyOutputTests(ServerFixture fixture)
             Stdout = new FullDiskStream(),
             Stderr = stderr,
             WorkingDirectory = TempDirectory.CreateEmpty(),
+            HistoryDirectory = TempDirectory.CreateEmpty(),
             Resolver = FakeHostResolver.Loopback(),
         };
 

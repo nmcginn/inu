@@ -60,6 +60,7 @@ public sealed class CurlFixtureTests
             Stderr = Stream.Null,
             Stdin = new MemoryStream(stdin),
             WorkingDirectory = workingDirectory,
+            HistoryDirectory = null, // only parses; nothing is sent or saved
         };
 
         Assert.True(SendArguments.TryParse(argv[1..], out var parsed, out var parseError), parseError);

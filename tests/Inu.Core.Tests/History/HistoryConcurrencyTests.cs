@@ -1,0 +1,94 @@
+using System.Diagnostics;
+using System.Globalization;
+using Inu.Core.History;
+using static Inu.Core.Tests.History.HistoryTestKit;
+
+namespace Inu.Core.Tests.History;
+
+/// <summary>
+/// The CLI writing while the GUI reads, and two CLIs writing at once (PLAN, Testing strategy):
+/// no lost entries, no busy error reaching the user, and the reader sees rows as they arrive.
+/// </summary>
+public sealed class HistoryConcurrencyTests
+{
+    private const int WritesPerProcess = 300;
+
+    [Fact]
+    public async Task Two_writer_processes_and_a_reader_process_lose_nothing_and_never_see_a_busy_error()
+    {
+        // A fresh directory, so the processes also race to create the database.
+        var directory = NewDirectory();
+
+        using var reader = Probe("read", directory, (2 * WritesPerProcess).ToString(CultureInfo.InvariantCulture), "60000");
+        using var first = Probe("write", directory, "first", WritesPerProcess.ToString(CultureInfo.InvariantCulture));
+        using var second = Probe("write", directory, "second", WritesPerProcess.ToString(CultureInfo.InvariantCulture));
+
+        var results = await Task.WhenAll(OutcomeAsync(first), OutcomeAsync(second), OutcomeAsync(reader));
+
+        Assert.All(results, r => Assert.True(r.ExitCode == 0 && r.Stderr.Length == 0, $"exit {r.ExitCode}: {r.Stderr}"));
+        var entries = await Store(directory).ListAsync();
+        Assert.Equal(2 * WritesPerProcess, entries.Count);
+        Assert.Equal(2 * WritesPerProcess, entries.Select(e => e.Id).Distinct().Count());
+        foreach (var tag in new[] { "first", "second" })
+        {
+            var urls = entries.Where(e => e.Url.Contains($"/{tag}/", StringComparison.Ordinal)).Select(e => e.Url).ToHashSet();
+            Assert.Equal(Enumerable.Range(0, WritesPerProcess).Select(i => $"http://probe.test/{tag}/{i}").ToHashSet(), urls);
+        }
+
+        // The reader watched the count climb while the writers ran, not only the end state.
+        var seen = results[2].Stdout.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToList();
+        Assert.Contains(seen, count => count > 0 && count < 2 * WritesPerProcess);
+    }
+
+    [Fact]
+    public async Task Concurrent_saves_from_one_process_all_land()
+    {
+        var directory = NewDirectory();
+
+        var saves = await Task.WhenAll(Enumerable.Range(0, 8).Select(worker => Task.Run(async () =>
+        {
+            var store = Store(directory);
+            var ids = new List<string>();
+            for (var i = 0; i < 25; i++)
+            {
+                ids.Add(await store.SaveAsync(Record(url: $"http://api.test/{worker}/{i}")));
+            }
+
+            return ids;
+        })));
+
+        Assert.Equal(200, saves.SelectMany(ids => ids).Distinct().Count());
+        Assert.Equal(200, (await Store(directory).ListAsync()).Count);
+    }
+
+    private static Process Probe(params string[] args)
+    {
+        var probe = Path.Combine(AppContext.BaseDirectory, "Inu.HistoryProbe.dll");
+        Assert.True(File.Exists(probe), $"Expected the history probe at {probe}.");
+        var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } hostPath ? hostPath : "dotnet";
+        var start = new ProcessStartInfo(dotnet)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.ArgumentList.Add("exec");
+        start.ArgumentList.Add(probe);
+        foreach (var arg in args)
+        {
+            start.ArgumentList.Add(arg);
+        }
+
+        return Process.Start(start)!;
+    }
+
+    private static async Task<(int ExitCode, string Stdout, string Stderr)> OutcomeAsync(Process process)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(90));
+        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+        await process.WaitForExitAsync(timeout.Token);
+        return (process.ExitCode, await stdout, await stderr);
+    }
+}

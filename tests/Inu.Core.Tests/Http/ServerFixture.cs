@@ -21,6 +21,11 @@ public sealed class ServerFixture : IAsyncLifetime
         {
             await _server.DisposeAsync();
         }
+
+        if (Directory.Exists(History.HistoryTestKit.Root))
+        {
+            Directory.Delete(History.HistoryTestKit.Root, recursive: true);
+        }
     }
 }
 

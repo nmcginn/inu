@@ -35,7 +35,8 @@ In this order, when they conflict:
 - `make format`: apply the formatting `make check` verifies
 - `make run-cli ARGS="send …"`: run the CLI from source
 - `make publish-aot`: NativeAOT builds of both binaries for linux-x64 (`RID=` to change) into `artifacts/publish/`; must produce zero trim or AOT warnings, and fails if the log has any
-- Benchmarks (`bench/Inu.Bench`) and the footprint harness arrive with M3, M5, and M6. The milestone that adds each one adds its Makefile target and lists it here.
+- `make bench`: BenchmarkDotNet in Release over Core's hot paths (`bench/Inu.Bench`); `BENCH='*Save*'` runs fewer. Takes minutes, so it isn't part of `make check`
+- The footprint harness arrives with M6, which adds its Makefile target and lists it here.
 
 ## Testing standards
 

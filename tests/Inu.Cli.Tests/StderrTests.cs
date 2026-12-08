@@ -73,7 +73,12 @@ public sealed class StderrTests(ServerFixture fixture)
             + "< HTTP/1.1 200 OK\n",
             run.Stderr,
             StringComparison.Ordinal);
-        Assert.Matches(@"\* Timing: connect [\d.]+ ms, send [\d.]+ ms, wait [\d.]+ ms, download [\d.]+ ms, total [\d.]+ ms\n$", run.Stderr);
+        // Then, since M3, where history saved it, and that the Authorization value was kept out (decisions 47, 51).
+        Assert.Matches(
+            @"\* Timing: connect [\d.]+ ms, send [\d.]+ ms, wait [\d.]+ ms, download [\d.]+ ms, total [\d.]+ ms\n"
+            + @"\* Saved to history as [0-9a-f]{8}\n"
+            + @"\* The Authorization value wasn't saved: no secret store is available, so history keeps only the header's name\n$",
+            run.Stderr);
     }
 
     [Fact]

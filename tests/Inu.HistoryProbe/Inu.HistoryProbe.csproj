@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A separate process for the history concurrency test (PLAN, Testing strategy): two of these
+       write while a third reads, all against one directory. Test-only; nothing here ships. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Inu.Core\Inu.Core.csproj" />
+  </ItemGroup>
+</Project>
