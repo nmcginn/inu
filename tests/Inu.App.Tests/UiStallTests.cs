@@ -36,25 +36,48 @@ public sealed class UiStallTests(ServerFixture fixture)
 {
     private const double StallLimitMs = 50;
 
+    /// <summary>More rows than the sidebar shows, so the warm-up's list scrolls and recycles rows as the 1,000-entry one does.</summary>
+    private const int WarmUpEntries = 40;
+
+    /// <summary>Enough reloads for the rows' code to run past the JIT's first, unoptimised tier (decision 88).</summary>
+    private const int WarmUpReloads = 3;
+
     /// <summary>
     /// Runs every path once before the probe starts. The tests run JIT-compiled, and compiling a
     /// method the first time it runs takes tens of milliseconds the shipped app never spends: it is
     /// compiled ahead of time (decision 5). Without this the probe measures the JIT, not INU.
+    /// The sidebar is warmed at full height, with a scroll bar, and reloaded: one or two rows left
+    /// the 1,000-entry list's first layout to compile the rest, 85 to 325 ms on CI's Intel macOS
+    /// runner (decision 88).
     /// </summary>
     private static async Task WarmUpAsync(string url)
     {
         var services = Services();
-        await Store(services).SaveAsync(HistorySidebarTests.Record("http://api.test/warm"), Token);
+        var store = Store(services);
+        await Task.Run(async () =>
+        {
+            for (var i = 0; i < WarmUpEntries; i++)
+            {
+                await store.SaveAsync(HistorySidebarTests.Record($"http://api.test/warm/{i}"), Token);
+            }
+        }, Token);
         await using var vm = new MainWindowViewModel(services);
         var window = new MainWindow { DataContext = vm };
         window.Show();
         await vm.StartAsync();
-        await WaitUntilAsync(() => vm.History.Items.Count == 1, because: "the warm-up entry");
+        await WaitUntilAsync(() => vm.History.Items.Count == WarmUpEntries, because: "the warm-up entries");
+        for (var reload = 1; reload <= WarmUpReloads; reload++)
+        {
+            await store.SaveAsync(HistorySidebarTests.Record($"http://api.test/warm/reload/{reload}"), Token);
+            vm.History.PollNow();
+            await WaitUntilAsync(() => vm.History.Items.Count == WarmUpEntries + reload, because: "a warm-up reload");
+        }
+
         await vm.OpenEntryCommand.ExecuteAsync(vm.History.Items[0]);
         vm.NewTabCommand.Execute(null);
         vm.SelectedTab!.Url = url;
         await vm.SelectedTab.SendAsync();
-        await WaitUntilAsync(() => vm.History.Items.Count == 2, because: "the warm-up send");
+        await WaitUntilAsync(() => vm.History.Items.Count == WarmUpEntries + WarmUpReloads + 1, because: "the warm-up send");
         window.Close();
     }
 
@@ -147,19 +170,37 @@ public sealed class UiStallTests(ServerFixture fixture)
         window.Show();
         var loading = new DispatcherStallProbe();
         await WaitUntilAsync(() => loading.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
-        HistoryViewModel.ExperimentTrace = t => loading.Mark(t);
+        // The list arriving on the UI thread; its layout follows. The stall, when there is one, is
+        // between this mark and the next sample (decision 88).
+        vm.History.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(HistoryViewModel.Items))
+            {
+                loading.Mark($"{vm.History.Items.Count} rows swapped in");
+            }
+        };
         loading.Mark("start");
         await vm.StartAsync();
         loading.Mark("started");
         await WaitUntilAsync(() => vm.History.Items.Count == HistoryViewModel.ListedEntries, because: "the sidebar to fill");
         loading.Mark("listed");
         await WaitUntilAsync(() => loading.Samples > 50, because: "more samples");
+        // A CLI send arriving while the sidebar is full: the reload every send causes, as against
+        // the first fill above.
+        var reloads = vm.History.Reloads;
+        loading.Mark("a CLI send");
+        await store.SaveAsync(HistorySidebarTests.Record("http://api.test/from-the-cli", now.AddMinutes(2)), Token);
+        vm.History.PollNow();
+        await WaitUntilAsync(() => vm.History.Reloads > reloads, because: "the CLI send in the sidebar");
+        loading.Mark("relisted");
+        await WaitUntilAsync(() => loading.Samples > 100, because: "more samples");
         loading.Dispose();
-        HistoryViewModel.ExperimentTrace = null;
+        Assert.Equal(["http://api.test/from-the-cli", "http://api.test/large"], vm.History.Items.Take(2).Select(i => i.Url));
+        Assert.Equal(HistoryViewModel.ListedEntries, vm.History.Items.Count);
         using var probe = new DispatcherStallProbe();
         await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
         probe.Mark("open");
-        await vm.OpenEntryCommand.ExecuteAsync(vm.History.Items[0]);
+        await vm.OpenEntryCommand.ExecuteAsync(vm.History.Items[1]);
         probe.Mark("opened");
         await WaitUntilAsync(() => probe.Samples > 50, because: "more samples");
         probe.Dispose();

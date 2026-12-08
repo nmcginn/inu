@@ -36,7 +36,6 @@ jobs:
             echo "=== round $i"
             mkdir -p frames && echo "=== round $i" >> frames/measurements.txt
             dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests" 2>&1 | grep -E "Passed!|Failed!|^\s+Failed |worst UI-thread" || true
-            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~SidebarExperiment" 2>&1 | grep -E "Passed!|Failed!|^\s+Failed " || true
           done
           echo "=== measurements"
           cat frames/measurements.txt

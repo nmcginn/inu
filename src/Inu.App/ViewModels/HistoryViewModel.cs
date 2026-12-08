@@ -205,9 +205,6 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
         }
     }
 
-    internal static Action? ExperimentAfterSwap;
-    internal static Action<string>? ExperimentTrace;
-
     private void Post(IReadOnlyList<HistoryItemViewModel>? items, string? error) =>
         Dispatcher.UIThread.Post(() =>
         {
@@ -219,16 +216,10 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
 
             // Swapping the whole list is one change notification, and the virtualising list only
             // builds the rows on screen, so the UI thread's cost doesn't grow with the history.
-            var sw = System.Diagnostics.Stopwatch.StartNew();
             var selected = SelectedItem?.Id;
             Items = items;
-            var swap = sw.Elapsed.TotalMilliseconds;
             SelectedItem = selected is null ? null : items.FirstOrDefault(i => i.Id == selected);
-            var sel = sw.Elapsed.TotalMilliseconds - swap;
-            ExperimentAfterSwap?.Invoke();
-            var layout = sw.Elapsed.TotalMilliseconds - swap - sel;
             Reloads++;
-            ExperimentTrace?.Invoke($"swap {swap:0.0} ms, select {sel:0.0} ms, layout {layout:0.0} ms, total {sw.Elapsed.TotalMilliseconds:0.0} ms");
         });
 
     internal static HistoryItemViewModel Item(HistorySummary entry, DateTimeOffset now, TimeZoneInfo zone)
