@@ -640,5 +640,5 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     private static void Report(string what, DispatcherStallProbe probe) =>
-        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples\n    EXPERIMENT timeline: {probe.Timeline}");
+        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples");
 }
