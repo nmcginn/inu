@@ -36,7 +36,9 @@ In this order, when they conflict:
 - `make run-cli ARGS="send …"`: run the CLI from source
 - `make publish-aot`: NativeAOT builds of both binaries for linux-x64 (`RID=` to change) into `artifacts/publish/`; must produce zero trim or AOT warnings, and fails if the log has any
 - `make bench`: BenchmarkDotNet in Release over Core's hot paths (`bench/Inu.Bench`); `BENCH='*Save*'` runs fewer. Takes minutes, so it isn't part of `make check`
-- The footprint harness arrives with M6, which adds its Makefile target and lists it here.
+- `make package`: `publish-aot`, then the install layout (`INU` with `inu` in `bin/`, or `INU.app` on macOS) and its archive in `artifacts/package/`
+- `make footprint`: `package`, then the footprint harness (`bench/Inu.Footprint`) measures the install against PLAN §4.9 and fails on a regression of more than 15% over `bench/footprint/<rid>.json`. On Linux the GUI needs a display: `xvfb-run -a make footprint`
+- CI also runs the whole suite on Windows and macOS, and publishes, packages, and measures all four platforms (`release` jobs in `.github/workflows/ci.yml`); a failure that only shows there is real
 
 ## Testing standards
 

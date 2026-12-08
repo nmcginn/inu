@@ -48,6 +48,7 @@ jobs:
           - { rid: osx-arm64, os: macos-latest }
           - { rid: osx-x64, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -59,13 +60,18 @@ jobs:
           global-json-file: global.json
 
       # The check job runs the suite on Linux. One test project at a time (-m:1), so another
-      # assembly's 200 MB tests don't share the CPU with the timing and UI-stall tests.
+      # assembly's 200 MB tests don't share the CPU with the timing tests, and the UI-stall tests
+      # in a process of their own, so the garbage of the 90 tests before them isn't on the heap
+      # their collections pause for (decision 75).
       - name: Test on ${{ runner.os }}
         if: runner.os != 'Linux'
         continue-on-error: true # WIP-REMOVE: gathering data
+        timeout-minutes: 30
         run: |
           dotnet build Inu.slnx -warnaserror
-          dotnet test Inu.slnx --no-build -m:1
+          dotnet test tests/Inu.Cli.Tests --no-build --filter "FullyQualifiedName~Diag" --logger "console;verbosity=detailed" # WIP-REMOVE
+          dotnet test Inu.slnx --no-build -m:1 --filter "FullyQualifiedName!~UiStallTests"
+          dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests"
 
       # NativeAOT needs clang and zlib headers on Linux (ubuntu-latest ships both), the Xcode
       # command-line tools on macOS, and the C++ build tools on Windows; the runners have them all.

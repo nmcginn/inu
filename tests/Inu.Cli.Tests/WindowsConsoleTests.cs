@@ -16,7 +16,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
-    [Theory]
+    [Theory(Timeout = 120_000)]
     [InlineData(437)]
     [InlineData(1252)]
     public async Task Non_ASCII_JSON_on_a_console_with_a_legacy_code_page_shows_as_written_and_the_code_page_is_put_back(int codePage)
@@ -32,7 +32,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
         Assert.Contains("\"cafe\": \"café ü ß €\"", console.Text, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task JSON_on_a_Windows_console_is_coloured_and_no_escape_code_shows_as_text()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows consoles only.");
@@ -50,7 +50,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
         Assert.DoesNotContain("←", console.Text, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task Ctrl_C_on_a_Windows_console_mid_request_exits_130_promptly_and_puts_the_code_page_back()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows consoles only.");
@@ -74,7 +74,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
         Assert.True(clock.ElapsedMilliseconds < 2000, $"inu took {clock.ElapsedMilliseconds} ms to exit after Ctrl+C.");
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task Ctrl_C_while_a_body_over_8_MB_downloads_leaves_no_temporary_file_on_Windows()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows consoles only.");
@@ -92,7 +92,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
         });
 
         var home = TempDirectory.CreateEmpty();
-        using var console = StartOnConsole(437, home, "send", "-o", Path.Join(home, "out.bin"), fixture.Server.Url("/console/spill"));
+        using var console = StartOnConsoleWithHome(437, home, "send", "-o", Path.Join(home, "out.bin"), fixture.Server.Url("/console/spill"));
         var spillDirectory = Path.Join(home, "inu");
         // On Windows the file has a name until it is closed, so the test can see it's really there.
         await WaitUntilAsync(() => Directory.Exists(spillDirectory) && Directory.EnumerateFiles(spillDirectory, "*.inu-body").Any(), "a temporary body file to appear");
@@ -105,9 +105,9 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
 
     /// <summary>The probe, on a new console, running the built inu with its data and temporary directories in a test folder.</summary>
     private static WindowsPseudoConsole StartOnConsole(int codePage, params string[] inuArgs) =>
-        StartOnConsole(codePage, TempDirectory.CreateEmpty(), inuArgs);
+        StartOnConsoleWithHome(codePage, TempDirectory.CreateEmpty(), inuArgs);
 
-    private static WindowsPseudoConsole StartOnConsole(int codePage, string home, params string[] inuArgs)
+    private static WindowsPseudoConsole StartOnConsoleWithHome(int codePage, string home, params string[] inuArgs)
     {
         var inu = BuiltBinaryTests.StartInfoWithHome(home, inuArgs);
         var probe = Path.Combine(AppContext.BaseDirectory, "Inu.ConsoleProbe.dll");

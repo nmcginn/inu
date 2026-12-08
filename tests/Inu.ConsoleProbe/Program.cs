@@ -13,8 +13,10 @@ if (!OperatingSystem.IsWindows() || args.Length < 2 || !uint.TryParse(args[0], C
     return 2;
 }
 
-// A handler, not SetConsoleCtrlHandler(NULL, TRUE): ignoring Ctrl+C that way is inherited by
-// child processes, and the program has to receive it.
+// A shell turns Ctrl+C on for what it runs, whatever it inherited: ignoring Ctrl+C is a flag a
+// process passes to its children, and the test host may have it set. Then the probe survives the
+// Ctrl+C meant for the program with a handler, which, unlike the flag, isn't inherited.
+Native.SetConsoleCtrlHandler(0, false);
 Console.CancelKeyPress += (_, e) => e.Cancel = true;
 
 if (!Native.SetConsoleOutputCP(codePage))
@@ -47,4 +49,8 @@ internal static partial class Native
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetConsoleOutputCP(uint codePage);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetConsoleCtrlHandler(nint handlerRoutine, [MarshalAs(UnmanagedType.Bool)] bool add);
 }
