@@ -58,7 +58,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     /// <summary>
     /// Whether this window takes <c>inu open</c>'s ids: <c>null</c> until it knows, then listening,
-    /// or not because another INU of this user's already does (decision 80).
+    /// or not because another INU of this user's already does (decision 81).
     /// </summary>
     [ObservableProperty]
     public partial OpenListenStatus? Handoff { get; private set; }
@@ -103,7 +103,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     /// Off the UI thread: becomes the window <c>inu open</c> hands ids to, or, while another INU
     /// is, checks again every <see cref="AppServices.HandoffRetryInterval"/> and takes over once it
     /// closes. Otherwise <c>inu open</c> would find nothing listening and, on macOS, bring this
-    /// INU forward without the id (decision 80).
+    /// INU forward without the id (decision 81).
     /// </summary>
     private async Task ListenAsync(string endpoint, Core.Storage.IFileSystem fileSystem, CancellationToken cancellationToken)
     {

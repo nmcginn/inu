@@ -5,7 +5,7 @@ using Inu.Core.History;
 namespace Inu.Core.Handoff;
 
 /// <summary>
-/// Where the GUI listens for <c>inu open</c> (decision 80). Pure: both front ends pass the platform,
+/// Where the GUI listens for <c>inu open</c> (decision 81). Pure: both front ends pass the platform,
 /// the user, and the data directory, and get the same answer.
 /// </summary>
 public static class OpenEndpoint

@@ -53,7 +53,7 @@ src/
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50);
                             #   files read by offset, and temporary files gone when closed or the process ends (decision 70)
     Settings/               #   SettingsStore: settings.json beside the history database (decision 58)
-    Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 80):
+    Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
       OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
       OpenClient.cs         #     the CLI's side: deliver an id, or say nothing listens or why it failed
@@ -87,7 +87,7 @@ src/
       ResultJson.cs         #     --json-result, with sensitive header values redacted
       JsonPrettyPrinter.cs  #     Core's JsonFormatter with jq's ANSI colours, for a terminal
     History/                #   `inu history` (decision 53), and how both commands open the store (CliHistory)
-    Open/                   #   `inu open` (decision 80): OpenCommand checks the entry and hands it over; GuiLaunch
+    Open/                   #   `inu open` (decision 81): OpenCommand checks the entry and hands it over; GuiLaunch
                             #     builds each platform's launch command (decision 26) and runs it
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
@@ -178,7 +178,7 @@ This boundary is load-bearing because it is what makes the first two priorities 
 - Core and the CLI each reference only the shared framework plus an explicit allow-list of packages (`Microsoft.Data.Sqlite` for Core; `Inu.Core` for the CLI). Adding a package to either list is the visible half of a `docs/DECISIONS.md` entry.
 - The CLI references no UI assembly, and the CLI and the GUI never reference each other.
 - Core touches the filesystem (`File`, `Directory`, `FileInfo`, `DirectoryInfo`, `FileSystemInfo`, `FileStream`, `RandomAccess`) only inside `PhysicalFileSystem`, read from method-body IL so lambdas and async methods count (decision 50). SQLite opening its own database file is the one exception.
-- Only `Inu.Core.Handoff` uses `System.IO.Pipes`; neither front end does, so the `inu open` pipe stays the one direct channel between them (decision 80). On macOS and Linux the pipe is a socket file in the data directory, which .NET creates and deletes itself; the listener makes the directory through `IFileSystem`.
+- Only `Inu.Core.Handoff` uses `System.IO.Pipes`; neither front end does, so the `inu open` pipe stays the one direct channel between them (decision 81). On macOS and Linux the pipe is a socket file in the data directory, which .NET creates and deletes itself; the listener makes the directory through `IFileSystem`.
 
 ## Testing
 

@@ -4,7 +4,7 @@ using Inu.Core.History;
 
 namespace Inu.Core.Tests.Handoff;
 
-/// <summary>The handoff's one message: <c>open &lt;id&gt;\n</c>, and nothing else parses (decision 80).</summary>
+/// <summary>The handoff's one message: <c>open &lt;id&gt;\n</c>, and nothing else parses (decision 81).</summary>
 public sealed class OpenMessageTests
 {
     [Fact]

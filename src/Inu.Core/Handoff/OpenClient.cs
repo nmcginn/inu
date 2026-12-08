@@ -21,7 +21,7 @@ public enum OpenDeliveryStatus
 /// <summary>How handing an id to a running GUI went, and why when it didn't.</summary>
 public sealed record OpenDelivery(OpenDeliveryStatus Status, string? Error = null);
 
-/// <summary>The CLI's side of the <c>inu open</c> handoff (decision 80): one message, one answer.</summary>
+/// <summary>The CLI's side of the <c>inu open</c> handoff (decision 81): one message, one answer.</summary>
 public static class OpenClient
 {
     /// <summary>How long a listener has to answer once connected. It answers in milliseconds unless it is stuck.</summary>

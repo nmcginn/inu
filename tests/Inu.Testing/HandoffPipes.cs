@@ -4,7 +4,7 @@ using System.IO.Pipes;
 namespace Inu.Testing;
 
 /// <summary>
-/// Pipes for testing the <c>inu open</c> handoff (decision 80) without touching the real one: a
+/// Pipes for testing the <c>inu open</c> handoff (decision 81) without touching the real one: a
 /// fresh endpoint per test, a client that sends raw bytes, and listeners that misbehave.
 /// </summary>
 public static class HandoffPipes

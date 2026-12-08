@@ -5,7 +5,7 @@ using Inu.Core.History;
 namespace Inu.Core.Handoff;
 
 /// <summary>
-/// The one message the CLI and the GUI exchange directly (PLAN's "`inu open` handoff", decision 80): <c>open &lt;id&gt;\n</c>
+/// The one message the CLI and the GUI exchange directly (PLAN's "`inu open` handoff", decision 81): <c>open &lt;id&gt;\n</c>
 /// in ASCII, answered by <c>ok\n</c> once the GUI has accepted it. Anything else is not a message.
 /// </summary>
 public static class OpenMessage

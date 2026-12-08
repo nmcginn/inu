@@ -234,7 +234,7 @@ fixtures/
 - The GUI listens on a per-user named pipe (`inu-<user>`). On Unix, .NET implements named pipes as Unix domain sockets.
 - `inu open <id>` sends the id over the pipe. If nothing is listening, it launches the GUI with `--open <id>`, using `open -a INU --args …` on macOS.
 - The pipe accepts only one message type, an "open this history id" request. It ignores anything else.
-- *As built (decision 80):* on macOS and Linux the socket is `inu.sock` in the history directory, which both front ends already agree on, rather than `inu-<user>` in the temporary directory, which a shell with its own `TMPDIR` would look for in the wrong place.
+- *As built (decision 81):* on macOS and Linux the socket is `inu.sock` in the history directory, which both front ends already agree on, rather than `inu-<user>` in the temporary directory, which a shell with its own `TMPDIR` would look for in the wrong place.
 
 ## Testing strategy
 

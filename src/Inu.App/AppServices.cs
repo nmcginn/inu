@@ -31,7 +31,7 @@ public sealed record AppServices
     public ISaveFilePicker? SaveFiles { get; init; }
 
     /// <summary>
-    /// Where the window listens for <c>inu open</c> (decision 80): the user's own endpoint, the same
+    /// Where the window listens for <c>inu open</c> (decision 81): the user's own endpoint, the same
     /// one the CLI works out; a fresh one in tests; <c>null</c> to not listen at all.
     /// </summary>
     public string? OpenEndpoint { get; init; }

@@ -155,7 +155,7 @@ public sealed class BoundaryRulesTests
     }
 
     // The CLI and the GUI talk directly in one place only: the `inu open` pipe, which carries one
-    // message type (decision 80). Pipes belong to Core's handoff, so neither front end can open a
+    // message type (decision 81). Pipes belong to Core's handoff, so neither front end can open a
     // second channel of its own.
     private const string HandoffNamespace = "Inu.Core.Handoff.";
 

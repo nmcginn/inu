@@ -19,7 +19,7 @@ public enum OpenListenStatus
 public sealed record OpenListenResult(OpenListenStatus Status, OpenListener? Listener, string? Error = null);
 
 /// <summary>
-/// The GUI's side of the <c>inu open</c> handoff (decision 80). One listener per user: one pipe
+/// The GUI's side of the <c>inu open</c> handoff (decision 81). One listener per user: one pipe
 /// instance, one connection at a time. Each connection may carry one well-formed
 /// <see cref="OpenMessage"/>; the id goes to the callback and the client gets <c>ok\n</c>.
 /// Anything else (a different verb, a malformed id, extra bytes, a message too long, nothing at all

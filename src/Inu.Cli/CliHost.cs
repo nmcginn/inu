@@ -54,7 +54,7 @@ public sealed class CliHost
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>
-    /// Where a running INU listens for <c>inu open</c> (<c>OpenEndpoint</c>, decision 80): from
+    /// Where a running INU listens for <c>inu open</c> (<c>OpenEndpoint</c>, decision 81): from
     /// <c>Program</c> the user's own, in tests a fresh one. <c>null</c> when there is none to
     /// reach, and <c>inu open</c> starts INU instead.
     /// </summary>

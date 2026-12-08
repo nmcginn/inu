@@ -5,7 +5,7 @@ using Inu.Core.History;
 namespace Inu.Cli.Open;
 
 /// <summary>
-/// <c>inu open [id]</c> (PLAN §4.3, decision 80): checks the entry is in history, hands its id to
+/// <c>inu open [id]</c> (PLAN §4.3, decision 81): checks the entry is in history, hands its id to
 /// the running INU over the pipe, or starts INU on it when nothing is listening. Quiet when it
 /// works, like the rest of inu: the window coming up is the answer.
 /// </summary>

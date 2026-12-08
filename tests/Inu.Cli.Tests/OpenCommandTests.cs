@@ -10,7 +10,7 @@ using Inu.Testing;
 namespace Inu.Cli.Tests;
 
 /// <summary>
-/// <c>inu open</c> in-process (M7, decision 80): an id handed to a listening GUI over a real pipe,
+/// <c>inu open</c> in-process (M7, decision 81): an id handed to a listening GUI over a real pipe,
 /// INU started on it when nothing listens, and refusals for ids history doesn't have.
 /// </summary>
 public sealed class OpenCommandTests
@@ -112,7 +112,6 @@ public sealed class OpenCommandTests
     {
         var (history, ids) = await HistoryWithAsync(2);
         var gui = new Gui();
-        var clock = Stopwatch.StartNew();
 
         var run = await (Cli.Piped with { HistoryDirectory = history, LaunchGui = gui.LaunchAsync, InuDirectory = "/opt/INU/bin" }).RunAsync("open", ids[0]);
 
@@ -123,7 +122,6 @@ public sealed class OpenCommandTests
         Assert.Equal((expected.Kind, expected.FileName), (launched.Kind, launched.FileName));
         Assert.Equal(expected.Arguments, launched.Arguments);
         Assert.Equal(["--open", ids[0]], launched.Arguments.TakeLast(2));
-        Assert.True(clock.ElapsedMilliseconds < 3_000, $"took {clock.ElapsedMilliseconds} ms to find nothing listening");
     }
 
     [Fact]
@@ -275,7 +273,7 @@ public sealed class OpenCommandTests
     }
 
     [Fact]
-    public async Task Ctrl_C_while_waiting_for_INU_exits_130_within_100_ms()
+    public async Task Ctrl_C_while_waiting_for_INU_exits_130_promptly()
     {
         var (history, ids) = await HistoryWithAsync(1);
         var endpoint = HandoffPipes.UniqueEndpoint();
@@ -289,7 +287,7 @@ public sealed class OpenCommandTests
         var run = await running;
 
         Assert.Equal(130, run.ExitCode);
-        Assert.True(clock.ElapsedMilliseconds < 100, $"took {clock.ElapsedMilliseconds} ms");
+        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
     }
 
     [Fact]

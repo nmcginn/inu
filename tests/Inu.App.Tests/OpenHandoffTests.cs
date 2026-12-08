@@ -11,7 +11,7 @@ using static Inu.App.Tests.AppTestKit;
 namespace Inu.App.Tests;
 
 /// <summary>
-/// M7's GUI side (decision 80): the window listens for <c>inu open</c>, opens the entry it is
+/// M7's GUI side (decision 81): the window listens for <c>inu open</c>, opens the entry it is
 /// handed in a selected tab and comes to the front, and opens the entry it was started on.
 /// </summary>
 public sealed class OpenHandoffTests

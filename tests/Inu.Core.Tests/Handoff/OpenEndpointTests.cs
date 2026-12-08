@@ -3,7 +3,7 @@ using Inu.Core.History;
 
 namespace Inu.Core.Tests.Handoff;
 
-/// <summary>Where the GUI listens for <c>inu open</c>, worked out the same way by both front ends (decision 80).</summary>
+/// <summary>Where the GUI listens for <c>inu open</c>, worked out the same way by both front ends (decision 81).</summary>
 public sealed class OpenEndpointTests
 {
     [Fact]

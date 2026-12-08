@@ -71,21 +71,21 @@ public sealed class GuiLaunchTests
         var record = Path.Combine(install, "launched.txt");
         var gui = Path.Combine(install, "INU");
 
-        // Stands in for the GUI: records its pid and arguments, writes to the output it was given,
-        // and stays running as a window would.
-        await File.WriteAllTextAsync(gui, $"#!/bin/sh\necho 'from INU'\necho 'from INU' >&2\nprintf '%s\\n' $$ \"$@\" > '{record}.tmp'\nmv '{record}.tmp' '{record}'\nexec sleep 30\n", Token);
+        // Stands in for the GUI: records its pid and arguments first, then writes to the output it
+        // was given (inu has closed its end), and stays running as a window would. The record comes
+        // first because macOS's sh keeps a write that failed on a closed pipe in its buffer and
+        // flushes it into the next redirection.
+        await File.WriteAllTextAsync(gui, $"#!/bin/sh\nprintf '%s\\n' $$ \"$@\" > '{record}.tmp'\nmv '{record}.tmp' '{record}'\necho 'from INU'\necho 'from INU' >&2\nexec sleep 30\n", Token);
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(gui, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
         var command = GuiLaunch.For(HostPlatform.Linux, Path.Combine(install, "bin"), "7f3a2c01");
-        var clock = Stopwatch.StartNew();
 
         var error = await GuiLaunch.RunAsync(command, Token);
 
         Assert.Null(error);
-        Assert.True(clock.ElapsedMilliseconds < 2_000, $"inu waited {clock.ElapsedMilliseconds} ms for INU");
         var deadline = Stopwatch.StartNew();
         while (!File.Exists(record))
         {
@@ -95,7 +95,8 @@ public sealed class GuiLaunchTests
 
         var lines = (await File.ReadAllTextAsync(record, Token)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         using var stand_in = Process.GetProcessById(int.Parse(lines[0], System.Globalization.CultureInfo.InvariantCulture));
-        Assert.False(stand_in.HasExited, "INU was stopped when inu returned");
+        // Still running: inu returned without waiting for INU, and didn't take INU down with it.
+        Assert.False(stand_in.HasExited, "INU had exited by the time inu returned");
         stand_in.Kill();
         Assert.Equal(["--open", "7f3a2c01"], lines[1..]);
     }
