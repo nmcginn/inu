@@ -224,14 +224,15 @@ public sealed class UiStallTests(ServerFixture fixture)
         RouteLargeBodies();
         await WarmUpAsync(fixture.Server.Url("/echo"));
         // Every step once on a smaller body, so the JIT compiles them before the probe starts.
-        await using (var warm = await LargeResponseAsync("/stall-3mb", probe: null))
+        await using (var warm = await LargeResponseAsync("/stall-3mb"))
         {
             await PreviewStepsAsync(warm, probe: null);
         }
 
+        await using var shown = await ResponseWindowAsync();
         using var probe = new DispatcherStallProbe();
-        await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
-        await using var shown = await LargeResponseAsync("/stall-20mb", probe);
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        await SendLargeAsync(shown, "/stall-20mb", probe);
         var preview = await PreviewStepsAsync(shown, probe);
         probe.Dispose();
 
@@ -249,12 +250,12 @@ public sealed class UiStallTests(ServerFixture fixture)
         StartFromACollectedHeap();
         RouteLargeBodies();
         await WarmUpAsync(fixture.Server.Url("/echo"));
-        await using (var warm = await LargeResponseAsync("/stall-3mb", probe: null))
+        await using (var warm = await LargeResponseAsync("/stall-3mb"))
         {
             await SwitchAndLoadFullAsync(warm, probe: null);
         }
 
-        await using var shown = await LargeResponseAsync("/stall-20mb", probe: null);
+        await using var shown = await LargeResponseAsync("/stall-20mb");
         using var probe = new DispatcherStallProbe();
         await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
         var full = await SwitchAndLoadFullAsync(shown, probe);
@@ -300,15 +301,16 @@ public sealed class UiStallTests(ServerFixture fixture)
             await context.Response.Body.WriteAsync("{}]"u8.ToArray(), context.RequestAborted);
         });
         await WarmUpAsync(fixture.Server.Url("/echo"));
-        await using (await LargeResponseAsync("/stall-20mb", probe: null))
+        await using (await LargeResponseAsync("/stall-20mb"))
         {
         }
 
+        await using var shown = await ResponseWindowAsync();
         StartFromACollectedHeap();
         using var probe = new DispatcherStallProbe();
-        await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
         var before = GC.GetTotalAllocatedBytes(precise: true);
-        await using var shown = await LargeResponseAsync("/stall-200mb", probe);
+        await SendLargeAsync(shown, "/stall-200mb", probe);
         var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
         probe.Dispose();
 
@@ -477,23 +479,46 @@ public sealed class UiStallTests(ServerFixture fixture)
         fixture.Server.RouteBytes("/stall-3mb", ResponsePaneTests.BodyPresenterLargeJson(3 * 1024 * 1024), ("Content-Type", "application/json"));
     }
 
-    /// <summary>A window holding the response to <paramref name="path"/>, sent and saved, its preview on screen.</summary>
-    private async Task<Shown> LargeResponseAsync(string path, DispatcherStallProbe? probe)
+    /// <summary>
+    /// A window open and started, its sidebar listed, as a user has it before sending. The large
+    /// response tests start their probe only after this, as every other stall test does: opening the
+    /// window is INU starting up, which PLAN §4.9's cold start covers, not showing a response
+    /// (decision 90).
+    /// </summary>
+    private static async Task<Shown> ResponseWindowAsync()
     {
         var vm = new MainWindowViewModel(Services());
         var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
         window.Show();
         await vm.StartAsync();
-        var tab = vm.SelectedTab!;
+        await WaitUntilAsync(() => vm.History.Reloads > 0, because: "the sidebar's first listing");
+        await SettleAsync();
+        return new Shown(vm, window, vm.SelectedTab!);
+    }
+
+    /// <summary>Sends <paramref name="path"/> in the window, and waits until it is saved and its whole preview is in the editor.</summary>
+    private async Task SendLargeAsync(Shown shown, string path, DispatcherStallProbe? probe)
+    {
+        var tab = shown.Tab;
         tab.Url = fixture.Server.Url(path);
         probe?.Mark("send");
         await tab.SendAsync();
+        probe?.Mark("sent and saved");
         await tab.Response!.LoadingRest;
+        probe?.Mark("the rest of the preview in");
         await SettleAsync();
+        probe?.Mark("settled");
         Assert.True(tab.Response.IsPretty);
         Assert.True(tab.Response.CanShowMore);
         Assert.True(tab.Response.HighlightJson);
-        return new Shown(vm, window, tab, window.Named<TextEditor>("ResponseBody"));
+    }
+
+    /// <summary>A window holding the response to <paramref name="path"/>, sent and saved, its preview on screen.</summary>
+    private async Task<Shown> LargeResponseAsync(string path)
+    {
+        var shown = await ResponseWindowAsync();
+        await SendLargeAsync(shown, path, probe: null);
+        return shown;
     }
 
     /// <summary>
@@ -502,7 +527,8 @@ public sealed class UiStallTests(ServerFixture fixture)
     /// </summary>
     private static async Task<TimeSpan> PreviewStepsAsync(Shown shown, DispatcherStallProbe? probe)
     {
-        var (_, _, tab, editor) = shown;
+        var (_, _, tab) = shown;
+        var editor = shown.Editor;
         probe?.Mark("present again");
         var clock = Stopwatch.StartNew();
         var presented = await ResponseViewModel.CreateAsync(tab.Response!.Snapshot, CancellationToken.None);
@@ -524,7 +550,8 @@ public sealed class UiStallTests(ServerFixture fixture)
     /// <summary>Raw, Pretty again, then Load full, scrolled to the end while the rest goes in and after. Returns how long Load full took.</summary>
     private static async Task<TimeSpan> SwitchAndLoadFullAsync(Shown shown, DispatcherStallProbe? probe)
     {
-        var (_, _, tab, editor) = shown;
+        var (_, _, tab) = shown;
+        var editor = shown.Editor;
         var response = tab.Response!;
         probe?.Mark("raw");
         await response.ShowRawCommand.ExecuteAsync(null);
@@ -551,8 +578,10 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     /// <summary>A window showing a large response, closed and disposed with it.</summary>
-    private sealed record Shown(MainWindowViewModel Vm, MainWindow Window, RequestTabViewModel Tab, TextEditor Editor) : IAsyncDisposable
+    private sealed record Shown(MainWindowViewModel Vm, MainWindow Window, RequestTabViewModel Tab) : IAsyncDisposable
     {
+        public TextEditor Editor => Window.Named<TextEditor>("ResponseBody");
+
         public async ValueTask DisposeAsync()
         {
             Window.Close();
