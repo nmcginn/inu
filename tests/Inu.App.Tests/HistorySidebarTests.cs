@@ -186,6 +186,8 @@ public sealed class HistorySidebarTests(ServerFixture fixture)
         Assert.True(File.Exists(probe), $"Expected the history probe at {probe}.");
         var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } hostPath ? hostPath : "dotnet";
         var start = new ProcessStartInfo(dotnet) { UseShellExecute = false, RedirectStandardError = true };
+        // As the test host runs, with no unoptimised first tier (decision 89).
+        start.Environment["DOTNET_TieredCompilation"] = "0";
         start.ArgumentList.Add("exec");
         start.ArgumentList.Add(probe);
         foreach (var arg in args)
