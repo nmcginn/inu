@@ -29,7 +29,27 @@ public sealed class DispatcherStallProbeTests
 #pragma warning disable CA1849
         Thread.Sleep(Block);
 #pragma warning restore CA1849
-        await AppTestKit.WaitUntilAsync(() => probe.Samples > 10, because: "the probe to sample after the block");
+        await probe.SampleOnAsync(5, because: "the probe to sample after the block");
+        probe.Dispose();
+
+        Assert.InRange(probe.WorstStall.TotalMilliseconds, BarMs, Block.TotalMilliseconds + 5_000);
+    }
+
+    /// <summary>
+    /// Waiting for a total of samples after a block returned at once when the probe was already
+    /// past it, before the job queued behind the block had run, and the block went unmeasured: on
+    /// Windows once the probe sampled every 2 ms there (decision 89).
+    /// </summary>
+    [AvaloniaFact]
+    public async Task A_block_is_measured_however_many_samples_came_before_it()
+    {
+        using var probe = new DispatcherStallProbe();
+        await AppTestKit.WaitUntilAsync(() => probe.Samples > 40, because: "40 samples before the block");
+
+#pragma warning disable CA1849
+        Thread.Sleep(Block);
+#pragma warning restore CA1849
+        await probe.SampleOnAsync(1, because: "the job queued behind the block");
         probe.Dispose();
 
         Assert.InRange(probe.WorstStall.TotalMilliseconds, BarMs, Block.TotalMilliseconds + 5_000);
@@ -54,10 +74,10 @@ public sealed class DispatcherStallProbeTests
 
 #pragma warning disable CA1849
         Thread.Sleep(Block);
-        await AppTestKit.WaitUntilAsync(() => probe.Samples > 15, because: "the probe to sample between the blocks");
+        await probe.SampleOnAsync(5, because: "the probe to sample between the blocks");
         Thread.Sleep(Block);
 #pragma warning restore CA1849
-        await AppTestKit.WaitUntilAsync(() => probe.Samples > 25, because: "the probe to sample after the blocks");
+        await probe.SampleOnAsync(5, because: "the probe to sample after the blocks");
         probe.Dispose();
 
         Assert.Equal(2, probe.StallsOver(BarMs));

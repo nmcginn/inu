@@ -6,6 +6,10 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Every method is compiled optimised on its first call, never first unoptimised and again
+         after about 30 calls, so a timing test measures the same code every run, nearer the AOT
+         app's than the JIT's first tier is (decision 89). -->
+    <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
 
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">

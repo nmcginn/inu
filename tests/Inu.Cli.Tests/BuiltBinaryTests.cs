@@ -408,6 +408,9 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         start.Environment["TEMP"] = temp;
         start.Environment["TMP"] = temp;
         start.Environment.Remove("INU_NO_HISTORY");
+        // JIT-compiled as the test host is, with no unoptimised first tier, so timings are the
+        // same run to run (decision 89).
+        start.Environment["DOTNET_TieredCompilation"] = "0";
 
         // The machine's proxy variables would send these loopback requests somewhere else, or
         // nowhere, depending on who runs the tests (decision 56).

@@ -59,6 +59,19 @@ public sealed class DispatcherStallProbe : IDisposable
     /// <summary>How many probe jobs ran, warm-up included: enough to trust <see cref="WorstStall"/>.</summary>
     public int Samples => Volatile.Read(ref _samples);
 
+    /// <summary>
+    /// Waits for <paramref name="count"/> more samples than the probe has taken when called. Call it
+    /// after the step being measured and before reading the probe: one job is out at a time, so the
+    /// one queued behind the step's last stall has run by then. Waiting for a total instead can
+    /// return at once when the probe samples quickly, before that job has run, and miss the stall
+    /// (decision 89).
+    /// </summary>
+    public async Task SampleOnAsync(int count, string because)
+    {
+        var seen = Samples;
+        await AppTestKit.WaitUntilAsync(() => Samples >= seen + count, because: because);
+    }
+
     /// <summary>How many separate stalls were longer than <paramref name="limitMs"/> (at least 15 ms).</summary>
     public int StallsOver(double limitMs) => _long.Count(l => l.StallMs > limitMs);
 
@@ -70,6 +83,7 @@ public sealed class DispatcherStallProbe : IDisposable
 
     private void Run()
     {
+        using var timer = new ProbeTimer();
         Volatile.Write(ref _lastRanTicks, _clock.ElapsedTicks);
         while (!_stopping)
         {
@@ -114,7 +128,7 @@ public sealed class DispatcherStallProbe : IDisposable
                     DispatcherPriority.Send);
             }
 
-            Thread.Sleep(IntervalMs);
+            timer.Wait(IntervalMs);
         }
     }
 
