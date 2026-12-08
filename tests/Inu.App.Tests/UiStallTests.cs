@@ -147,8 +147,11 @@ public sealed class UiStallTests(ServerFixture fixture)
         window.Show();
         var loading = new DispatcherStallProbe();
         await WaitUntilAsync(() => loading.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        loading.Mark("start");
         await vm.StartAsync();
+        loading.Mark("started");
         await WaitUntilAsync(() => vm.History.Items.Count == HistoryViewModel.ListedEntries, because: "the sidebar to fill");
+        loading.Mark("listed");
         await WaitUntilAsync(() => loading.Samples > 50, because: "more samples");
         loading.Dispose();
         using var probe = new DispatcherStallProbe();
