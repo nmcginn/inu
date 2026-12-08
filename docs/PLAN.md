@@ -154,6 +154,8 @@ The CLI and the GUI ship as separate executables.
 - **Syntax highlighting:** turned off above 5 MB, or for any line over 10,000 characters that hasn't been pretty-printed.
 - **Binary bodies:** shown as a hex preview with a save-to-file action. The GUI never tries to decode them as text.
 
+*Amended by decisions 65 and 67:* highlighting is per line, so it has no line-length rule of its own; lines over 1,000 characters are cut in the view; "load full" shows at most 200,000 lines; spilling to disk is task M19.
+
 ### 4.6 Variables and environments
 
 - **Syntax:** `{{name}}` substitution in the URL, headers, query, body, and auth fields, in both the GUI and `inu run`. `inu send` takes literal values. Shell variables already cover substitution there, and adding a second templating layer to curl-style arguments would surprise people.

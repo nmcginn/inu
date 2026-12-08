@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Inu.App.ViewModels"
              xmlns:ae="using:AvaloniaEdit"
+             xmlns:views="using:Inu.App.Views"
              x:Class="Inu.App.Views.ResponseView"
              x:DataType="vm:ResponseViewModel">
   <DockPanel>
@@ -19,10 +20,30 @@
     <TabControl Padding="0,4,0,0">
       <TabItem Header="Body" FontSize="14">
         <DockPanel>
+          <!-- Pretty or exactly as received, the rest of a preview, and the bytes to a file (PLAN §4.5). -->
+          <DockPanel DockPanel.Dock="Top" Margin="0,2">
+            <TextBlock DockPanel.Dock="Right" x:Name="BodyCharset" Text="{Binding Charset}" Opacity="0.6" FontSize="12"
+                       VerticalAlignment="Center" ToolTip.Tip="The encoding the body was decoded with" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding CanFormat}">
+                <Button x:Name="PrettyButton" Classes="small" Classes.accent="{Binding IsPretty}" Content="Pretty"
+                        Command="{Binding ShowPrettyCommand}" ToolTip.Tip="Indented, changing whitespace only" />
+                <Button x:Name="RawButton" Classes="small" Classes.accent="{Binding IsRaw}" Content="Raw"
+                        Command="{Binding ShowRawCommand}" ToolTip.Tip="Exactly as received" />
+              </StackPanel>
+              <Button x:Name="LoadFullButton" Classes="small" Content="Load full" Command="{Binding LoadFullCommand}"
+                      IsVisible="{Binding CanShowMore}" ToolTip.Tip="Show all of the body, not the first 2 MB" />
+              <Button x:Name="SaveBodyButton" Classes="small" Content="Save to file…" Command="{Binding SaveBodyCommand}"
+                      IsVisible="{Binding CanSave}" ToolTip.Tip="Save the body's bytes as received" />
+              <TextBlock x:Name="WorkingText" Text="Working…" IsVisible="{Binding IsWorking}" Opacity="0.7" VerticalAlignment="Center" />
+            </StackPanel>
+          </DockPanel>
+          <TextBlock DockPanel.Dock="Top" x:Name="SaveMessage" Classes="notice" Opacity="0.8"
+                     Text="{Binding SaveMessage}" IsVisible="{Binding HasSaveMessage}" />
           <TextBlock DockPanel.Dock="Top" x:Name="BodyNotice" Classes="notice" Opacity="0.8"
                      Text="{Binding BodyNotice}" IsVisible="{Binding HasBodyNotice}" />
           <ae:TextEditor x:Name="ResponseBody" IsReadOnly="True" Document="{Binding Body}"
-                         SyntaxHighlighting="{Binding BodyHighlighting}"
+                         views:JsonColoring.IsEnabled="{Binding HighlightJson}"
                          IsVisible="{Binding HasBody}" ShowLineNumbers="True"
                          FontFamily="{StaticResource MonoFont}" FontSize="13"
                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />

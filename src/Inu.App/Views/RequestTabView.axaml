@@ -76,12 +76,19 @@
       <TabItem x:Name="BodyTab" Header="Body" FontSize="14">
         <Panel>
           <ae:TextEditor x:Name="BodyEditor" Document="{Binding Body}" IsVisible="{Binding HasEditableBody}"
-                         SyntaxHighlighting="{Binding BodyHighlighting}"
+                         views:JsonColoring.IsEnabled="{Binding HighlightJson}"
                          ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
           <StackPanel IsVisible="{Binding HasKeptBody}" Spacing="6" Margin="0,6">
             <TextBlock x:Name="KeptBodyText" Classes="notice" Text="{Binding KeptBody.Description, FallbackValue=''}" />
-            <Button Content="Replace with an empty text body" Command="{Binding ReplaceKeptBodyCommand}" />
+            <TextBlock x:Name="KeptBodyMessage" Classes="notice" Opacity="0.8"
+                       Text="{Binding KeptBodyMessage}" IsVisible="{Binding HasKeptBodyMessage}" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button x:Name="FormatKeptBodyButton" Content="Pretty-print it to edit" Command="{Binding FormatKeptBodyCommand}"
+                      IsVisible="{Binding CanFormatKeptBody}"
+                      ToolTip.Tip="Indents the JSON, which changes the body that will be sent" />
+              <Button Content="Replace with an empty text body" Command="{Binding ReplaceKeptBodyCommand}" />
+            </StackPanel>
           </StackPanel>
         </Panel>
       </TabItem>

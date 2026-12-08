@@ -31,6 +31,12 @@ src/
       ProxyServer.cs        #     a proxy address parsed as curl parses it; ToString never shows credentials
       NoProxyList.cs        #     curl's no_proxy matching: names, domain suffixes, *, IPs and CIDR
       ProxyConnect.cs, ProxyTunnel.cs  # the CONNECT request for https:// through a proxy, and its record
+    Bodies/                 #   what a response body looks like to a person (decisions 65, 66), shared by both front ends:
+      BodyPresenter.cs      #     preview or full, pretty or raw, long lines cut, the line cap, hex for binary; ByteSize
+      JsonFormatter.cs      #     indentation that copies every token's bytes; colours passed in; output limits
+      BodyCharset.cs        #     BOM, then the Content-Type charset (code pages asked directly), then UTF-8
+      HexDump.cs            #     hexdump -C layout
+      BodyFileName.cs       #     the name "save to file" suggests
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50)
     Settings/               #   SettingsStore: settings.json beside the history database (decision 58)
     History/                #   the shared history store (decisions 48, 49):
@@ -55,22 +61,28 @@ src/
       SendCommand.cs        #     send through the engine, then the output rules and exit codes; the help text
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
       ResultJson.cs         #     --json-result, with sensitive header values redacted
-      JsonPrettyPrinter.cs  #     TTY indentation and colour that copies every token's bytes
+      JsonPrettyPrinter.cs  #     Core's JsonFormatter with jq's ANSI colours, for a terminal
     History/                #   `inu history` (decision 53), and how both commands open the store (CliHistory)
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
     Program.cs              #   startup
-    App.axaml               #   theme, AvaloniaEdit's styles, and the light grid-cell templates (decision 62)
-    AppServices.cs          #   everything outside the window: engine, clock, history directory, settings; tests pass their own
+    App.axaml               #   theme, AvaloniaEdit's styles, the light grid-cell templates (decision 62), and
+                            #   AvaloniaEdit's TextArea template without its Document.Text watermark (decision 67)
+    AppServices.cs          #   everything outside the window: engine, clock, history directory, settings, save dialog;
+                            #   tests pass their own
+    SaveFilePicker.cs       #   ISaveFilePicker and the platform's save dialog
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
       MainWindowViewModel.cs  # tabs, opening history entries, saving each send (the tabs' ISendHost)
-      RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59)
+      RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59);
+                              # bodies too large to edit kept as bytes, pastes included (decision 67)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
-      ResponseViewModel.cs    # status, headers, timing, and the body decoded off the UI thread (decision 61)
+      ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
+                              # Pretty/Raw, Load full, Save to file (decisions 65, 67)
       HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
       SettingsViewModel.cs    # the settings flyout over SettingsStore
-    Views/                  #   MainWindow (sidebar, tab strip, one kept view per tab), RequestTabView, ResponseView,
-                            #   keyboard shortcuts in MainWindow's code-behind
+    Views/                  #   MainWindow (sidebar, tab strip, one kept view per tab), RequestTabView (and its paste
+                            #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
+                            #   JsonColorizer, JSON colouring one line at a time (decision 67)
 tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
@@ -78,18 +90,22 @@ tests/
                             #   FullDiskFileSystem, LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s)
   Inu.HistoryProbe/         # a console app the concurrency test runs as separate writer and reader processes
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
-                            #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency)
+                            #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency);
+                            #   Bodies/: every awkward body CLAUDE.md lists, charsets, hex, the formatter and its limits
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT)
   Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured) against Inu.Testing's
                             #   server and temporary history directories: sending, re-sending history entries on
                             #   /echo, the sidebar fed by Inu.HistoryProbe in another process, settings, keyboard;
-                            #   DispatcherStallProbe and the stall tests, which run alone (decision 62)
+                            #   DispatcherStallProbe and the stall tests, which run alone (decision 62); the response
+                            #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
+                            #   EditorThemeTests (decision 67's watermark), JsonColorizerTests
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
 artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
 bench/
-  Inu.Bench/                # BenchmarkDotNet over Core's hot paths (`make bench`): history save and list
+  Inu.Bench/                # BenchmarkDotNet over Core's hot paths (`make bench`): history save and list, and the
+                            #   response pane's body pipeline (BodyPresenterBenchmarks); baselines/ holds committed results
                             #   (planned: the footprint harness, M6)
 fixtures/
   curl/                     # argv per shell (bash, pwsh 7.3, Windows PowerShell 5.1, cmd) -> expected request; README.md
