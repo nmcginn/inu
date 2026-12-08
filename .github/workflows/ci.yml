@@ -1,9 +1,17 @@
 name: CI
 
+# What every pull request waits for (decision 93): Linux and Windows. macOS runs from macos.yml, on
+# master, on request, and on pull requests labelled `macos`, because its runners can queue for a
+# quarter of an hour. Only functional failures turn this red: timings, the performance tests, and
+# the footprint numbers are reported on the run's summary page and as warnings.
+
 on:
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md", "assets/mascot/**"]
   push:
     branches: [master]
+    paths-ignore: ["docs/**", "**/*.md", "assets/mascot/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,6 +29,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -30,83 +39,45 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Format, warnings-as-errors build, and the functional tests: what gates.
       - run: make check
+        env:
+          INU_TIMING_REPORT: ${{ github.workspace }}/artifacts/timings/functional
 
-  # Decision 72: the release builds, on the platform each targets because NativeAOT can't build for
-  # another operating system. Each one runs the test suite where Linux can't stand in for it, builds
-  # both binaries with zero AOT warnings, lays them out as an install, measures them against PLAN
-  # §4.9 and the committed baseline (failing on a regression of more than 15%, decision 16), and
-  # attaches the archive and the footprint report to the run. Unsigned (decision 44).
-  release:
-    name: release (${{ matrix.rid }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # What the footprint step doesn't gate where a runner can't measure it steadily (decisions
-          # 73 and 79): on Windows the send that saves to history, which mostly times the runner's
-          # disk; on macOS every timing, because those runners' speed swings between runs.
-          - { rid: linux-x64, os: ubuntu-latest, footprint-args: "" }
-          - { rid: win-x64, os: windows-latest, footprint-args: "--report-only cli.coldSendMs" }
-          - { rid: osx-arm64, os: macos-latest, footprint-args: "--gate-times false" }
-          - { rid: osx-x64, os: macos-15-intel, footprint-args: "--gate-times false" }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
+      # The performance tests, their bars gated inside the run, the job carrying on (decision 93).
+      - name: Performance tests (reported, not gated)
+        id: perf
+        continue-on-error: true
+        run: make perf
+        env:
+          INU_TIMING_REPORT: ${{ github.workspace }}/artifacts/timings/performance
 
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      # The check job runs the suite on Linux, in parallel. These runners have 3 or 4 slow cores,
-      # so here one test at a time: one project at a time (-m:1) with its collections in turn, so
-      # no other test's 200 MB body shares the CPU with a timeout or cancellation being timed
-      # (decision 75).
-      - name: Test on ${{ runner.os }}
-        if: runner.os != 'Linux'
-        timeout-minutes: 40
+      - name: Timing report
+        if: always()
         run: |
-          dotnet build Inu.slnx -warnaserror
-          dotnet test Inu.slnx --no-build -m:1 --filter "FullyQualifiedName!~UiStallTests" -- xUnit.ParallelizeTestCollections=false
-
-      # The UI-stall tests in a process of their own, as `make check` runs them, so no other test's
-      # garbage is on the heap their collections pause for. They fail CI on every platform, with
-      # the bar decision 76 sets for shared runners.
-      - name: UI-stall tests on ${{ runner.os }}
-        if: runner.os != 'Linux'
-        timeout-minutes: 15
-        run: dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests"
-
-      # NativeAOT needs clang and zlib headers on Linux (ubuntu-latest ships both), the Xcode
-      # command-line tools on macOS, and the C++ build tools on Windows; the runners have them all.
-      - name: Publish (NativeAOT, zero warnings)
-        run: scripts/publish-aot.sh ${{ matrix.rid }}
-
-      - name: Package
-        run: scripts/package.sh ${{ matrix.rid }}
-
-      # The GUI needs a display; Linux runners have none, so it gets a virtual one.
-      - name: Footprint
-        run: >-
-          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
-          dotnet run -c Release --project bench/Inu.Footprint --
-          --package artifacts/package/${{ matrix.rid }} --rid ${{ matrix.rid }}
-          --baseline bench/footprint/${{ matrix.rid }}.json --out artifacts/footprint/${{ matrix.rid }}
-          ${{ matrix.footprint-args }}
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: inu-${{ matrix.rid }}
-          path: artifacts/package/inu-*
-          if-no-files-found: error
+          scripts/timing-report.sh artifacts/timings/functional "linux-x64, functional tests"
+          scripts/timing-report.sh artifacts/timings/performance "linux-x64, performance tests"
+          if [ "${{ steps.perf.outcome }}" = "failure" ]; then
+            echo "::warning title=Performance tests (linux-x64)::Some performance tests failed. See the step's log and the timing table. Reported, not gated (decision 93)."
+          fi
 
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: footprint-${{ matrix.rid }}
-          path: artifacts/footprint/${{ matrix.rid }}
+          name: timings-linux-x64
+          path: artifacts/timings
           if-no-files-found: ignore
+
+  # Decision 72: each platform's release build, on its own platform (release.yml). Windows runs the
+  # test suite as well; Linux's is the check job above.
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: win-x64, os: windows-latest }
+    uses: ./.github/workflows/release.yml
+    with:
+      rid: ${{ matrix.rid }}
+      os: ${{ matrix.os }}

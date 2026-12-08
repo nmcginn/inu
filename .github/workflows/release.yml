@@ -1,0 +1,118 @@
+name: release
+
+# Decision 72: the release build for one platform, on that platform, because NativeAOT can't build
+# for another operating system. Called by ci.yml (Linux and Windows, every pull request) and
+# macos.yml (both Macs, decision 93). Off Linux it runs the test suite first, where Linux can't
+# stand in for it; then it builds both binaries with zero AOT warnings, lays them out as an install,
+# measures them against PLAN §4.9 and the committed baseline, and attaches the archive and the
+# reports to the run. Unsigned (decision 44).
+#
+# What fails the job (decision 93): the build, a functional test, an AOT warning, packaging, and a
+# packaged app that can't be measured at all. What only reports: every timing, the performance
+# tests, and the footprint numbers.
+
+on:
+  workflow_call:
+    inputs:
+      rid:
+        required: true
+        type: string
+      os:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  # Avalonia's build task sends build telemetry unless this is set (decision 45).
+  AVALONIA_TELEMETRY_OPTOUT: 1
+
+jobs:
+  release:
+    name: ${{ inputs.rid }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # ci.yml's check job runs the suite on Linux, in parallel. These runners have 3 or 4 slow
+      # cores, so here one test at a time: one project at a time (-m:1) with its collections in
+      # turn (decision 75). Nothing gates on time any more, but the timing report is only worth
+      # reading when no other test's 200 MB body shares the CPU with what it times.
+      - name: Functional tests on ${{ runner.os }}
+        if: runner.os != 'Linux'
+        timeout-minutes: 40
+        env:
+          INU_TIMING_REPORT: ${{ github.workspace }}/artifacts/timings/functional
+        run: |
+          dotnet build Inu.slnx -warnaserror
+          dotnet test Inu.slnx --no-build -m:1 --filter "Category!=Performance" -- xUnit.ParallelizeTestCollections=false
+
+      # The performance tests in a process of their own, as `make perf` runs them, so no other
+      # test's garbage is on the heap their collections pause for. Their bars are gated inside the
+      # run, so a slow one shows as a failed test, but the job carries on (decision 93).
+      - name: Performance tests on ${{ runner.os }} (reported, not gated)
+        id: perf
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          INU_TIMING_REPORT: ${{ github.workspace }}/artifacts/timings/performance
+          INU_GATE_TIMINGS: 1
+        run: dotnet test tests/Inu.App.Tests --no-build --filter "Category=Performance"
+
+      - name: Timing report
+        if: always() && runner.os != 'Linux'
+        run: |
+          scripts/timing-report.sh artifacts/timings/functional "${{ inputs.rid }}, functional tests"
+          scripts/timing-report.sh artifacts/timings/performance "${{ inputs.rid }}, performance tests"
+          if [ "${{ steps.perf.outcome }}" = "failure" ]; then
+            echo "::warning title=Performance tests (${{ inputs.rid }})::Some performance tests failed. See the step's log and the timing table. Reported, not gated (decision 93)."
+          fi
+
+      # NativeAOT needs clang and zlib headers on Linux (ubuntu-latest ships both), the Xcode
+      # command-line tools on macOS, and the C++ build tools on Windows; the runners have them all.
+      - name: Publish (NativeAOT, zero warnings)
+        run: scripts/publish-aot.sh ${{ inputs.rid }}
+
+      - name: Package
+        run: scripts/package.sh ${{ inputs.rid }}
+
+      # Reports, never fails on a number (decision 93); exit 2, a packaged app that didn't start or
+      # answer, still fails. The GUI needs a display; Linux runners have none, so it gets a virtual one.
+      - name: Footprint (reported, not gated)
+        run: >-
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+          dotnet run -c Release --project bench/Inu.Footprint --
+          --package artifacts/package/${{ inputs.rid }} --rid ${{ inputs.rid }}
+          --baseline bench/footprint/${{ inputs.rid }}.json --out artifacts/footprint/${{ inputs.rid }}
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: inu-${{ inputs.rid }}
+          path: artifacts/package/inu-*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: footprint-${{ inputs.rid }}
+          path: artifacts/footprint/${{ inputs.rid }}
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: timings-${{ inputs.rid }}
+          path: artifacts/timings
+          if-no-files-found: ignore

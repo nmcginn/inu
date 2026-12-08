@@ -12,11 +12,15 @@ Directory.Build.props       # net10.0, Nullable, warnings as errors, latest-reco
 Directory.Packages.props    # every package version, pinned in one place
 .editorconfig               # formatting and code style that `make check` verifies
 .gitattributes              # every text file checked out with LF, Windows included (decision 75)
-Makefile                    # check, format, run, run-cli, publish-aot, package, footprint, bench
+Makefile                    # check, perf, format, run, run-cli, publish-aot, package, footprint, bench
+.github/workflows/          # ci.yml: every pull request, Linux and Windows; macos.yml: both Macs on master, by
+                            #   hand, and on PRs labelled `macos`; release.yml: one platform's build, called by
+                            #   both. Only functional failures fail them; timings report (decision 93)
 scripts/                    # bash, run by the Makefile and by CI on every platform (Git Bash on Windows):
   publish-aot.sh            #   NativeAOT builds of both binaries for one RID; fails on any warning (decision 5)
   package.sh                #   the install layout and its archive, then checks the packaged inu runs and finds
                             #   SQLite, through a symlink too (decision 72)
+  timing-report.sh          #   the tests' recorded timings as CI's summary table and warnings (decision 93)
 packaging/
   macos/Info.plist          # INU.app's bundle description; version and minimum macOS filled in by package.sh
 src/
@@ -141,7 +145,8 @@ tests/
                             #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
                             #   FullDiskFileSystem, CountingFileSystem (open temporary files), SpilledBody,
                             #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), HandoffPipes
-                            #   (a fresh inu open endpoint per test, raw clients, stuck listeners)
+                            #   (a fresh inu open endpoint per test, raw clients, stuck listeners); CiBudgets and
+                            #   Timings, where every test's timing is recorded instead of asserted (decision 93)
   Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes
   Inu.ConsoleProbe/         # plays the user's shell on a Windows console: sets its code page, runs inu, reports it after
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
@@ -156,7 +161,8 @@ tests/
   Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured) against Inu.Testing's
                             #   server and temporary history directories: sending, re-sending history entries on
                             #   /echo, the sidebar fed by Inu.HistoryProbe in another process, settings, keyboard;
-                            #   DispatcherStallProbe and the stall tests, which run alone (decision 62); the response
+                            #   DispatcherStallProbe and the stall tests, the Performance tests `make perf` runs
+                            #   alone (decisions 62, 93); the response
                             #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
                             #   collections opened, browsed, and sent (CollectionTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests
@@ -170,12 +176,13 @@ artifacts/                  # git-ignored build output:
   package/<rid>/            #   `make package`: the install (INU/ and INU/bin/, or INU.app), and inu-<version>-<rid>.zip
                             #   (.tar.gz on Linux) beside it (decision 72)
   footprint/<rid>/          #   `make footprint`: footprint.json and footprint.md
+  timings/                  #   CI's INU_TIMING_REPORT: one timings-<pid>.tsv per test process (decision 93)
 bench/
   Inu.Bench/                # BenchmarkDotNet over Core's hot paths (`make bench`): history save and list, and the
                             #   response pane's body pipeline (BodyPresenterBenchmarks); baselines/ holds committed results
   Inu.Footprint/            # the footprint harness (`make footprint`, decision 73): the packaged binaries against
                             #   Inu.Testing's loopback server, timed and measured from outside; PLAN §4.9's budgets,
-                            #   and a regression of more than 15% over the baseline fails it
+                            #   and a regression of more than 15% over the baseline, reported (decision 93)
   footprint/<rid>.json      # the committed baselines, one per platform CI builds (decision 73)
 fixtures/
   curl/                     # argv per shell (bash, pwsh 7.3, Windows PowerShell 5.1, cmd) -> expected request; README.md
@@ -210,16 +217,18 @@ This boundary is load-bearing because it is what makes the first two priorities 
 
 Run `make check`. The suite needs no credentials and no network, and that is a property to defend rather than a coincidence.
 
+**What gates, and what reports (decision 93).** A test asserts behaviour: the send came back cancelled, `inu` exited 130, the row appeared. How long it took goes to `Timings.Check` with a budget from `CiBudgets`, which records it for the timing report and fails only past `Timings.NeverHappened` (it didn't really happen) or under `INU_GATE_TIMINGS=1`. Tests whose subject is time itself carry `[Trait("Category", "Performance")]`: `make check` leaves them out, and `make perf` runs them on their own with their bars gated. CI runs both, and fails only on `make check`, the AOT build, and packaging.
+
 - **Engine (Core):** in-process Kestrel on loopback (`Inu.Testing.LoopbackServer`) with an endpoint per awkward case, and `LoopbackProxy` in front of it for proxied sends; `/echo` returns the raw request as received, so header case, order, duplicates, and bodies are asserted byte for byte. `RawServer` scripts the responses Kestrel won't send (mixed-case duplicate headers, bare LF, truncation, garbage) and records requests Kestrel would reject. Timeouts, cancellation (≤ 100 ms), trickling chunked responses, redirect loops, and TLS failures with a generated self-signed certificate. DNS goes through `FakeHostResolver`, so no query leaves the machine.
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **`inu open` handoff:** a real pipe per test (`HandoffPipes.UniqueEndpoint`, never the user's own): ids delivered and acknowledged, malformed and oversized messages dropped with the listener still answering, a silent client timed out, a stuck GUI reported, a second listener refused, a stale socket file replaced; the CLI in-process with the launch recorded, each platform's launch command built on every platform, and a stand-in script started for real on macOS and Linux; the GUI headless, with the entry opened in a selected tab and a minimised window restored.
 - **Collections:** every collection in `fixtures/bruno` opens, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte. Written files (M9): the writer against Bruno's own output and `fixtures/bruno/saved`, every string in an awkward corpus read back as itself, and `inu save` entries sent to `/echo` and compared byte for byte with the original send. Once requests are edited in place, golden round-trip tests: output must equal input byte for byte, including those blocks.
-- **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry, a 2,000-request collection) under a dispatcher-stall probe and fail if the UI thread is blocked for 50 ms or more (decision 62); a new slow path gets a stall test of its own.
+- **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry, a 2,000-request collection) under a dispatcher-stall probe and fail, in `make perf`, if the UI thread is blocked past the bar (decisions 62, 80, 93); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.
-- **Performance:** BenchmarkDotNet for hot paths; the footprint harness (`bench/Inu.Footprint`) launches both packaged AOT binaries, measures size, cold send, cold start, and working set, and fails on a regression of more than 15% (and more than a noise floor) over `bench/footprint/<rid>.json` (decision 73).
-- **Platforms:** CI's release jobs run the whole suite on Windows and macOS (Intel and Apple silicon) as well as Linux, then build, package, and measure each platform's binaries (decision 72). Tests for console and file-system behaviour only Windows has skip elsewhere and run there.
+- **Performance:** BenchmarkDotNet for hot paths; the footprint harness (`bench/Inu.Footprint`) launches both packaged AOT binaries, measures size, cold send, cold start, and working set, and reports a regression of more than 15% (and more than a noise floor) over `bench/footprint/<rid>.json` (decision 73) as a warning, never a failure (decision 93).
+- **Platforms:** CI's release jobs run the whole suite on Windows on every pull request, and on macOS (Intel and Apple silicon) on `master`, by hand, and on pull requests labelled `macos`, then build, package, and measure each platform's binaries (decisions 72, 93). Tests for console and file-system behaviour only Windows has skip elsewhere and run there.
 
 ## Errors
 

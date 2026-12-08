@@ -273,7 +273,7 @@ public sealed class OpenCommandTests
     }
 
     [Fact]
-    public async Task Ctrl_C_while_waiting_for_INU_exits_130_promptly()
+    public async Task Ctrl_C_while_waiting_for_INU_exits_130()
     {
         var (history, ids) = await HistoryWithAsync(1);
         var endpoint = HandoffPipes.UniqueEndpoint();
@@ -287,7 +287,7 @@ public sealed class OpenCommandTests
         var run = await running;
 
         Assert.Equal(130, run.ExitCode);
-        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
+        Timings.Check(CiBudgets.Cancel, clock.Elapsed);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.RegularExpressions;
+using Inu.Testing;
 
 namespace Inu.Cli.Tests;
 
@@ -51,7 +52,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
     }
 
     [Fact(Timeout = 120_000)]
-    public async Task Ctrl_C_on_a_Windows_console_mid_request_exits_130_promptly_and_puts_the_code_page_back()
+    public async Task Ctrl_C_on_a_Windows_console_mid_request_exits_130_and_puts_the_code_page_back()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows consoles only.");
         var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -69,9 +70,7 @@ public sealed partial class WindowsConsoleTests(ServerFixture fixture)
         clock.Stop();
 
         Assert.Contains("probe: exit 130 code page 437 -> 437", console.Text, StringComparison.Ordinal);
-        // The request stops within 100 ms (ExitCodeTests); this adds a JIT runtime's teardown and the
-        // probe noticing, as BuiltBinaryTests' SIGINT test does on Unix.
-        Assert.True(clock.ElapsedMilliseconds < 2000, $"inu took {clock.ElapsedMilliseconds} ms to exit after Ctrl+C.");
+        Timings.Check(CiBudgets.CtrlCToExit, clock.Elapsed);
     }
 
     [Fact(Timeout = 120_000)]

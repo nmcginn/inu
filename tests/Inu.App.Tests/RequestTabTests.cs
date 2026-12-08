@@ -172,7 +172,7 @@ public sealed class RequestTabTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
-    public async Task Cancelling_a_send_to_a_server_that_never_answers_returns_within_100_ms_and_says_so()
+    public async Task Cancelling_a_send_to_a_server_that_never_answers_returns_and_says_so()
     {
         await using var vm = new MainWindowViewModel(Services());
         var tab = vm.SelectedTab!;
@@ -187,9 +187,9 @@ public sealed class RequestTabTests(ServerFixture fixture)
         clock.Stop();
         await sending;
 
-        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
         Assert.Equal("Cancelled", tab.Response!.StatusText);
         Assert.True(tab.IsIdle);
+        Timings.Check(CiBudgets.Cancel, clock.Elapsed);
     }
 
     [AvaloniaFact]

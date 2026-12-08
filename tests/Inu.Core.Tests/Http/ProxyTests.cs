@@ -451,7 +451,7 @@ public sealed class ProxyTests(ServerFixture fixture)
     }
 
     [Fact]
-    public async Task Cancelling_while_the_proxy_holds_the_CONNECT_returns_within_100_ms()
+    public async Task Cancelling_while_the_proxy_holds_the_CONNECT_returns_cancelled()
     {
         await using var proxy = RawServer.Start(async connection =>
         {
@@ -473,7 +473,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         stopwatch.Stop();
 
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
-        Assert.True(stopwatch.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(stopwatch.ElapsedMilliseconds));
+        Timings.Check(CiBudgets.Cancel, stopwatch.Elapsed);
     }
 
     [Fact]

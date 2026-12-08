@@ -15,7 +15,7 @@ Fire a request from your terminal with the curl flags you already know (`inu sen
 
 ## Installing a build
 
-There are no releases yet. Every CI run attaches unsigned builds for Windows (x64) and macOS (Apple silicon and Intel) to its summary page, under **Artifacts**: `inu-win-x64`, `inu-osx-arm64`, `inu-osx-x64`. Each holds the desktop app with the `inu` CLI beside it.
+There are no releases yet. CI attaches unsigned builds to each run's summary page, under **Artifacts**: `inu-win-x64` from every [CI](https://github.com/nmcginn/inu/actions/workflows/ci.yml?query=branch%3Amaster) run, and `inu-osx-arm64` and `inu-osx-x64` from every [macOS](https://github.com/nmcginn/inu/actions/workflows/macos.yml?query=branch%3Amaster) run on `master`. Each holds the desktop app with the `inu` CLI beside it.
 
 **Windows.** Unzip `inu-<version>-win-x64.zip` wherever you keep tools; you get `INU\INU.exe` and `INU\bin\inu.exe`. Add `INU\bin` to your `PATH` for `inu`, and keep it inside `INU`: `inu open` starts the app from the folder above its own. The files aren't signed, so SmartScreen may stop the first launch: choose **More info**, then **Run anyway**. Right-clicking the zip and ticking **Unblock** in its properties before unzipping avoids that.
 
@@ -27,7 +27,8 @@ There are no releases yet. Every CI run attaches unsigned builds for Windows (x6
 dotnet restore
 make run                       # the desktop app
 make run-cli ARGS="send --help"  # the CLI
-make check                     # everything CI runs; run before pushing
+make check                     # what gates CI: format, build, the functional tests; run before pushing
+make perf                      # the performance tests (UI stalls); CI reports them without gating
 make publish-aot               # NativeAOT builds of both, linux-x64 by default (RID=osx-arm64 etc.)
 make package                   # those builds laid out as an install, zipped, in artifacts/package
 make footprint                 # measure the install against the budgets in docs/PLAN.md §4.9
