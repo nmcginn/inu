@@ -1,0 +1,8 @@
+info:
+  name: Good
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: http://localhost:8080/good

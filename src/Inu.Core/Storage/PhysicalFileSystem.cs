@@ -84,6 +84,13 @@ public sealed class PhysicalFileSystem : IFileSystem
     public IReadOnlyList<string> ListFiles(string directory) =>
         Directory.Exists(directory) ? Directory.GetFiles(directory) : [];
 
+    // LinkTarget is set for symbolic links and junctions only. Other reparse points, such as a
+    // OneDrive folder whose files are online-only, are ordinary folders to the user, and to Bruno.
+    public IReadOnlyList<string> ListDirectories(string directory) =>
+        Directory.Exists(directory)
+            ? [.. new DirectoryInfo(directory).EnumerateDirectories().Where(d => d.LinkTarget is null).Select(d => d.FullName)]
+            : [];
+
     public void Move(string source, string destination) => File.Move(source, destination, overwrite: false);
 
     public void Replace(string source, string destination) => File.Move(source, destination, overwrite: true);

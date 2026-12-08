@@ -40,6 +40,8 @@ public sealed class CountingFileSystem : IFileSystem
 
     public IReadOnlyList<string> ListFiles(string directory) => _disk.ListFiles(directory);
 
+    public IReadOnlyList<string> ListDirectories(string directory) => _disk.ListDirectories(directory);
+
     public void Move(string source, string destination) => _disk.Move(source, destination);
 
     public void Replace(string source, string destination) => _disk.Replace(source, destination);

@@ -1,0 +1,27 @@
+info:
+  name: Me
+  type: graphql
+  seq: 1
+
+graphql:
+  method: POST
+  url: http://localhost:8080/graphql
+  body:
+    query: |-
+      query Me($first: Int) {
+        me { id name orders(first: $first) { id } }
+      }
+    variables: |-
+      {
+        // how many orders
+        "first": 10,
+        "note": "ünïcode \"quoted\" <tag>",
+        "ratio": 1.50
+      }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

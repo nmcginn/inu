@@ -1,0 +1,256 @@
+using Inu.Core.Collections.Yaml;
+
+namespace Inu.Core.Collections;
+
+/// <summary>
+/// An open collection: its settings, and a tree of folders and requests as they sit on disk (PLAN
+/// §4.7: each folder a directory). Files that couldn't be read are in the tree too, as
+/// <see cref="CollectionBrokenFile"/> items, so one bad file never hides the rest.
+/// </summary>
+public sealed class CollectionTree
+{
+    public required string Name { get; init; }
+
+    /// <summary>The collection's root directory, as opened.</summary>
+    public required string Directory { get; init; }
+
+    /// <summary>The format the files are in, as people know it: "OpenCollection YAML".</summary>
+    public required string FormatName { get; init; }
+
+    public string? Version { get; init; }
+
+    /// <summary>Headers, auth, and scripts the collection gives every request in it.</summary>
+    public required CollectionDefaults Defaults { get; init; }
+
+    /// <summary>The root folder: the collection directory's own folders and requests.</summary>
+    public required CollectionFolder Root { get; init; }
+
+    /// <summary>The collection's own file (<c>opencollection.yml</c>), with what INU didn't understand in it.</summary>
+    public required CollectionFile File { get; init; }
+
+    /// <summary>Every file that couldn't be read, wherever it is in the tree.</summary>
+    public IReadOnlyList<CollectionBrokenFile> BrokenFiles { get; init; } = [];
+
+    public int RequestCount { get; init; }
+}
+
+/// <summary>What a collection or folder gives the requests under it: headers, auth, and scripts.</summary>
+/// <param name="Headers">Sent with every request below, unless a folder or request sets the same name.</param>
+/// <param name="Auth">The auth a request set to <c>inherit</c> gets, or <c>null</c> when none is set here.</param>
+/// <param name="HasScripts">Pre-request or post-response scripts or tests, which Bruno runs and INU doesn't.</param>
+/// <param name="HasVariables">Request variables or post-response actions set at this level.</param>
+public sealed record CollectionDefaults(IReadOnlyList<CollectionHeader> Headers, CollectionAuth? Auth, bool HasScripts, bool HasVariables)
+{
+    public static CollectionDefaults None { get; } = new([], null, false, false);
+}
+
+/// <summary>A folder or request in a collection's tree.</summary>
+public abstract class CollectionItem
+{
+    /// <summary>The name shown: the file's <c>info.name</c>, or the file or directory name without one.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The file or directory on disk.</summary>
+    public required string Path { get; init; }
+
+    /// <summary>The folder it's in; <c>null</c> for the collection's root folder.</summary>
+    public CollectionFolder? Parent { get; internal set; }
+}
+
+/// <summary>A directory in the collection, with its <c>folder.yml</c> if it has one.</summary>
+public sealed class CollectionFolder : CollectionItem
+{
+    private readonly List<CollectionItem> _items = [];
+
+    /// <summary>Its <c>info.seq</c> from <c>folder.yml</c>, when it has one.</summary>
+    public double? Seq { get; init; }
+
+    public CollectionDefaults Defaults { get; init; } = CollectionDefaults.None;
+
+    /// <summary>Its <c>folder.yml</c>, when there is one.</summary>
+    public CollectionFile? File { get; init; }
+
+    /// <summary>Folders first, then requests, then files that couldn't be read, in Bruno's order.</summary>
+    public IReadOnlyList<CollectionItem> Items => _items;
+
+    internal void SetItems(IEnumerable<CollectionItem> items)
+    {
+        _items.Clear();
+        foreach (var item in items)
+        {
+            item.Parent = this;
+            _items.Add(item);
+        }
+    }
+
+    /// <summary>The folders from the collection's root down to this one, root first.</summary>
+    public IReadOnlyList<CollectionFolder> PathFromRoot()
+    {
+        var path = new List<CollectionFolder>();
+        for (var folder = this; folder is not null; folder = folder.Parent)
+        {
+            path.Add(folder);
+        }
+
+        path.Reverse();
+        return path;
+    }
+}
+
+/// <summary>What kind of request a file holds. Only HTTP and GraphQL requests can be sent from INU.</summary>
+public enum CollectionRequestKind
+{
+    Http,
+    GraphQL,
+    Grpc,
+    WebSocket,
+}
+
+/// <summary>One request file, read.</summary>
+public sealed class CollectionRequest : CollectionItem
+{
+    public required CollectionRequestKind Kind { get; init; }
+
+    /// <summary>Its order in its folder: <c>info.seq</c>, 1 when absent, as Bruno reads it.</summary>
+    public required double Seq { get; init; }
+
+    public required string Method { get; init; }
+
+    /// <summary>The URL exactly as written, <c>{{variables}}</c> and all.</summary>
+    public required string Url { get; init; }
+
+    /// <summary>Header rows in file order, duplicates and disabled ones included.</summary>
+    public IReadOnlyList<CollectionHeader> Headers { get; init; } = [];
+
+    public IReadOnlyList<CollectionParam> Params { get; init; } = [];
+
+    public CollectionBody Body { get; init; } = CollectionBody.None;
+
+    /// <summary>The request's own auth: <c>none</c> (also when the file has none), <c>inherit</c>, or a mode such as <c>bearer</c>.</summary>
+    public CollectionAuth Auth { get; init; } = CollectionAuth.None;
+
+    public CollectionRequestSettings Settings { get; init; } = CollectionRequestSettings.Default;
+
+    /// <summary>Scripts or tests, which Bruno runs around the request and INU doesn't.</summary>
+    public bool HasScripts { get; init; }
+
+    /// <summary>Request variables or post-response actions.</summary>
+    public bool HasVariables { get; init; }
+
+    public bool HasAssertions { get; init; }
+
+    public string? Docs { get; init; }
+
+    public required CollectionFile File { get; init; }
+}
+
+/// <summary>A file in the collection that couldn't be read, and where it went wrong.</summary>
+public sealed class CollectionBrokenFile : CollectionItem
+{
+    public required CollectionFileError Error { get; init; }
+}
+
+/// <summary>
+/// Why a collection file couldn't be read: the file, and the 1-based line and column where the
+/// problem is (0 when the file couldn't be read at all).
+/// </summary>
+public sealed record CollectionFileError(string Path, int Line, int Column, string Message)
+{
+    public override string ToString() =>
+        Line > 0 ? $"{System.IO.Path.GetFileName(Path)}, line {Line}, column {Column}: {Message}" : $"{System.IO.Path.GetFileName(Path)}: {Message}";
+}
+
+/// <summary>
+/// A file as read: its parsed document, whose source is kept exactly, and the blocks in it INU
+/// doesn't understand, kept as written (decision 82). Saving (M9) writes from these.
+/// </summary>
+public sealed class CollectionFile
+{
+    public required string Path { get; init; }
+
+    public required YamlDocument Document { get; init; }
+
+    public IReadOnlyList<UnknownBlock> UnknownBlocks { get; init; } = [];
+}
+
+/// <summary>
+/// A key INU doesn't understand, with its whole entry exactly as written in the file.
+/// </summary>
+/// <param name="KeyPath">Where it is, as dotted keys: <c>x-team</c>, or <c>http.retry</c>.</param>
+/// <param name="Line">The 1-based line its key is on.</param>
+/// <param name="Text">The entry's source text, from its key to the end of its value.</param>
+public sealed record UnknownBlock(string KeyPath, int Line, string Text);
+
+public sealed record CollectionHeader(string Name, string Value, bool Enabled);
+
+public enum CollectionParamKind
+{
+    Query,
+    Path,
+}
+
+public sealed record CollectionParam(string Name, string Value, CollectionParamKind Kind, bool Enabled);
+
+/// <summary>An auth mode as written: <c>none</c>, <c>inherit</c>, <c>basic</c>, <c>bearer</c>, and so on.</summary>
+public sealed record CollectionAuth(string Mode)
+{
+    public static CollectionAuth None { get; } = new("none");
+
+    public static CollectionAuth Inherit { get; } = new("inherit");
+
+    public bool IsNone => Mode == "none";
+
+    public bool IsInherit => Mode == "inherit";
+}
+
+public enum CollectionBodyKind
+{
+    None,
+    Json,
+    Text,
+    Xml,
+    Sparql,
+    FormUrlEncoded,
+    MultipartForm,
+    File,
+    GraphQL,
+}
+
+public sealed record CollectionFormField(string Name, string Value, bool Enabled);
+
+/// <summary>One of a file body's candidate files; the <see cref="Selected"/> one is sent.</summary>
+public sealed record CollectionBodyFile(string FilePath, string ContentType, bool Selected);
+
+/// <summary>A request body as written. Which members are set depends on <see cref="Kind"/>.</summary>
+public sealed record CollectionBody(CollectionBodyKind Kind)
+{
+    public static CollectionBody None { get; } = new(CollectionBodyKind.None);
+
+    /// <summary>The text of a JSON, text, XML, or SPARQL body.</summary>
+    public string Data { get; init; } = "";
+
+    /// <summary>A form's fields, or a multipart form's text fields, in order.</summary>
+    public IReadOnlyList<CollectionFormField> Fields { get; init; } = [];
+
+    public IReadOnlyList<CollectionBodyFile> Files { get; init; } = [];
+
+    public string GraphQLQuery { get; init; } = "";
+
+    /// <summary>The variables as written: JSON, possibly with comments, or empty.</summary>
+    public string GraphQLVariables { get; init; } = "";
+}
+
+/// <summary>A request's settings as Bruno reads them, with Bruno's defaults where the file says nothing.</summary>
+/// <param name="FollowRedirects">Bruno follows redirects unless a request says not to.</param>
+/// <param name="MaxRedirects">The most hops to follow; <c>null</c> for Bruno's default.</param>
+/// <param name="TimeoutMs">The request's timeout; <c>null</c> or 0 for none, as Bruno reads 0.</param>
+public sealed record CollectionRequestSettings(bool FollowRedirects, int? MaxRedirects, int? TimeoutMs)
+{
+    public static CollectionRequestSettings Default { get; } = new(true, null, null);
+}
+
+/// <summary>A collection, or why it couldn't be opened. Never both.</summary>
+public sealed record CollectionOpenResult(CollectionTree? Collection, string? Error)
+{
+    public bool Succeeded => Collection is not null;
+}

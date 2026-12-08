@@ -15,6 +15,12 @@ public sealed record AppSettings
     /// decision 55. It changes only what history keeps, never what is sent or shown.
     /// </summary>
     public bool KeepFullHistoryBodies { get; init; }
+
+    /// <summary>
+    /// The collection folders open in the GUI, in the order they were opened, so they open again
+    /// the next time INU starts (decision 84).
+    /// </summary>
+    public IReadOnlyList<string> OpenCollections { get; init; } = [];
 }
 
 /// <summary>The settings, and why the file couldn't be read when it couldn't (the defaults are used then).</summary>
@@ -35,6 +41,7 @@ public sealed class SettingsStore
     public const string FileName = "settings.json";
 
     private const string KeepFullHistoryBodiesName = "keepFullHistoryBodies";
+    private const string OpenCollectionsName = "openCollections";
 
     private static readonly JsonWriterOptions WriterOptions = new() { Indented = true };
 
@@ -88,6 +95,16 @@ public sealed class SettingsStore
                 settings = settings with { KeepFullHistoryBodies = keep.GetBoolean() };
             }
 
+            if (document.RootElement.TryGetProperty(OpenCollectionsName, out var open))
+            {
+                if (open.ValueKind != JsonValueKind.Array || open.EnumerateArray().Any(e => e.ValueKind != JsonValueKind.String))
+                {
+                    return Damaged();
+                }
+
+                settings = settings with { OpenCollections = [.. open.EnumerateArray().Select(e => e.GetString()!)] };
+            }
+
             return new SettingsLoadResult(settings, null);
         }
         catch (JsonException)
@@ -115,6 +132,13 @@ public sealed class SettingsStore
             {
                 json.WriteStartObject();
                 json.WriteBoolean(KeepFullHistoryBodiesName, settings.KeepFullHistoryBodies);
+                json.WriteStartArray(OpenCollectionsName);
+                foreach (var path in settings.OpenCollections)
+                {
+                    json.WriteStringValue(path);
+                }
+
+                json.WriteEndArray();
                 foreach (var (name, value) in existing)
                 {
                     json.WritePropertyName(name);
@@ -160,7 +184,7 @@ public sealed class SettingsStore
             return
             [
                 .. document.RootElement.EnumerateObject()
-                    .Where(p => p.Name != KeepFullHistoryBodiesName)
+                    .Where(p => p.Name is not (KeepFullHistoryBodiesName or OpenCollectionsName))
                     .Select(p => (p.Name, p.Value.Clone())),
             ];
         }

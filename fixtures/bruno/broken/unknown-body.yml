@@ -1,0 +1,10 @@
+info:
+  name: Unknown body
+  type: http
+
+http:
+  method: POST
+  url: http://localhost:8080
+  body:
+    type: jsn
+    data: "{}"

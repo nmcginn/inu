@@ -1,0 +1,62 @@
+info:
+  name: Create user
+  type: http
+  seq: 2
+  tags:
+    - smoke
+
+http:
+  method: POST
+  url: "{{baseUrl}}/users?notify=true"
+  headers:
+    - name: Content-Type
+      value: application/json
+    - name: X-Request-Id
+      value: abc-123
+    - name: x-dup
+      value: "1"
+    - name: x-dup
+      value: "2"
+    - name: X-Trace
+      value: "on"
+      disabled: true
+  params:
+    - name: notify
+      value: "true"
+      type: query
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Ada",
+        "tags": ["admin", "ops"]
+      }
+  auth: inherit
+
+runtime:
+  variables:
+    - name: userName
+      value: Ada
+  scripts:
+    - type: before-request
+      code: bru.setVar("startedAt", Date.now());
+    - type: tests
+      code: |-
+        test("created", () => {
+          expect(res.status).to.equal(201);
+        });
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "201"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  # Create user
+  Creates a user and returns it.

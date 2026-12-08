@@ -51,10 +51,30 @@ public sealed class SettingsStoreTests
         Assert.True(System.Text.Json.JsonElement.DeepEquals(proxy.RootElement, written.RootElement.GetProperty("proxy")));
     }
 
+    [Fact]
+    public async Task Open_collections_read_back_in_order_beside_the_other_settings()
+    {
+        var directory = NewDirectory();
+        var store = new SettingsStore(directory, new PhysicalFileSystem());
+        string[] paths = ["/work/orders-api", "C:\\Users\\shiba\\コレクション", "/work/orders-api 2"];
+
+        Assert.Null(await store.SaveAsync(new AppSettings { KeepFullHistoryBodies = true, OpenCollections = paths }, Token));
+        var loaded = await store.LoadAsync(Token);
+        Assert.Null(await store.SaveAsync(loaded.Settings with { OpenCollections = [] }, Token));
+        var emptied = await store.LoadAsync(Token);
+
+        Assert.Equal(paths, loaded.Settings.OpenCollections);
+        Assert.True(loaded.Settings.KeepFullHistoryBodies);
+        Assert.Empty(emptied.Settings.OpenCollections);
+        Assert.True(emptied.Settings.KeepFullHistoryBodies);
+    }
+
     [Theory]
     [InlineData("{not json")]
     [InlineData("[]")]
     [InlineData("""{"keepFullHistoryBodies":"yes"}""")]
+    [InlineData("""{"openCollections":"/one/path"}""")]
+    [InlineData("""{"openCollections":["/a", 2]}""")]
     [InlineData("")]
     public async Task A_damaged_settings_file_gives_the_defaults_and_a_message_naming_the_file(string content)
     {

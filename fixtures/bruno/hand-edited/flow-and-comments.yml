@@ -1,0 +1,29 @@
+---
+# A request written by hand: comments, flow style, and every way of quoting.
+info: { name: Flow and comments, type: http, seq: 1 }
+http:
+  method: PATCH # comment after a value
+  url: 'http://localhost:8080/items/1?q=a b'
+  headers: [
+    { name: Accept, value: "*/*" },
+    { name: X-Single, value: 'it''s' },
+    { name: X-Plain-Number, value: 1.0 },
+    { name: X-Hex, value: 0x1F },
+    { name: X-Bool, value: TRUE },
+    { name: X-Empty, value: },
+    { name: X-Null, value: ~ },
+    { name: X-Escapes, value: "tab\there\u00e9" }
+  ]
+  body:
+    type: text
+    data: >-
+      folded text
+      on two lines
+
+      and a paragraph
+x-retry:
+  attempts: 3
+settings:
+  followRedirects: "false"
+  timeout: 1500
+...

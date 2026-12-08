@@ -7,6 +7,7 @@ using AvaloniaEdit.Document;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Inu.Core.Bodies;
+using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
 
@@ -210,10 +211,34 @@ public sealed partial class RequestTabViewModel : ObservableObject
     /// <summary>The history entry this tab was opened from, if any.</summary>
     public string? HistoryId { get; private init; }
 
+    /// <summary>The collection request file this tab was opened from, if any.</summary>
+    public string? CollectionPath { get; private init; }
+
+    /// <summary>The collection request's name, which titles the tab.</summary>
+    public string? RequestName { get; private init; }
+
+    /// <summary>Where a collection request came from: "Orders API › Users › create-user.yml".</summary>
+    public string? Source { get; private init; }
+
+    public bool HasSource => Source is not null;
+
+    /// <summary>
+    /// What Bruno would do with a collection request that INU won't (decision 83), one line each,
+    /// so a difference is never silent.
+    /// </summary>
+    public string? Notes { get; private init; }
+
+    public bool HasNotes => Notes is not null;
+
     public string Title
     {
         get
         {
+            if (RequestName is { Length: > 0 } name)
+            {
+                return name.Length > 40 ? name[..39] + "…" : name;
+            }
+
             if (string.IsNullOrWhiteSpace(Url))
             {
                 return "New request";
@@ -254,6 +279,45 @@ public sealed partial class RequestTabViewModel : ObservableObject
         // The response owns the entry from here, and closes the body files it holds when it goes.
         var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(entry, origin), CancellationToken.None, host.SaveFiles, owner: entry).ConfigureAwait(true);
         return (tab, response);
+    }
+
+    /// <summary>
+    /// A tab holding a collection request as INU will send it (decision 83): every header a row,
+    /// disabled ones unticked, the request's own settings, and its notes. Decoding the body happens
+    /// off the UI thread. Sending it unchanged sends <see cref="PreparedRequest.ToRequestSpec"/>.
+    /// </summary>
+    public static async Task<RequestTabViewModel> FromCollectionAsync(ISendHost host, PreparedRequest prepared, string path)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(prepared);
+        var (document, kept) = await Task.Run(() =>
+        {
+            var (text, keptBody) = BodyFromCollection(prepared);
+            var built = new TextDocument(text ?? "");
+            built.SetOwnerThread(null);
+            return (built, keptBody);
+        }).ConfigureAwait(true);
+        document.SetOwnerThread(Thread.CurrentThread);
+
+        var rows = prepared.Headers.Select(h => new HeaderRowViewModel(
+            h.Name,
+            h.Value,
+            auto: h.Role switch
+            {
+                PreparedHeaderRole.Host => HeaderAuto.Host,
+                PreparedHeaderRole.ContentLength => HeaderAuto.ContentLength,
+                _ => HeaderAuto.None,
+            })
+        {
+            IsEnabled = h.Enabled,
+        });
+        return new RequestTabViewModel(host, prepared.Method, prepared.Url, rows, document, kept, prepared.Options)
+        {
+            CollectionPath = path,
+            RequestName = prepared.Name,
+            Source = prepared.Source,
+            Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes),
+        };
     }
 
     [RelayCommand]
@@ -640,6 +704,35 @@ public sealed partial class RequestTabViewModel : ObservableObject
         }
 
         return rows;
+    }
+
+    /// <summary>A collection request's body as editable text, or kept as bytes, or why it can't be sent.</summary>
+    private static (string? Text, KeptBody? Kept) BodyFromCollection(PreparedRequest prepared)
+    {
+        if (prepared.BodyProblem is { } problem)
+        {
+            return (null, new KeptBody(ReadOnlyMemory<byte>.Empty, CanSend: false, problem));
+        }
+
+        var bytes = prepared.Body;
+        var size = ResponseViewModel.FormatBytes(bytes.Length);
+        if (bytes.Length > EditableBodyLimitBytes)
+        {
+            return (null, new KeptBody(bytes, CanSend: true, $"A {size} body, too large to edit here. It will be sent exactly as the collection has it."));
+        }
+
+        if (!Utf8.IsValid(bytes.Span) || MediaTypes.IsBinary(bytes.Span))
+        {
+            return (null, new KeptBody(bytes, CanSend: true, $"A {size} body that isn't UTF-8 text. It will be sent exactly as the collection has it, byte for byte."));
+        }
+
+        var text = Encoding.UTF8.GetString(bytes.Span);
+        if (BodyPresenter.HasLineLongerThan(text, EditableLineLimitChars))
+        {
+            return (null, new KeptBody(bytes, CanSend: true, Describe(bytes.Length, text, "the collection has it"), CanFormat: StartsLikeJson(text)));
+        }
+
+        return (text, null);
     }
 
     /// <summary>The body as editable text, or kept as bytes when editing it as text would change it.</summary>

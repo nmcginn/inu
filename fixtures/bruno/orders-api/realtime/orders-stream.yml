@@ -1,0 +1,8 @@
+info:
+  name: Orders stream
+  type: grpc
+  seq: 2
+
+grpc:
+  url: localhost:50051
+  method: /orders.Orders/Stream

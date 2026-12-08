@@ -28,6 +28,36 @@ public sealed partial class MainWindow : Window
             },
             RoutingStrategies.Bubble,
             handledEventsToo: true);
+
+        // Collections: a tap or Enter opens a request or opens and closes a folder; the arrow keys
+        // expand and collapse, as in a tree.
+        CollectionList.Tapped += (_, _) => OpenSelectedRow();
+        CollectionList.AddHandler(
+            KeyDownEvent,
+            (_, e) =>
+            {
+                if (e.KeyModifiers != KeyModifiers.None || ViewModel?.Collections.SelectedRow is not { } row)
+                {
+                    return;
+                }
+
+                switch (e.Key)
+                {
+                    case Key.Enter:
+                        OpenSelectedRow();
+                        e.Handled = true;
+                        break;
+                    case Key.Right:
+                        ViewModel.Collections.SetExpanded(row, true);
+                        e.Handled = true;
+                        break;
+                    case Key.Left:
+                        ViewModel.Collections.SetExpanded(row, false);
+                        e.Handled = true;
+                        break;
+                }
+            },
+            RoutingStrategies.Tunnel);
     }
 
     private MainWindowViewModel? _subscribed;
@@ -74,7 +104,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>Ctrl+Enter sends (Cmd+Enter on macOS), Ctrl+T opens a tab, Ctrl+W closes one.</summary>
+    /// <summary>Ctrl+Enter sends (Cmd+Enter on macOS), Ctrl+T opens a tab, Ctrl+W closes one, Ctrl+O opens a collection.</summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
         if (ViewModel is not { } vm)
@@ -102,6 +132,19 @@ public sealed partial class MainWindow : Window
                 vm.CloseTabCommand.Execute(null);
                 e.Handled = true;
                 break;
+            case Key.O:
+                Sidebar.SelectedItem = CollectionsTab;
+                vm.Collections.PickCommand.Execute(null);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void OpenSelectedRow()
+    {
+        if (ViewModel is { } vm && vm.Collections.SelectedRow is { } row)
+        {
+            vm.OpenCollectionRowCommand.Execute(row);
         }
     }
 

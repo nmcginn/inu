@@ -1,0 +1,7 @@
+info:
+  name: Inside a bad folder
+  type: http
+
+http:
+  method: GET
+  url: http://localhost:8080/inside

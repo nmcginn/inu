@@ -1,0 +1,6 @@
+info:
+  name: No type
+
+http:
+  method: GET
+  url: http://localhost:8080

@@ -1,0 +1,28 @@
+info:
+  name: Unknown keys
+  type: http
+  seq: 4
+  owner: someone
+
+http:
+  method: GET
+  url: http://localhost:8080/unknown
+  retry:
+    attempts: 3
+    backoff: exponential
+
+settings:
+  encodeUrl: false
+  cache: none
+
+x-team:
+  name: payments
+  tags: [a, b]
+
+examples:
+  - name: OK
+    response:
+      status: 200
+      body:
+        type: json
+        data: '{"ok":true}'

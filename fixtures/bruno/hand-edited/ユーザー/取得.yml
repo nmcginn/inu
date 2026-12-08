@@ -1,0 +1,10 @@
+info:
+  name: ユーザーを取得
+  type: http
+
+http:
+  method: GET
+  url: http://[::1]:8080/ユーザー/取得?名前=柴犬
+  headers:
+    - name: X-Name
+      value: 柴犬

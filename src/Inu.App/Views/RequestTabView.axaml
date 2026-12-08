@@ -27,6 +27,12 @@
     </Grid>
 
     <StackPanel Grid.Row="1">
+      <!-- Where a collection request came from, and what Bruno would do that INU doesn't (decision 83). -->
+      <TextBlock x:Name="RequestSource" Text="{Binding Source}" IsVisible="{Binding HasSource}"
+                 FontSize="12" Opacity="0.65" Margin="2,4,0,0" TextTrimming="CharacterEllipsis" />
+      <Border Classes="warning" IsVisible="{Binding HasNotes}">
+        <TextBlock x:Name="RequestNotes" Classes="notice" Text="{Binding Notes}" />
+      </Border>
       <Border Classes="warning" IsVisible="{Binding AllowInvalidCertificates}">
         <TextBlock x:Name="InsecureWarning" Classes="notice"
                    Text="Invalid TLS certificates are accepted for this request, so anyone between you and the server could read or change it. Turn it off under Options." />
