@@ -34,6 +34,7 @@ internal static class HistoryDetail
                 json.WritePropertyName("request");
                 WriteRequest(json, exchange.Request, body);
                 json.WriteString("remoteAddress", exchange.RemoteAddress);
+                WriteProxy(json, exchange, body);
                 if (exchange.Response is { } response)
                 {
                     json.WritePropertyName("response");
@@ -53,6 +54,39 @@ internal static class HistoryDetail
         }
 
         return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// The proxy and tunnel, only for a hop that used one, so a direct hop's record is unchanged and
+    /// entries written before decision 56 read the same way.
+    /// </summary>
+    private static void WriteProxy(Utf8JsonWriter json, Exchange exchange, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
+    {
+        if (exchange.Proxy is { } proxy)
+        {
+            json.WriteStartObject("proxy");
+            json.WriteString("authority", proxy.Authority);
+            json.WriteString("settingName", proxy.SettingName);
+            json.WriteEndObject();
+        }
+
+        if (exchange.Tunnel is { } tunnel)
+        {
+            json.WriteStartObject("tunnel");
+            json.WriteString("target", tunnel.Target);
+            WriteHeaders(json, "headers", tunnel.Headers);
+            if (tunnel.Response is { } answer)
+            {
+                json.WritePropertyName("response");
+                WriteResponse(json, answer, body);
+            }
+            else
+            {
+                json.WriteNull("response");
+            }
+
+            json.WriteEndObject();
+        }
     }
 
     private static void WriteOptions(Utf8JsonWriter json, SendOptions options)
@@ -169,6 +203,11 @@ internal static class HistoryDetail
         json.WriteStartObject("timingTicks");
         WriteTicks(json, "dns", timings.Dns);
         WriteTicks(json, "connect", timings.Connect);
+        if (timings.Tunnel is { } tunnel)
+        {
+            WriteTicks(json, "tunnel", tunnel);
+        }
+
         WriteTicks(json, "tls", timings.Tls);
         WriteTicks(json, "send", timings.Send);
         WriteTicks(json, "wait", timings.Wait);
@@ -207,6 +246,13 @@ internal static class HistoryDetail
             {
                 yield return body.GetProperty("hash").GetString()!;
             }
+
+            if (exchange.TryGetProperty("tunnel", out var tunnel)
+                && tunnel.GetProperty("response") is { ValueKind: JsonValueKind.Object } answer
+                && answer.GetProperty("body") is { ValueKind: JsonValueKind.Object } answerBody)
+            {
+                yield return answerBody.GetProperty("hash").GetString()!;
+            }
         }
     }
 
@@ -225,7 +271,18 @@ internal static class HistoryDetail
                 ReadRequest(e.GetProperty("request"), body),
                 e.GetProperty("response") is { ValueKind: JsonValueKind.Object } response ? ReadResponse(response, body) : null,
                 ReadTimings(e.GetProperty("timingTicks")),
-                e.GetProperty("remoteAddress").GetString()))
+                e.GetProperty("remoteAddress").GetString())
+            {
+                Proxy = e.TryGetProperty("proxy", out var proxy)
+                    ? new StoredProxy(proxy.GetProperty("authority").GetString()!, proxy.GetProperty("settingName").GetString()!)
+                    : null,
+                Tunnel = e.TryGetProperty("tunnel", out var tunnel)
+                    ? new StoredTunnel(
+                        tunnel.GetProperty("target").GetString()!,
+                        ReadHeaders(tunnel.GetProperty("headers")),
+                        tunnel.GetProperty("response") is { ValueKind: JsonValueKind.Object } answer ? ReadResponse(answer, body) : null)
+                    : null,
+            })
             .ToList();
         return (options, request, exchanges);
     }
@@ -298,6 +355,9 @@ internal static class HistoryDetail
         static TimeSpan? Ticks(JsonElement e, string name) =>
             e.GetProperty(name) is { ValueKind: JsonValueKind.Number } n ? TimeSpan.FromTicks(n.GetInt64()) : null;
 
-        return new PhaseTimings(Ticks(t, "dns"), Ticks(t, "connect"), Ticks(t, "tls"), Ticks(t, "send"), Ticks(t, "wait"), Ticks(t, "download"), Ticks(t, "total")!.Value);
+        return new PhaseTimings(Ticks(t, "dns"), Ticks(t, "connect"), Ticks(t, "tls"), Ticks(t, "send"), Ticks(t, "wait"), Ticks(t, "download"), Ticks(t, "total")!.Value)
+        {
+            Tunnel = t.TryGetProperty("tunnel", out _) ? Ticks(t, "tunnel") : null,
+        };
     }
 }

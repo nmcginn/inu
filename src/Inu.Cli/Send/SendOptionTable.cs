@@ -15,6 +15,9 @@ internal enum SendOption
     Verbose,
     Output,
     MaxTime,
+    Proxy,
+    NoProxy,
+    ProxyUser,
     Compressed,
     Fail,
     Raw,
@@ -55,6 +58,9 @@ internal static class SendOptionTable
         new(SendOption.Verbose, 'v', "--verbose", null),
         new(SendOption.Output, 'o', "--output", "<file>"),
         new(SendOption.MaxTime, 'm', "--max-time", "<seconds>"),
+        new(SendOption.Proxy, 'x', "--proxy", "<[http://][user:password@]host[:port]>"),
+        new(SendOption.NoProxy, null, "--noproxy", "<hosts>"),
+        new(SendOption.ProxyUser, 'U', "--proxy-user", "<user:password>"),
         new(SendOption.Compressed, null, "--compressed", null),
         new(SendOption.Fail, 'f', "--fail", null),
         new(SendOption.Raw, null, "--raw", null),
@@ -161,7 +167,19 @@ internal static class SendOptionTable
         Add("Use -f; inu prints no body for a 4xx or 5xx with -f, and exits 3.", "--fail-with-body", "--fail-early");
         Add("inu sends a request once; retry from your shell if you need to.", "--retry", "--retry-delay", "--retry-max-time", "--retry-connrefused", "--retry-all-errors");
         Add("inu speaks HTTP/1.1 only, so remove it.", "-0", "--http1.0", "--http1.1", "--http2", "--http2-prior-knowledge", "--http3", "--http3-only");
-        Add("inu connects directly; proxy support isn't built yet.", "-x", "--proxy", "--noproxy", "-U", "--proxy-user", "--socks5", "--socks5-hostname", "-p", "--proxytunnel", "--preproxy");
+        Add("SOCKS proxies aren't supported yet; use an HTTP proxy with -x http://host:port.",
+            "--socks4", "--socks4a", "--socks5", "--socks5-hostname", "--socks5-basic", "--socks5-gssapi", "--socks5-gssapi-nec", "--socks5-gssapi-service", "--proxy-service-name");
+        Add("inu tunnels https:// URLs through a proxy with CONNECT, as curl does without -p; forcing a tunnel for http:// isn't supported yet.", "-p", "--proxytunnel");
+        Add("Chaining proxies isn't supported; use -x with the first proxy.", "--preproxy");
+        Add("Headers only for the proxy aren't supported yet; -H headers go to the server, and -U sets the proxy's credentials.", "--proxy-header", "--suppress-connect-headers");
+        Add("-U already sends Basic auth to the proxy, so remove it.", "--proxy-basic");
+        Add("Only Basic proxy auth (-U user:password) is supported.", "--proxy-digest", "--proxy-ntlm", "--proxy-negotiate", "--proxy-anyauth");
+        Add("HTTPS proxies (https://) aren't supported yet, so their TLS options aren't either; use the proxy's http:// address with -x.",
+            "--proxy-insecure", "--proxy-cacert", "--proxy-capath", "--proxy-cert", "--proxy-cert-type", "--proxy-key", "--proxy-key-type", "--proxy-pass",
+            "--proxy-ciphers", "--proxy-tls13-ciphers", "--proxy-tlsv1", "--proxy-tlsauthtype", "--proxy-tlsuser", "--proxy-tlspassword",
+            "--proxy-ssl-allow-beast", "--proxy-ssl-auto-client-cert", "--proxy-pinnedpubkey", "--proxy-crlfile", "--proxy-http2");
+        Add("inu speaks HTTP/1.1 to a proxy, so remove it.", "--proxy1.0");
+        Add("The PROXY protocol header isn't supported.", "--haproxy-protocol", "--haproxy-clientip");
         Add("inu sends the path exactly as typed already, so remove it.", "--path-as-is");
         Add("-u already sends Basic auth, so remove it.", "--basic");
         Add("Only Basic auth (-u user:password) is supported; for anything else, set -H 'Authorization: <scheme> <credentials>' yourself.", "--digest", "--ntlm", "--negotiate", "--anyauth", "--aws-sigv4");

@@ -90,7 +90,7 @@ public sealed class UnsupportedOptionTests(ServerFixture fixture)
 
     [Theory]
     [InlineData("-l", "did you mean -L (--location)?")]
-    [InlineData("-x", "proxy support isn't built yet")]
+    [InlineData("-p", "forcing a tunnel for http:// isn't supported yet")]
     [InlineData("-K", "Write the options on the command line instead.")]
     public async Task A_short_option_is_case_sensitive_and_a_wrong_case_suggests_the_right_one(string option, string hint)
     {

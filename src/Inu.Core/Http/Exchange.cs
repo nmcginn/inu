@@ -15,4 +15,15 @@ public sealed record Exchange(
     ReadOnlyMemory<byte> RequestHead,
     ReceivedResponse? Response,
     PhaseTimings Timings,
-    string? RemoteAddress);
+    string? RemoteAddress)
+{
+    /// <summary>
+    /// The proxy this hop went through, or <c>null</c> when it connected directly. Then
+    /// <see cref="RemoteAddress"/> is the proxy's address, and an <c>http://</c> request was sent to
+    /// it in absolute form (decision 56).
+    /// </summary>
+    public ProxyServer? Proxy { get; init; }
+
+    /// <summary>The <c>CONNECT</c> exchange for an <c>https://</c> hop through a proxy; otherwise <c>null</c>.</summary>
+    public ProxyTunnel? Tunnel { get; init; }
+}

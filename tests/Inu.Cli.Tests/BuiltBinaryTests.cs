@@ -247,6 +247,14 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         start.Environment["HOME"] = home;
         start.Environment["LOCALAPPDATA"] = home;
         start.Environment.Remove("INU_NO_HISTORY");
+
+        // The machine's proxy variables would send these loopback requests somewhere else, or
+        // nowhere, depending on who runs the tests (decision 56).
+        foreach (var name in new[] { "http_proxy", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY" })
+        {
+            start.Environment.Remove(name);
+        }
+
         start.ArgumentList.Add("exec");
         start.ArgumentList.Add(inuDll);
         foreach (var arg in args)

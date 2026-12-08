@@ -15,7 +15,7 @@ Makefile                    # check, format, run, run-cli, publish-aot, bench
 src/
   Inu.Core/                 # pure: no UI, no console, no static mutable state, no ambient clock.
     ProductInfo.cs          #   name and version, shared by both front ends
-    Http/                   #   the request engine (decisions 27-29):
+    Http/                   #   the request engine (decisions 27-29, 56):
       RequestSpec.cs        #     what the user specified: method, URL, ordered HttpHeader lines, body
       RequestDefaults.cs    #     curl's visible defaults (Host, User-Agent, Accept, Content-Length)
       RequestUrl.cs         #     URL -> host, port, Host authority, request target (hand-parsed)
@@ -26,6 +26,10 @@ src/
       RedirectRewriter.cs   #     the next hop's request when following a redirect
       SendResult.cs, Exchange.cs, ReceivedResponse.cs, PhaseTimings.cs, SendOutcome.cs, SendOptions.cs
       SensitiveHeaders.cs   #     Authorization, Proxy-Authorization, Cookie: redacted from --json-result
+      ProxySettings.cs      #     which proxy each hop uses (decision 56): per scheme, no_proxy, -U credentials
+      ProxyServer.cs        #     a proxy address parsed as curl parses it; ToString never shows credentials
+      NoProxyList.cs        #     curl's no_proxy matching: names, domain suffixes, *, IPs and CIDR
+      ProxyConnect.cs, ProxyTunnel.cs  # the CONNECT request for https:// through a proxy, and its record
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50)
     History/                #   the shared history store (decisions 48, 49):
       HistoryStore.cs       #     save (bodies, one transaction, retention), list with filters, get one entry
@@ -44,6 +48,7 @@ src/
       SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
       SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
       RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-
+      ProxyEnvironment.cs   #     -x, --noproxy, -U, and curl's proxy variables, with curl's precedence (decision 56)
       SendCommand.cs        #     send through the engine, then the output rules and exit codes; the help text
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
       ResultJson.cs         #     --json-result, with sensitive header values redacted
@@ -58,7 +63,7 @@ tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
                             #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
-                            #   FullDiskFileSystem
+                            #   FullDiskFileSystem, LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s)
   Inu.HistoryProbe/         # a console app the concurrency test runs as separate writer and reader processes
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency)
@@ -101,7 +106,7 @@ This boundary is load-bearing because it is what makes the first two priorities 
 
 Run `make check`. The suite needs no credentials and no network, and that is a property to defend rather than a coincidence.
 
-- **Engine (Core):** in-process Kestrel on loopback (`Inu.Testing.LoopbackServer`) with an endpoint per awkward case; `/echo` returns the raw request as received, so header case, order, duplicates, and bodies are asserted byte for byte. `RawServer` scripts the responses Kestrel won't send (mixed-case duplicate headers, bare LF, truncation, garbage) and records requests Kestrel would reject. Timeouts, cancellation (≤ 100 ms), trickling chunked responses, redirect loops, and TLS failures with a generated self-signed certificate. DNS goes through `FakeHostResolver`, so no query leaves the machine.
+- **Engine (Core):** in-process Kestrel on loopback (`Inu.Testing.LoopbackServer`) with an endpoint per awkward case, and `LoopbackProxy` in front of it for proxied sends; `/echo` returns the raw request as received, so header case, order, duplicates, and bodies are asserted byte for byte. `RawServer` scripts the responses Kestrel won't send (mixed-case duplicate headers, bare LF, truncation, garbage) and records requests Kestrel would reject. Timeouts, cancellation (≤ 100 ms), trickling chunked responses, redirect loops, and TLS failures with a generated self-signed certificate. DNS goes through `FakeHostResolver`, so no query leaves the machine.
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **Collections:** golden round-trip tests over `fixtures/bruno`; output must equal input byte for byte, including blocks INU doesn't understand.

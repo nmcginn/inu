@@ -85,6 +85,7 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
         TlsFailed = SendOutcome.TlsFailed,
         ConnectionLost = SendOutcome.ConnectionLost,
         ProtocolError = SendOutcome.ProtocolError,
+        TunnelFailed = SendOutcome.TunnelFailed,
 
         /// <summary>The token fired: the caller cancelled or the timeout passed; <see cref="SendAsync"/> tells which.</summary>
         Aborted = -1,
@@ -101,6 +102,8 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
 
         public TimeSpan? Connect { get; set; }
 
+        public TimeSpan? Tunnel { get; set; }
+
         public TimeSpan? Tls { get; set; }
 
         public TimeSpan? Send { get; set; }
@@ -116,7 +119,7 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
             var end = time.GetTimestamp();
             TimeSpan? wait = SentAt is long sent && FirstByteAt is long first ? time.GetElapsedTime(sent, first) : null;
             TimeSpan? download = FirstByteAt is long f && wait is not null ? time.GetElapsedTime(f, end) : null;
-            return new PhaseTimings(Dns, Connect, Tls, Send, wait, download, time.GetElapsedTime(Start, end));
+            return new PhaseTimings(Dns, Connect, Tls, Send, wait, download, time.GetElapsedTime(Start, end)) { Tunnel = Tunnel };
         }
     }
 
@@ -126,14 +129,35 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
         ReadOnlyMemory<byte> head = ReadOnlyMemory<byte>.Empty;
         string? remote = null;
         var phase = "before connecting";
+        ProxyServer? proxy = null;
+        ProxyTunnel? tunnel = null;
+        var sent = request;
 
         Hop Fail(HopOutcome outcome, string? error) =>
-            new(outcome, new Exchange(request, head, null, clock.Finish(), remote), error, phase);
+            new(outcome, new Exchange(sent, head, null, clock.Finish(), remote) { Proxy = proxy, Tunnel = tunnel }, error, phase);
 
-        if (!RequestWriter.TryPrepare(request, url, out var prepared, out var invalid))
+        if (options.Proxy is { } proxies && !proxies.TryChoose(url, out proxy, out var proxyError))
+        {
+            return Fail(HopOutcome.InvalidRequest, proxyError);
+        }
+
+        // Through a proxy, an http:// request goes to the proxy in absolute form, with the proxy's
+        // credentials; an https:// one goes inside a CONNECT tunnel, where the proxy sees only the
+        // tunnel and its credentials never reach the server (decision 56).
+        var absoluteForm = proxy is not null && !url.IsHttps;
+        if (absoluteForm && proxy!.Authorization is { } proxyAuthorization)
+        {
+            sent = WithProxyAuthorization(request, proxyAuthorization);
+        }
+
+        if (!RequestWriter.TryPrepare(sent, url, absoluteForm, out var prepared, out var invalid))
         {
             return Fail(HopOutcome.InvalidRequest, invalid);
         }
+
+        var connectHost = proxy?.Host ?? url.Host;
+        var connectPort = proxy?.Port ?? url.Port;
+        var connectIsIpLiteral = proxy?.HostIsIpLiteral ?? url.HostIsIpLiteral;
 
         Socket? socket = null;
         Stream? stream = null;
@@ -142,29 +166,31 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
         using var abort = token.Register(() => socket?.Dispose());
         try
         {
-            phase = "resolving the host name";
+            phase = proxy is null ? "resolving the host name" : "resolving the proxy's host name";
             IReadOnlyList<IPAddress> addresses;
-            if (url.HostIsIpLiteral)
+            if (connectIsIpLiteral)
             {
-                addresses = [IPAddress.Parse(url.Host)];
+                addresses = [IPAddress.Parse(connectHost)];
             }
             else
             {
                 var dnsStart = time.GetTimestamp();
                 // WaitAsync: a resolver that ignores the token must not hold up cancellation.
-                var resolution = await resolver.ResolveAsync(url.Host, token).WaitAsync(token).ConfigureAwait(false);
+                var resolution = await resolver.ResolveAsync(connectHost, token).WaitAsync(token).ConfigureAwait(false);
                 clock.Dns = clock.Since(dnsStart);
                 if (resolution.Addresses.Count == 0)
                 {
                     return Fail(
                         HopOutcome.DnsFailed,
-                        $"Couldn't resolve the host '{url.Host}' ({resolution.FailureReason}). Check the spelling, and your DNS or VPN connection.");
+                        proxy is null
+                            ? $"Couldn't resolve the host '{url.Host}' ({resolution.FailureReason}). Check the spelling, and your DNS or VPN connection."
+                            : $"Couldn't resolve the proxy's host '{proxy.Host}' ({resolution.FailureReason}). Check the proxy's address in {proxy.SettingName}, and your DNS or VPN connection.");
                 }
 
                 addresses = resolution.Addresses;
             }
 
-            phase = "connecting";
+            phase = proxy is null ? "connecting" : "connecting to the proxy";
             var connectStart = time.GetTimestamp();
             SocketException? lastRefusal = null;
             foreach (var address in addresses)
@@ -177,8 +203,8 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
                     // what fails, and the next address should still be tried.
                     attempt = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
                     socket = attempt;
-                    await attempt.ConnectAsync(new IPEndPoint(address, url.Port), token).ConfigureAwait(false);
-                    remote = FormatEndPoint(address, url.Port);
+                    await attempt.ConnectAsync(new IPEndPoint(address, connectPort), token).ConfigureAwait(false);
+                    remote = FormatEndPoint(address, connectPort);
                     break;
                 }
                 catch (SocketException e) when (!token.IsCancellationRequested)
@@ -191,13 +217,53 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
 
             if (socket is null)
             {
+                var reason = lastRefusal?.Message ?? "no address to try";
                 return Fail(
                     HopOutcome.ConnectFailed,
-                    $"Couldn't connect to {url.Authority} ({lastRefusal?.Message ?? "no address to try"}). Check the server is running and the port is right.");
+                    proxy is null
+                        ? $"Couldn't connect to {url.Authority} ({reason}). Check the server is running and the port is right."
+                        : $"Couldn't connect to the proxy {proxy.Authority} ({reason}). Check the proxy is running, and its address and port in {proxy.SettingName}."
+                            + (proxy.PortIsDefault ? $" No port was given, so inu used {ProxyServer.DefaultPort}, curl's default for a proxy." : ""));
             }
 
             clock.Connect = clock.Since(connectStart);
             stream = new NetworkStream(socket, ownsSocket: true);
+
+            if (proxy is not null && url.IsHttps)
+            {
+                phase = "opening a tunnel through the proxy";
+                var tunnelStart = time.GetTimestamp();
+                tunnel = ProxyConnect.Request(url, sent, proxy);
+                await stream.WriteAsync(tunnel.RequestHead, token).ConfigureAwait(false);
+                await stream.FlushAsync(token).ConfigureAwait(false);
+
+                var proxyReader = new ResponseReader(stream, time);
+                ReceivedResponse answer;
+                try
+                {
+                    answer = await proxyReader.ReadAsync("CONNECT", token).ConfigureAwait(false);
+                }
+                catch (MalformedResponseException e)
+                {
+                    return Fail(HopOutcome.ProtocolError, $"The proxy {proxy.Authority} didn't answer the CONNECT for {tunnel.Target} as an HTTP proxy would. {e.Message}");
+                }
+                catch (ResponseTruncatedException)
+                {
+                    return Fail(HopOutcome.ConnectionLost, $"The proxy {proxy.Authority} closed the connection before answering the CONNECT for {tunnel.Target}. Check its logs, and that {proxy.SettingName} names an HTTP proxy.");
+                }
+
+                tunnel = tunnel with { Response = answer };
+                clock.Tunnel = clock.Since(tunnelStart);
+                if (answer.StatusCode is < 200 or >= 300)
+                {
+                    return Fail(HopOutcome.TunnelFailed, ProxyConnect.Refusal(proxy, tunnel.Target, url, answer));
+                }
+
+                if (proxyReader.HasBufferedBytes)
+                {
+                    return Fail(HopOutcome.ProtocolError, $"The proxy {proxy.Authority} sent more after accepting the tunnel to {tunnel.Target}, before the TLS handshake began. It may not be an HTTP proxy.");
+                }
+            }
 
             if (url.IsHttps)
             {
@@ -224,11 +290,12 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
             var reader = new ResponseReader(stream, time);
             try
             {
-                var received = await reader.ReadAsync(request.Method == "HEAD", token).ConfigureAwait(false);
+                var received = await reader.ReadAsync(sent.Method, token).ConfigureAwait(false);
                 phase = "decoding the body";
                 received = await ContentDecoder.DecodeAsync(received, options.DecodeContent, token).ConfigureAwait(false);
                 clock.FirstByteAt = reader.FirstByteTimestamp;
-                return new Hop(HopOutcome.Completed, new Exchange(request, head, received, clock.Finish(), remote), null, phase);
+                var exchange = new Exchange(sent, head, received, clock.Finish(), remote) { Proxy = proxy, Tunnel = tunnel };
+                return new Hop(HopOutcome.Completed, exchange, null, phase);
             }
             finally
             {
@@ -253,11 +320,11 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
         }
         catch (IOException e)
         {
-            return Fail(HopOutcome.ConnectionLost, $"The connection failed while {phase} ({e.Message}). Try again; if it keeps happening, check the server's logs.");
+            return Fail(HopOutcome.ConnectionLost, LostMessage(phase, proxy, e.Message));
         }
         catch (SocketException e)
         {
-            return Fail(HopOutcome.ConnectionLost, $"The connection failed while {phase} ({e.Message}). Try again; if it keeps happening, check the server's logs.");
+            return Fail(HopOutcome.ConnectionLost, LostMessage(phase, proxy, e.Message));
         }
         finally
         {
@@ -268,6 +335,28 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
 
             socket?.Dispose();
         }
+    }
+
+    private static string LostMessage(string phase, ProxyServer? proxy, string reason) =>
+        proxy is null
+            ? $"The connection failed while {phase} ({reason}). Try again; if it keeps happening, check the server's logs."
+            : $"The connection through the proxy {proxy.Authority} failed while {phase} ({reason}). Try again; if it keeps happening, check the proxy's and the server's logs.";
+
+    /// <summary>
+    /// The request with the proxy's <c>Proxy-Authorization</c> after <c>Host</c>, where curl puts it,
+    /// unless the user gave that header themselves (theirs is sent instead, as in curl).
+    /// </summary>
+    private static RequestSpec WithProxyAuthorization(RequestSpec request, string value)
+    {
+        if (request.Headers.Any(h => h.Name.Equals("Proxy-Authorization", StringComparison.OrdinalIgnoreCase)))
+        {
+            return request;
+        }
+
+        var headers = request.Headers.ToList();
+        var host = headers.FindIndex(h => h.Name.Equals("Host", StringComparison.OrdinalIgnoreCase));
+        headers.Insert(host + 1, new HttpHeader("Proxy-Authorization", value));
+        return request with { Headers = headers };
     }
 
     private static async Task<(SslStream? Stream, string? Error)> AuthenticateAsync(

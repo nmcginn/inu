@@ -31,7 +31,15 @@ internal sealed class ResponseReader(Stream stream, TimeProvider time)
     /// <summary>When the first response byte arrived, from <see cref="TimeProvider.GetTimestamp"/>.</summary>
     public long? FirstByteTimestamp { get; private set; }
 
-    public async Task<ReceivedResponse> ReadAsync(bool isHeadRequest, CancellationToken cancellationToken)
+    /// <summary>
+    /// True when bytes after the response are already buffered. After a 2xx answer to
+    /// <c>CONNECT</c> the connection belongs to the tunnel, so the proxy should have sent nothing more.
+    /// </summary>
+    public bool HasBufferedBytes => _end > _start;
+
+    /// <param name="method">The request's method: a <c>HEAD</c> response has no body, and neither does a
+    /// 2xx answer to <c>CONNECT</c>, after which the connection is a tunnel (RFC 9110 §9.3.6).</param>
+    public async Task<ReceivedResponse> ReadAsync(string method, CancellationToken cancellationToken)
     {
         var interim = new List<InterimResponse>();
         while (true)
@@ -47,7 +55,8 @@ internal sealed class ResponseReader(Stream stream, TimeProvider time)
                 continue;
             }
 
-            var (body, trailers) = await ReadBodyAsync(headers, status, isHeadRequest, cancellationToken).ConfigureAwait(false);
+            var noBody = method == "HEAD" || (method == "CONNECT" && status is >= 200 and < 300);
+            var (body, trailers) = await ReadBodyAsync(headers, status, noBody, cancellationToken).ConfigureAwait(false);
             return new ReceivedResponse
             {
                 HttpVersion = version,
@@ -124,10 +133,10 @@ internal sealed class ResponseReader(Stream stream, TimeProvider time)
     private async Task<(ReadOnlyMemory<byte> Body, IReadOnlyList<HttpHeader> Trailers)> ReadBodyAsync(
         List<HttpHeader> headers,
         int status,
-        bool isHeadRequest,
+        bool noBody,
         CancellationToken cancellationToken)
     {
-        if (isHeadRequest || status is 204 or 304 or 101)
+        if (noBody || status is 204 or 304 or 101)
         {
             return (ReadOnlyMemory<byte>.Empty, []);
         }
