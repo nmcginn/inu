@@ -119,6 +119,7 @@ src/
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
                               # its body came from, disposed once nothing reads it (decision 69)
+      AppendSlices.cs         # how much of the rest goes in per slice: about 8 ms on whatever machine (decision 90)
       HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
       CollectionsViewModel.cs # open collections as a flat list of the rows in view, expanded by path; opening off the
                               # UI thread; reopened at start from settings (decisions 84, 85)
