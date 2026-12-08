@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Inu.Core.Collections.Yaml;
 
@@ -15,13 +14,18 @@ namespace Inu.Core.Collections.Yaml;
 /// collection, and never at the document's root, so the indentation is never empty. With
 /// <c>lineWidth: 0</c> nothing is folded, and every block scalar is literal (<c>|</c>). What the
 /// library's document-marker checks change applies only at the root, so they aren't needed.
-/// <c>fixtures/bruno-written/scalars.json</c> holds what the library itself wrote for several
-/// hundred awkward strings, and the tests hold this to it.
+/// The library's regular expressions are written out by hand here, because <c>inu</c> reaches this
+/// code and doesn't otherwise carry .NET's regex engine (decision 91); the tests hold each one to
+/// the expression it replaces.
 /// </remarks>
-public static partial class YamlScalarWriter
+public static class YamlScalarWriter
 {
     /// <summary><c>doubleQuotedMinMultiLineLength</c>'s default: shorter JSON keeps <c>\n</c> as an escape.</summary>
     private const int DoubleQuotedMinMultiLineLength = 40;
+
+    private static readonly System.Buffers.SearchValues<char> OctalDigits = System.Buffers.SearchValues.Create("01234567");
+
+    private static readonly System.Buffers.SearchValues<char> HexDigits = System.Buffers.SearchValues.Create("0123456789abcdefABCDEF");
 
     /// <summary>
     /// <paramref name="value"/> as YAML text for a mapping value whose key is at column
@@ -63,7 +67,7 @@ public static partial class YamlScalarWriter
 
     private static string Plain(string value, string indent)
     {
-        if (NotPlain().IsMatch(value))
+        if (NotPlain(value))
         {
             return value.Contains('\n', StringComparison.Ordinal) ? Block(value, indent) : Quoted(value, indent);
         }
@@ -79,9 +83,105 @@ public static partial class YamlScalarWriter
     }
 
     /// <summary>The core schema's tag tests, as the library writes them (yaml/dist/schema/core).</summary>
-    private static bool ResolvesToNonString(string value) =>
-        CoreNull().IsMatch(value) || CoreBool().IsMatch(value) || CoreIntOct().IsMatch(value) || CoreInt().IsMatch(value)
-        || CoreIntHex().IsMatch(value) || CoreFloatNaN().IsMatch(value) || CoreFloatExp().IsMatch(value) || CoreFloat().IsMatch(value);
+    internal static bool ResolvesToNonString(string value) =>
+        value is "" or "~" or "null" or "Null" or "NULL"
+            or "true" or "True" or "TRUE" or "false" or "False" or "FALSE"
+            or ".nan" or ".NaN" or ".NAN"
+        || (value.StartsWith("0o", StringComparison.Ordinal) && value.Length > 2 && value.AsSpan(2).IndexOfAnyExcept(OctalDigits) < 0)
+        || (value.StartsWith("0x", StringComparison.Ordinal) && value.Length > 2 && value.AsSpan(2).IndexOfAnyExcept(HexDigits) < 0)
+        || IsCoreNumber(value);
+
+    /// <summary>
+    /// <c>^[-+]?[0-9]+$</c>, <c>^[-+]?\.(inf|Inf|INF)$</c>, <c>^[-+]?(\.[0-9]+|[0-9]+\.[0-9]*)$</c>, and
+    /// <c>^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)[eE][-+]?[0-9]+$</c>: the core schema's integers and floats.
+    /// </summary>
+    private static bool IsCoreNumber(string value)
+    {
+        var rest = value.AsSpan();
+        if (rest.Length > 0 && rest[0] is '-' or '+')
+        {
+            rest = rest[1..];
+        }
+
+        if (rest is ".inf" or ".Inf" or ".INF")
+        {
+            return true;
+        }
+
+        var whole = Digits(rest);
+        rest = rest[whole..];
+        var fraction = -1;
+        if (rest.Length > 0 && rest[0] == '.')
+        {
+            fraction = Digits(rest[1..]);
+            rest = rest[(1 + fraction)..];
+        }
+
+        // An integer, or digits with a point and digits on at least one side of it.
+        if (whole == 0 && fraction <= 0)
+        {
+            return false;
+        }
+
+        if (rest.IsEmpty)
+        {
+            return true;
+        }
+
+        if (rest[0] is not ('e' or 'E'))
+        {
+            return false;
+        }
+
+        rest = rest[1..];
+        if (rest.Length > 0 && rest[0] is '-' or '+')
+        {
+            rest = rest[1..];
+        }
+
+        return rest.Length > 0 && Digits(rest) == rest.Length;
+    }
+
+    private static int Digits(ReadOnlySpan<char> text)
+    {
+        var count = 0;
+        while (count < text.Length && char.IsAsciiDigit(text[count]))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// The library's test for text that can't be plain:
+    /// <c>^[\n\t ,[\]{}#&amp;*!|&gt;'"%@`]|^[?-]$|^[?-][ \t]|[\n:][ \t]|[ \t]\n|[\n\t ]#|[\n\t :]$</c>.
+    /// </summary>
+    internal static bool NotPlain(string value)
+    {
+        if (value.Length == 0)
+        {
+            return false;
+        }
+
+        if ("\n\t ,[]{}#&*!|>'\"%@`".Contains(value[0], StringComparison.Ordinal) || value is "?" or "-"
+            || (value[0] is '?' or '-' && value.Length > 1 && value[1] is ' ' or '\t')
+            || value[^1] is '\n' or '\t' or ' ' or ':')
+        {
+            return true;
+        }
+
+        for (var i = 0; i + 1 < value.Length; i++)
+        {
+            var (c, next) = (value[i], value[i + 1]);
+            if ((c is '\n' or ':' && next is ' ' or '\t') || (c is ' ' or '\t' && next == '\n') || (c is '\n' or '\t' or ' ' && next == '#'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static string Quoted(string value, string indent)
     {
@@ -93,13 +193,13 @@ public static partial class YamlScalarWriter
 
     private static string SingleQuoted(string value, string indent)
     {
-        if (SpaceAroundNewline().IsMatch(value))
+        if (SpaceAroundNewline(value))
         {
             return DoubleQuoted(value, indent);
         }
 
         var escaped = value.Replace("'", "''", StringComparison.Ordinal);
-        return "'" + Newlines().Replace(escaped, m => m.Value + "\n" + indent) + "'";
+        return "'" + AfterEachRunOfNewlines(escaped, "\n" + indent, includingLast: true) + "'";
     }
 
     private static string DoubleQuoted(string value, string indent)
@@ -185,7 +285,7 @@ public static partial class YamlScalarWriter
     private static string Block(string value, string indent)
     {
         // A block can't end in whitespace after its last line break; text like that is quoted.
-        if (TrailingBlankLine().IsMatch(value))
+        if (EndsWithBlankLine(value))
         {
             return Quoted(value, indent);
         }
@@ -208,7 +308,8 @@ public static partial class YamlScalarWriter
                 end = end[..^1];
             }
 
-            end = BlockEndNewlines().Replace(end, m => m.Value + indent);
+            // (^|(?<!\n))\n+(?!\n|$): every whole run of line breaks but one that ends the text.
+            end = AfterEachRunOfNewlines(end, indent, includingLast: false);
         }
 
         // The indentation indicator, when the first line starts with a space.
@@ -234,11 +335,11 @@ public static partial class YamlScalarWriter
         if (start.Length > 0)
         {
             value = value[start.Length..];
-            start = Newlines().Replace(start, m => m.Value + indent);
+            start = AfterEachRunOfNewlines(start, indent, includingLast: true);
         }
 
         var header = (startsWithSpace ? "2" : "") + chomp;
-        value = Newlines().Replace(value, m => m.Value + indent);
+        value = AfterEachRunOfNewlines(value, indent, includingLast: true);
         return "|" + header + "\n" + indent + start + value + end;
     }
 
@@ -297,43 +398,53 @@ public static partial class YamlScalarWriter
         return json.Append('"').ToString();
     }
 
-    // JavaScript's $ without the m flag is the end of the text, which .NET writes \z.
-    [GeneratedRegex("^[\n\t ,\\[\\]{}#&*!|>'\"%@`]|^[?-]\\z|^[?-][ \t]|[\n:][ \t]|[ \t]\n|[\n\t ]#|[\n\t :]\\z")]
-    private static partial Regex NotPlain();
+    /// <summary><c>[ \t]\n|\n[ \t]</c>.</summary>
+    internal static bool SpaceAroundNewline(string value)
+    {
+        for (var i = 0; i + 1 < value.Length; i++)
+        {
+            if ((value[i] is ' ' or '\t' && value[i + 1] == '\n') || (value[i] == '\n' && value[i + 1] is ' ' or '\t'))
+            {
+                return true;
+            }
+        }
 
-    [GeneratedRegex("[ \t]\n|\n[ \t]")]
-    private static partial Regex SpaceAroundNewline();
+        return false;
+    }
 
-    [GeneratedRegex("\n+")]
-    private static partial Regex Newlines();
+    /// <summary><c>\n[\t ]+$</c>: spaces or tabs after the last line break.</summary>
+    internal static bool EndsWithBlankLine(string value)
+    {
+        var i = value.Length;
+        while (i > 0 && value[i - 1] is ' ' or '\t')
+        {
+            i--;
+        }
 
-    [GeneratedRegex("\n[\t ]+\\z")]
-    private static partial Regex TrailingBlankLine();
+        return i < value.Length && i > 0 && value[i - 1] == '\n';
+    }
 
-    [GeneratedRegex("(^|(?<!\n))\n+(?!\n|\\z)")]
-    private static partial Regex BlockEndNewlines();
+    /// <summary>
+    /// <c>text.replace(/\n+/g, `$&amp;${suffix}`)</c>: <paramref name="suffix"/> after each run of line
+    /// breaks, or, without <paramref name="includingLast"/>, after each run but one that ends the text.
+    /// </summary>
+    internal static string AfterEachRunOfNewlines(string text, string suffix, bool includingLast)
+    {
+        if (!text.Contains('\n', StringComparison.Ordinal))
+        {
+            return text;
+        }
 
-    [GeneratedRegex("^(?:~|[Nn]ull|NULL)?\\z")]
-    private static partial Regex CoreNull();
+        var result = new StringBuilder(text.Length + suffix.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            result.Append(text[i]);
+            if (text[i] == '\n' && (i + 1 == text.Length ? includingLast : text[i + 1] != '\n'))
+            {
+                result.Append(suffix);
+            }
+        }
 
-    [GeneratedRegex("^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)\\z")]
-    private static partial Regex CoreBool();
-
-    [GeneratedRegex("^0o[0-7]+\\z")]
-    private static partial Regex CoreIntOct();
-
-    [GeneratedRegex("^[-+]?[0-9]+\\z")]
-    private static partial Regex CoreInt();
-
-    [GeneratedRegex("^0x[0-9a-fA-F]+\\z")]
-    private static partial Regex CoreIntHex();
-
-    [GeneratedRegex("^(?:[-+]?\\.(?:inf|Inf|INF)|\\.nan|\\.NaN|\\.NAN)\\z")]
-    private static partial Regex CoreFloatNaN();
-
-    [GeneratedRegex("^[-+]?(?:\\.[0-9]+|[0-9]+(?:\\.[0-9]*)?)[eE][-+]?[0-9]+\\z")]
-    private static partial Regex CoreFloatExp();
-
-    [GeneratedRegex("^[-+]?(?:\\.[0-9]+|[0-9]+\\.[0-9]*)\\z")]
-    private static partial Regex CoreFloat();
+        return result.ToString();
+    }
 }
