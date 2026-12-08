@@ -3,9 +3,9 @@ namespace Inu.App.ViewModels;
 /// <summary>
 /// Sizes the slices <see cref="ResponseViewModel"/> appends to a document, so each holds the UI
 /// thread for about <see cref="ResponseViewModel.SliceBudgetMs"/> on whatever machine it runs on.
-/// Each slice is sized from the characters the last one actually inserted and how long that took:
-/// sizing by a count of lines that the character cap then cut short meant the cap set every slice,
-/// however long it took (10 to 39 ms, and up to 108 ms, on CI's Intel macOS runner; decision 90).
+/// Each slice is sized from the characters the last one actually inserted and how long that took.
+/// Sizing by a count of lines, which the character cap then cut short, left every slice at the cap
+/// however long it took: 10 to 39 ms, once 108 ms, on CI's Intel macOS runner (decision 90).
 /// </summary>
 internal struct AppendSlices
 {
@@ -21,7 +21,7 @@ internal struct AppendSlices
     /// </summary>
     internal const int MaxChars = 32 * 1024;
 
-    /// <summary>Never more than <see cref="MaxChars"/> times the budget over this, so one unmeasurably fast slice can't jump to the cap.</summary>
+    /// <summary>A slice faster than this is timed as this, so one too quick to measure grows the next at most 32-fold.</summary>
     private const double ShortestMeasuredMs = 0.25;
 
     public AppendSlices()

@@ -406,16 +406,12 @@ public sealed partial class RequestTabViewModel : ObservableObject
             // Task.Run so nothing the engine does before its first await (resolving, connecting)
             // can run on the UI thread.
             var result = await Task.Run(() => _host.Engine.SendAsync(request, options, cancellationToken), CancellationToken.None).ConfigureAwait(true);
-            StallTrace.Mark?.Invoke("engine returned");
             // Pretty or raw, as the last response in this tab was shown; always a preview to start.
             var view = BodyViewOptions.Default with { Format = Response?.Options.Format ?? true };
             // The response owns the result, and with it any temporary file its body is in (decision 69).
             var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(result), CancellationToken.None, _host.SaveFiles, view, owner: result).ConfigureAwait(true);
-            StallTrace.Mark?.Invoke("presented");
             Response = response;
-            StallTrace.Mark?.Invoke("response set");
             IsSending = false;
-            StallTrace.Mark?.Invoke("sending off");
 
             // After the response is on screen, so saving never delays it (as in the CLI, decision 52).
             var record = new HistoryRecord
@@ -430,7 +426,6 @@ public sealed partial class RequestTabViewModel : ObservableObject
             // Sending again or closing the tab mustn't remove the body's file while history copies it.
             response.KeepOwnerUntil(saving);
             var saved = await saving.ConfigureAwait(true);
-            StallTrace.Mark?.Invoke("saved");
             if (saved is { Saved: false, Error: { } saveError })
             {
                 HistoryWarning = $"Not saved to history: {saveError} The response above is unaffected.";

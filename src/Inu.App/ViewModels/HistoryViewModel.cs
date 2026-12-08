@@ -217,9 +217,7 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
             // Swapping the whole list is one change notification, and the virtualising list only
             // builds the rows on screen, so the UI thread's cost doesn't grow with the history.
             var selected = SelectedItem?.Id;
-            StallTrace.Mark?.Invoke("history swap");
             Items = items;
-            StallTrace.Mark?.Invoke("history swapped");
             SelectedItem = selected is null ? null : items.FirstOrDefault(i => i.Id == selected);
             Reloads++;
         });

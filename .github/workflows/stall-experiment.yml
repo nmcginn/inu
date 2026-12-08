@@ -1,4 +1,4 @@
-# TEMPORARY (M21): the 20 MB first-display stall test, many times on the Intel macOS runner. Removed before merge.
+# TEMPORARY (M21): the final stall suite and probe self-tests, 8 times, twice on Intel macOS and once on every other platform. Removed before merge.
 name: stall-experiment
 on:
   push:
@@ -14,10 +14,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel]
-        part: [a, b]
+        include:
+          - { os: macos-15-intel, part: a }
+          - { os: macos-15-intel, part: b }
+          - { os: macos-latest, part: a }
+          - { os: windows-latest, part: a }
+          - { os: ubuntu-latest, part: a }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -27,29 +31,14 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build tests/Inu.App.Tests -warnaserror
-      - name: The 20 MB first display, 8 times, sampled by EventPipe
+      - name: Stall tests and probe self-tests, 8 times
         env:
           INU_TEST_FRAMES: ${{ github.workspace }}/frames
         run: |
-          mkdir -p keep
           for i in $(seq 1 8); do
             echo "=== round $i"
-            mkdir -p frames traces && echo "=== round $i" >> frames/measurements.txt
-            rm -f traces/*
-            DOTNET_EnableEventPipe=1 DOTNET_EventPipeOutputPath="$PWD/traces/trace-{pid}.nettrace" \
-              DOTNET_EventPipeConfig='Microsoft-DotNETCore-SampleProfiler:0:5,Microsoft-Windows-DotNETRuntime:0x14C14FCCBD:4,Inu-StallExperiment:0:5' \
-              dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~A_20_MB_single_line_JSON_response_shows" 2>&1 | grep -E -A4 "Passed!|Failed!|^\s+Failed |Error Message" || true
-            biggest=$(ls -S traces/*.nettrace | head -1)
-            cp "$biggest" "keep/round-${{ matrix.part }}$i.nettrace"
+            mkdir -p frames && echo "=== round $i" >> frames/measurements.txt
+            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests|FullyQualifiedName~DispatcherStallProbeTests" 2>&1 | grep -E -A4 "Passed!|Failed!|^\s+Failed |Error Message" || true
           done
           echo "=== measurements"
           cat frames/measurements.txt
-      - name: What the UI thread was doing in each stall over 40 ms
-        run: |
-          keep="$PWD/keep"
-          cp -r experiment/traceparse "$RUNNER_TEMP/traceparse" && cd "$RUNNER_TEMP/traceparse"
-          dotnet build -c Release 2>&1 | tail -2
-          for f in "$keep"/*.nettrace; do
-            echo "######## $f"
-            TOP=30 dotnet run -c Release --no-build -- "$f" 40 2>&1 | grep -v "^\s*$" | head -400 || true
-          done

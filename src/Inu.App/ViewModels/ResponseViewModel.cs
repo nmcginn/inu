@@ -377,9 +377,7 @@ public sealed partial class ResponseViewModel : ObservableObject
             notice = notice is null ? note : notice + " " + note;
         }
 
-        StallTrace.Mark?.Invoke("apply");
         Body = presented.Document;
-        StallTrace.Mark?.Invoke("body set");
         HighlightJson = view.HighlightJson;
         BodyNotice = Snapshot.HasResponse ? notice : null;
         CanFormat = view.CanFormat;
@@ -391,7 +389,6 @@ public sealed partial class ResponseViewModel : ObservableObject
             IsLoadingRest = true;
             IsWorking = true;
             LoadingRest = AppendRestAsync(document, view.Text, presented.RestStart, presenting.Token);
-            StallTrace.Mark?.Invoke("applied");
         }
         else
         {
@@ -425,11 +422,6 @@ public sealed partial class ResponseViewModel : ObservableObject
                 var end = slices.End(text, position);
                 var clock = Stopwatch.StartNew();
                 document.Insert(document.TextLength, text.Substring(position, end - position));
-                if (clock.Elapsed.TotalMilliseconds > 10)
-                {
-                    StallTrace.Mark?.Invoke($"slice {clock.Elapsed.TotalMilliseconds:0} ms, {end - position} chars");
-                }
-
                 slices.Took(end - position, clock.Elapsed.TotalMilliseconds);
                 position = end;
             }
