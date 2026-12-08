@@ -43,5 +43,11 @@ public sealed class CliHost
 
     public IFileSystem FileSystem { get; init; } = new PhysicalFileSystem();
 
+    /// <summary>
+    /// The system's temporary directory (<c>TMPDIR</c>, or <c>TEMP</c> on Windows); a response body
+    /// over 8 MB goes to a file in its <c>inu</c> folder (decision 70). Tests pass their own.
+    /// </summary>
+    public string TempDirectory { get; init; } = Path.GetTempPath();
+
     public TimeProvider Time { get; init; } = TimeProvider.System;
 }

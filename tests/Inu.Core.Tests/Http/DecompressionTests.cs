@@ -181,11 +181,11 @@ public sealed class ContentDecoderLimitTests
             StatusCode = 200,
             ReasonPhrase = "OK",
             Headers = [new("Content-Encoding", "gzip")],
-            Body = encoded,
+            Body = MessageBody.FromBytes(encoded),
             EncodedSizeBytes = encoded.Length,
         };
 
-        var decoded = await ContentDecoder.DecodeAsync(response, enabled: true, TestContext.Current.CancellationToken, maxDecodedBytes: 1024 * 1024);
+        var decoded = await ContentDecoder.DecodeAsync(response, enabled: true, spill: null, TestContext.Current.CancellationToken, maxDecodedBytes: 1024 * 1024);
 
         Assert.Equal(ContentDecoding.Failed, decoded.Decoding);
         Assert.Equal(encoded, decoded.Body.ToArray());

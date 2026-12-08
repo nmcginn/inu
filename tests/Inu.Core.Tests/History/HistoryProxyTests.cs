@@ -62,7 +62,7 @@ public sealed class HistoryProxyTests(ServerFixture fixture)
         var hop = Assert.Single(entry.Exchanges);
         Assert.Null(hop.Response);
         Assert.Equal(407, hop.Tunnel!.Response!.StatusCode);
-        Assert.Equal("proxy credentials needed", Encoding.UTF8.GetString(hop.Tunnel.Response.Body.Bytes.Span));
+        Assert.Equal("proxy credentials needed", Encoding.UTF8.GetString(hop.Tunnel.Response.Body.Content.ReadAll().Span));
     }
 
     [Fact]

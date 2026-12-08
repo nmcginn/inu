@@ -43,9 +43,15 @@ internal static class SendCommand
             Text.Warning(host, note);
         }
 
-        var engine = new RequestEngine(host.Resolver, host.Time);
+        // A body over 8 MB goes to a temporary file, not memory (decision 69). Any file a power cut
+        // left behind goes first; with nothing there, that is one check that the folder is missing.
+        var spill = SpillSettings.ForTempDirectory(host.TempDirectory, host.FileSystem);
+        spill.RemoveLeftovers();
+        var engine = new RequestEngine(host.Resolver, host.Time, spill);
         var startedAt = host.Time.GetUtcNow();
-        var result = await engine.SendAsync(built.Request, built.Options, cancellationToken).ConfigureAwait(false);
+
+        // Disposed last, after printing and saving: that removes any temporary file the body is in.
+        using var result = await engine.SendAsync(built.Request, built.Options, cancellationToken).ConfigureAwait(false);
 
         var save = !parsed.NoSave && !CliHistory.DisabledByEnvironment(host);
         var record = new HistoryRecord
@@ -179,7 +185,9 @@ internal static class SendCommand
         if (!result.Succeeded)
         {
             Text.Error(host, Explain(result));
-            return result.Outcome == SendOutcome.InvalidRequest ? ExitCodes.UsageError : ExitCodes.TransportFailure;
+            // A body that couldn't be written to its temporary file is a local write failure, like an
+            // unwritable -o, not a transport one (decision 70).
+            return result.Outcome is SendOutcome.InvalidRequest or SendOutcome.TempFileFailed ? ExitCodes.UsageError : ExitCodes.TransportFailure;
         }
 
         var response = result.Response!;
@@ -209,16 +217,17 @@ internal static class SendCommand
 
     private static int WriteToStdout(CliHost host, ReceivedResponse response, bool raw, bool force)
     {
-        var body = response.Body.Span;
+        // A body over 8 MB is in a temporary file, and every path here reads it a part at a time (decision 69).
+        var body = response.Body;
         if (!host.StdoutIsTerminal)
         {
             // A pipe or a file gets the body byte for byte, whatever it is (PLAN §4.3).
-            host.Stdout.Write(body);
+            body.CopyTo(host.Stdout);
             host.Stdout.Flush();
             return ExitCodes.Success;
         }
 
-        if (MediaTypes.IsBinary(body) && !force)
+        if (MediaTypes.IsBinary(body, CancellationToken.None) && !force)
         {
             var size = body.Length.ToString("N0", CultureInfo.InvariantCulture);
             var type = response.HeaderValues("Content-Type").FirstOrDefault();
@@ -230,14 +239,10 @@ internal static class SendCommand
             return ExitCodes.UsageError;
         }
 
-        if (!raw && MediaTypes.IsJson(response.HeaderValues("Content-Type").FirstOrDefault())
-            && JsonPrettyPrinter.TryFormat(body, UseColor(host), out var pretty))
+        if (raw || !MediaTypes.IsJson(response.HeaderValues("Content-Type").FirstOrDefault())
+            || !JsonPrettyPrinter.TryWrite(body, UseColor(host), host.Stdout))
         {
-            host.Stdout.Write(pretty.WrittenSpan);
-        }
-        else
-        {
-            host.Stdout.Write(body);
+            body.CopyTo(host.Stdout);
         }
 
         host.Stdout.Flush();
@@ -250,7 +255,7 @@ internal static class SendCommand
         try
         {
             using var file = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.None);
-            file.Write(response.Body.Span);
+            response.Body.CopyTo(file);
             return ExitCodes.Success;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -356,6 +361,9 @@ internal static class SendCommand
         Authorization included. History stays on this machine; --json-result still leaves
         out Authorization, Cookie, and Proxy-Authorization values. Bodies over 8 MB keep
         their first 8 MB unless INU_HISTORY_FULL_BODIES=1 is set.
+
+        A response body over 8 MB is held in a temporary file in the inu folder under
+        TMPDIR (TEMP on Windows) while inu runs, not in memory, and removed when it ends.
 
         Exit codes: 0 success, 1 usage error, 2 transport failure (DNS, connect, TLS,
         timeout), 3 HTTP 4xx or 5xx with -f, 130 cancelled with Ctrl+C.

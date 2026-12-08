@@ -36,7 +36,7 @@ internal static class HistoryTestKit
             StatusCode = status,
             ReasonPhrase = status == 200 ? "OK" : "Other",
             Headers = [new("Content-Type", "application/json"), new("content-length", body.Length.ToString(CultureInfo.InvariantCulture))],
-            Body = body,
+            Body = MessageBody.FromBytes(body),
             EncodedSizeBytes = body.Length,
         };
         var timings = new PhaseTimings(TimeSpan.FromTicks(1234), TimeSpan.FromTicks(5678), null, TimeSpan.FromTicks(91), TimeSpan.FromTicks(1011), TimeSpan.FromTicks(1213), TimeSpan.FromTicks(141516));

@@ -45,4 +45,11 @@ public enum SendOutcome
     /// answer is in <see cref="Exchange.Tunnel"/>; the hop has no <see cref="Exchange.Response"/>.
     /// </summary>
     TunnelFailed,
+
+    /// <summary>
+    /// The response arrived, but a body over the spill threshold couldn't be written to its temporary
+    /// file: the disk is full, or the temporary directory can't be written (decision 70). The
+    /// message names the directory; nothing of the body is kept.
+    /// </summary>
+    TempFileFailed,
 }

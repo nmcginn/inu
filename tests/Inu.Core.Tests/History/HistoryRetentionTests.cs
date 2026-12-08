@@ -74,7 +74,7 @@ public sealed class HistoryRetentionTests
         var kept = await store.SaveAsync(Record(responseBody: shared, startedAt: DateTimeOffset.UnixEpoch.AddMinutes(1)));
 
         Assert.Single(BodyFiles(directory));
-        Assert.Equal(shared, (await store.GetAsync(kept)).Exchanges[0].Response!.Body.Bytes.ToArray());
+        Assert.Equal(shared, (await store.GetAsync(kept)).Exchanges[0].Response!.Body.Content.ToArray());
     }
 
     [Fact]

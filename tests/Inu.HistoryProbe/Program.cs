@@ -31,7 +31,7 @@ if (args[0] == "write")
             StatusCode = 200,
             ReasonPhrase = "OK",
             Headers = [new("Content-Length", "2")],
-            Body = Encoding.ASCII.GetBytes(tag),
+            Body = MessageBody.FromBytes(Encoding.ASCII.GetBytes(tag)),
             EncodedSizeBytes = tag.Length,
         };
         var timings = new PhaseTimings(null, TimeSpan.FromMilliseconds(1), null, null, null, null, TimeSpan.FromMilliseconds(2));

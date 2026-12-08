@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 
 namespace Inu.Core.Http;
 
@@ -9,12 +8,18 @@ namespace Inu.Core.Http;
 /// </summary>
 internal static class ContentDecoder
 {
-    /// <summary>The most a decoded body may grow to in memory, the same 2 GB ceiling as a received body until M5.</summary>
-    public const long DefaultMaxDecodedBytes = int.MaxValue - 64;
+    /// <summary>The most a decoded body may grow to, the same 2 GB ceiling as a received body (decision 69).</summary>
+    public const long DefaultMaxDecodedBytes = ResponseReader.MaxBodyBytes;
 
+    /// <summary>
+    /// The response with its body decoded. A decoded body over the spill threshold goes to its own
+    /// temporary file. When decoding succeeds the encoded body is disposed, since nothing keeps it;
+    /// when it fails, the encoded body is kept and returned as received.
+    /// </summary>
     public static async Task<ReceivedResponse> DecodeAsync(
         ReceivedResponse response,
         bool enabled,
+        SpillSettings? spill,
         CancellationToken cancellationToken,
         long maxDecodedBytes = DefaultMaxDecodedBytes)
     {
@@ -49,38 +54,56 @@ internal static class ContentDecoder
             return response;
         }
 
+        var body = response.Body;
         try
         {
-            var body = response.Body;
             // Codings are listed in the order they were applied, so they come off in reverse.
             for (var i = codings.Count - 1; i >= 0; i--)
             {
-                body = await DecodeOneAsync(codings[i], body, maxDecodedBytes, cancellationToken).ConfigureAwait(false);
+                var decoded = await DecodeOneAsync(codings[i], body, spill, maxDecodedBytes, cancellationToken).ConfigureAwait(false);
+                if (!ReferenceEquals(body, response.Body))
+                {
+                    // An intermediate layer of a body with more than one coding.
+                    body.Dispose();
+                }
+
+                body = decoded;
             }
 
+            response.Body.Dispose();
             return response with { Body = body, Decoding = ContentDecoding.Decoded };
         }
-        catch (DecodedTooLargeException)
+        catch (Exception e) when (e is BodyLimitException or InvalidDataException)
         {
+            if (!ReferenceEquals(body, response.Body))
+            {
+                body.Dispose();
+            }
+
             return response with
             {
                 Decoding = ContentDecoding.Failed,
-                DecodingNote = $"The {string.Join(", ", codings)}-encoded body decodes to more than {maxDecodedBytes} bytes, more than INU holds in memory; it is shown as received.",
+                DecodingNote = e is BodyLimitException
+                    ? $"The {string.Join(", ", codings)}-encoded body decodes to more than {maxDecodedBytes} bytes, more than INU takes for one body; it is shown as received."
+                    : $"The body says it is {string.Join(", ", codings)}-encoded but didn't decode ({e.Message}); it is shown as received.",
             };
         }
-        catch (InvalidDataException e)
+        catch
         {
-            return response with
+            // Cancelled, or the temporary file failed: the caller still owns the encoded body.
+            if (!ReferenceEquals(body, response.Body))
             {
-                Decoding = ContentDecoding.Failed,
-                DecodingNote = $"The body says it is {string.Join(", ", codings)}-encoded but didn't decode ({e.Message}); it is shown as received.",
-            };
+                body.Dispose();
+            }
+
+            throw;
         }
     }
 
-    private static Task<ReadOnlyMemory<byte>> DecodeOneAsync(
+    private static Task<MessageBody> DecodeOneAsync(
         string coding,
-        ReadOnlyMemory<byte> encoded,
+        MessageBody encoded,
+        SpillSettings? spill,
         long maxDecodedBytes,
         CancellationToken cancellationToken)
     {
@@ -88,43 +111,35 @@ internal static class ContentDecoder
         {
             // RFC 9110 says deflate means zlib-wrapped, but some servers send raw deflate.
             // A zlib stream starts with a header whose first two bytes are a multiple of 31.
-            var span = encoded.Span;
+            var span = encoded.ReadPrefix(2).Span;
             var isZlib = span.Length >= 2 && (span[0] & 0x0F) == 8 && ((span[0] << 8) | span[1]) % 31 == 0;
-            return InflateAsync(encoded, s => isZlib ? new ZLibStream(s, CompressionMode.Decompress) : new DeflateStream(s, CompressionMode.Decompress), maxDecodedBytes, cancellationToken);
+            return InflateAsync(encoded, s => isZlib ? new ZLibStream(s, CompressionMode.Decompress) : new DeflateStream(s, CompressionMode.Decompress), spill, maxDecodedBytes, cancellationToken);
         }
 
         return coding == "br"
-            ? InflateAsync(encoded, s => new BrotliStream(s, CompressionMode.Decompress), maxDecodedBytes, cancellationToken)
-            : InflateAsync(encoded, s => new GZipStream(s, CompressionMode.Decompress), maxDecodedBytes, cancellationToken);
+            ? InflateAsync(encoded, s => new BrotliStream(s, CompressionMode.Decompress), spill, maxDecodedBytes, cancellationToken)
+            : InflateAsync(encoded, s => new GZipStream(s, CompressionMode.Decompress), spill, maxDecodedBytes, cancellationToken);
     }
 
-    private static async Task<ReadOnlyMemory<byte>> InflateAsync(
-        ReadOnlyMemory<byte> encoded,
+    private static async Task<MessageBody> InflateAsync(
+        MessageBody encoded,
         Func<Stream, Stream> decoder,
+        SpillSettings? spill,
         long maxDecodedBytes,
         CancellationToken cancellationToken)
     {
-        using var input = MemoryMarshal.TryGetArray(encoded, out var segment)
-            ? new MemoryStream(segment.Array!, segment.Offset, segment.Count, writable: false)
-            : new MemoryStream(encoded.ToArray(), writable: false);
+        using var input = encoded.OpenRead();
         using var decoding = decoder(input);
-        using var output = new MemoryStream((int)Math.Min(encoded.Length * 4L, Math.Min(maxDecodedBytes, 64 * 1024 * 1024)));
+        using var output = new BodyBuffer(spill, maxDecodedBytes);
         var buffer = new byte[81920];
         int read;
         // Copied by hand, not CopyToAsync, so a small body that inflates enormously (a
-        // decompression bomb) stops at the limit instead of exhausting memory.
+        // decompression bomb) stops at the limit instead of filling memory or the disk.
         while ((read = await decoding.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
         {
-            if (output.Length + read > maxDecodedBytes)
-            {
-                throw new DecodedTooLargeException();
-            }
-
-            output.Write(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
         }
 
-        return new ReadOnlyMemory<byte>(output.GetBuffer(), 0, (int)output.Length);
+        return output.Complete();
     }
-
-    private sealed class DecodedTooLargeException : Exception;
 }

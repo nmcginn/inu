@@ -3,7 +3,12 @@ using Inu.Core.Http;
 namespace Inu.Core.History;
 
 /// <summary>Everything saved about one send, read back from the store.</summary>
-public sealed record HistoryEntry
+/// <remarks>
+/// A body over 8 MB, which only <c>KeepFullBodies</c> keeps whole, is read from its file as it is
+/// needed rather than loaded (decision 69). The entry holds those files open until it is disposed;
+/// another process may prune them meanwhile without harm.
+/// </remarks>
+public sealed record HistoryEntry : IDisposable
 {
     public required string Id { get; init; }
 
@@ -22,6 +27,18 @@ public sealed record HistoryEntry
 
     /// <summary>One per hop, as in <see cref="SendResult.Exchanges"/>.</summary>
     public required IReadOnlyList<StoredExchange> Exchanges { get; init; }
+
+    /// <summary>The bodies read from files, which this entry closes.</summary>
+    internal IReadOnlyList<MessageBody> OpenBodies { get; init; } = [];
+
+    /// <summary>Closes the body files this entry holds open.</summary>
+    public void Dispose()
+    {
+        foreach (var body in OpenBodies)
+        {
+            body.Dispose();
+        }
+    }
 }
 
 /// <summary>A request as stored: every header exactly as sent, sensitive ones included (decision 51).</summary>
@@ -31,17 +48,17 @@ public sealed record StoredRequest(string Method, string Url, IReadOnlyList<Http
     public bool IsComplete => Body.IsComplete;
 
     /// <summary>The request to send again, or <c>null</c> when <see cref="IsComplete"/> is false.</summary>
-    public RequestSpec? ToRequestSpec() => IsComplete ? new RequestSpec(Method, Url, Headers, Body.Bytes) : null;
+    public RequestSpec? ToRequestSpec() => IsComplete ? new RequestSpec(Method, Url, Headers, Body.Content.ReadAll()) : null;
 }
 
 /// <summary>A body as stored: whole, cut at the truncation limit, or gone because its file went missing.</summary>
-/// <param name="Bytes">What was kept.</param>
+/// <param name="Content">What was kept: in memory, or read from its file beside the database when it is over 8 MB.</param>
 /// <param name="OriginalSizeBytes">The body's size when it was sent or received.</param>
 /// <param name="Truncated">Only the first part was kept (PLAN §4.4's 8 MB rule).</param>
-/// <param name="Missing">The body file beside the database was deleted or unreadable, so <see cref="Bytes"/> is empty.</param>
-public sealed record StoredBody(ReadOnlyMemory<byte> Bytes, long OriginalSizeBytes, bool Truncated, bool Missing)
+/// <param name="Missing">The body file beside the database was deleted or unreadable, so <see cref="Content"/> is empty.</param>
+public sealed record StoredBody(MessageBody Content, long OriginalSizeBytes, bool Truncated, bool Missing)
 {
-    public static StoredBody Empty { get; } = new(ReadOnlyMemory<byte>.Empty, 0, Truncated: false, Missing: false);
+    public static StoredBody Empty { get; } = new(MessageBody.Empty, 0, Truncated: false, Missing: false);
 
     public bool IsComplete => !Truncated && !Missing;
 }

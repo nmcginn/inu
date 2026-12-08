@@ -37,7 +37,7 @@ public sealed class SendHistoryTests(ServerFixture fixture)
         var resent = await engine.SendAsync(entry.Request.ToRequestSpec()!, entry.Options, TestContext.Current.CancellationToken);
         Assert.Equal(run.StdoutBytes, resent.Response!.Body.ToArray());
         Assert.Equal(("PATCH", 200), (summary.Method, summary.StatusCode));
-        Assert.Equal(run.StdoutBytes, entry.Exchanges[0].Response!.Body.Bytes.ToArray());
+        Assert.Equal(run.StdoutBytes, entry.Exchanges[0].Response!.Body.Content.ToArray());
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class SendHistoryTests(ServerFixture fixture)
         var id = Assert.Single(await ListAsync(history)).Id;
         var stored = (await new HistoryStore(new HistoryStoreOptions { Directory = history }).GetAsync(id, TestContext.Current.CancellationToken)).Entry!.Exchanges[0].Response!.Body;
         Assert.Equal(truncated, stored.Truncated);
-        Assert.Equal(truncated ? 8 * 1024 * 1024 : body.Length, stored.Bytes.Length);
+        Assert.Equal(truncated ? 8 * 1024 * 1024 : body.Length, stored.Content.Length);
         Assert.Equal(body.Length, stored.OriginalSizeBytes);
     }
 

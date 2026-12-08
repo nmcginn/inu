@@ -79,7 +79,7 @@ public sealed class ResendTests(ServerFixture fixture)
         await WaitUntilAsync(() => vm.History.Items.Count == 2, because: "the re-send in history");
         var resent = (await Store(services).GetAsync(vm.History.Items[0].Id, Token)).Entry!;
         Assert.Equal(HistorySource.Gui, resent.Source);
-        Assert.Equal(original.Response!.Body.ToArray(), resent.Exchanges[^1].Response!.Body.Bytes.ToArray());
+        Assert.Equal(original.Response!.Body.ToArray(), resent.Exchanges[^1].Response!.Body.Content.ToArray());
         // The echo is the request as the server received it: its head and body, nothing more.
         Assert.Equal([.. original.Exchanges[0].RequestHead.ToArray(), .. bytes], original.Response.Body.ToArray());
         Assert.Equal(options.FollowRedirects, resent.Options.FollowRedirects);

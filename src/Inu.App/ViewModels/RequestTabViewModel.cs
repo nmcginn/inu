@@ -251,7 +251,8 @@ public sealed partial class RequestTabViewModel : ObservableObject
         var when = TimeZoneInfo.ConvertTime(entry.StartedAt, localZone);
         var source = entry.Source == HistorySource.Cli ? "the CLI" : "INU";
         var origin = $"History entry {entry.Id}, sent from {source} on {when.ToString("MMM d 'at' HH:mm:ss", CultureInfo.CurrentCulture)}.";
-        var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(entry, origin), CancellationToken.None, host.SaveFiles).ConfigureAwait(true);
+        // The response owns the entry from here, and closes the body files it holds when it goes.
+        var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(entry, origin), CancellationToken.None, host.SaveFiles, owner: entry).ConfigureAwait(true);
         return (tab, response);
     }
 
@@ -343,7 +344,9 @@ public sealed partial class RequestTabViewModel : ObservableObject
             var result = await Task.Run(() => _host.Engine.SendAsync(request, options, cancellationToken), CancellationToken.None).ConfigureAwait(true);
             // Pretty or raw, as the last response in this tab was shown; always a preview to start.
             var view = BodyViewOptions.Default with { Format = Response?.Options.Format ?? true };
-            Response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(result), CancellationToken.None, _host.SaveFiles, view).ConfigureAwait(true);
+            // The response owns the result, and with it any temporary file its body is in (decision 69).
+            var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(result), CancellationToken.None, _host.SaveFiles, view, owner: result).ConfigureAwait(true);
+            Response = response;
             IsSending = false;
 
             // After the response is on screen, so saving never delays it (as in the CLI, decision 52).
@@ -355,7 +358,10 @@ public sealed partial class RequestTabViewModel : ObservableObject
                 StartedAt = startedAt,
                 Source = HistorySource.Gui,
             };
-            var saved = await Task.Run(() => _host.SaveAsync(record), CancellationToken.None).ConfigureAwait(true);
+            var saving = Task.Run(() => _host.SaveAsync(record), CancellationToken.None);
+            // Sending again or closing the tab mustn't remove the body's file while history copies it.
+            response.KeepOwnerUntil(saving);
+            var saved = await saving.ConfigureAwait(true);
             if (saved is { Saved: false, Error: { } saveError })
             {
                 HistoryWarning = $"Not saved to history: {saveError} The response above is unaffected.";
@@ -640,27 +646,29 @@ public sealed partial class RequestTabViewModel : ObservableObject
     private static (string? Text, KeptBody? Kept) BodyFromHistory(StoredBody body)
     {
         var size = ResponseViewModel.FormatBytes(body.OriginalSizeBytes);
+        // A request body is sent from memory, so one history kept in a file is read whole here.
+        var content = body.Content.ReadAll();
         if (!body.IsComplete)
         {
-            var why = body.Missing ? "its file is missing from the history directory" : $"history kept only the first {ResponseViewModel.FormatBytes(body.Bytes.Length)}";
-            return (null, new KeptBody(body.Bytes, CanSend: false, $"This request's {size} body can't be sent again: {why}."));
+            var why = body.Missing ? "its file is missing from the history directory" : $"history kept only the first {ResponseViewModel.FormatBytes(content.Length)}";
+            return (null, new KeptBody(content, CanSend: false, $"This request's {size} body can't be sent again: {why}."));
         }
 
-        var bytes = body.Bytes.Span;
+        var bytes = content.Span;
         if (bytes.Length > EditableBodyLimitBytes)
         {
-            return (null, new KeptBody(body.Bytes, CanSend: true, $"A {size} body, too large to edit here. It will be sent exactly as before."));
+            return (null, new KeptBody(content, CanSend: true, $"A {size} body, too large to edit here. It will be sent exactly as before."));
         }
 
         if (!Utf8.IsValid(bytes) || MediaTypes.IsBinary(bytes))
         {
-            return (null, new KeptBody(body.Bytes, CanSend: true, $"A {size} body that isn't UTF-8 text. It will be sent exactly as before, byte for byte."));
+            return (null, new KeptBody(content, CanSend: true, $"A {size} body that isn't UTF-8 text. It will be sent exactly as before, byte for byte."));
         }
 
         var text = Encoding.UTF8.GetString(bytes);
         if (BodyPresenter.HasLineLongerThan(text, EditableLineLimitChars))
         {
-            return (null, new KeptBody(body.Bytes, CanSend: true, Describe(body.OriginalSizeBytes, text, "before"), CanFormat: StartsLikeJson(text)));
+            return (null, new KeptBody(content, CanSend: true, Describe(body.OriginalSizeBytes, text, "before"), CanFormat: StartsLikeJson(text)));
         }
 
         return (text, null);

@@ -90,27 +90,43 @@ public static class BodyPresenter
     /// <summary>How much of a binary body the hex view shows; saving to a file gets the rest.</summary>
     public const int HexPreviewBytes = 64 * 1024;
 
+    /// <summary>
+    /// The most of a body (or of its pretty-printed form) "Load full" shows: 8 MB, the spill
+    /// threshold, so showing a body that arrived in a temporary file never reads more of it into
+    /// memory than the engine held (decision 71). Beyond it the note says to save it to a file.
+    /// </summary>
+    public const int FullLimitBytes = SpillSettings.DefaultThresholdBytes;
+
     /// <param name="body">The bytes there are: all of the body, or what history kept of it.</param>
     /// <param name="sizeBytes">The body's size as received, which is larger than <paramref name="body"/> when history cut it.</param>
     /// <param name="contentType">The response's <c>Content-Type</c>, which names the charset and says whether it is JSON.</param>
     /// <param name="options">Pretty or raw, preview or full.</param>
     /// <param name="cancellationToken">Checked between steps and while formatting, so a superseded view stops early.</param>
-    public static BodyView Present(ReadOnlyMemory<byte> body, long sizeBytes, string? contentType, BodyViewOptions options, CancellationToken cancellationToken)
+    public static BodyView Present(ReadOnlyMemory<byte> body, long sizeBytes, string? contentType, BodyViewOptions options, CancellationToken cancellationToken) =>
+        Present(MessageBody.FromBytes(body), sizeBytes, contentType, options, cancellationToken);
+
+    /// <inheritdoc cref="Present(ReadOnlyMemory{byte}, long, string?, BodyViewOptions, CancellationToken)"/>
+    /// <remarks>
+    /// A body in a file is read a part at a time: the first 2 MB, the lines counted in chunks, and at
+    /// most <see cref="FullLimitBytes"/> of it for "Load full" (decision 71).
+    /// </remarks>
+    public static BodyView Present(MessageBody body, long sizeBytes, string? contentType, BodyViewOptions options, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(options);
         if (body.IsEmpty)
         {
             return new BodyView { Shape = BodyShape.None, Notes = [sizeBytes > 0 ? "History kept none of this body." : "No body."] };
         }
 
-        var bytes = body.Span;
-        var charset = BodyCharset.Resolve(contentType, bytes);
+        var head = body.ReadPrefix(PreviewLimitBytes);
+        var charset = BodyCharset.Resolve(contentType, head.Span);
 
         // curl's binary test, as the CLI uses it, over what a preview would show. UTF-16 and UTF-32
         // text is full of NUL bytes, so a body that says it is one of those is text.
-        if (!charset.IsWide && MediaTypes.IsBinary(bytes[..Math.Min(bytes.Length, PreviewLimitBytes)]))
+        if (!charset.IsWide && MediaTypes.IsBinary(head.Span))
         {
-            return Hex(bytes, sizeBytes, contentType);
+            return Hex(head.Span, body.Length, sizeBytes, contentType);
         }
 
         var notes = new List<string>();
@@ -132,11 +148,15 @@ public static class BodyPresenter
             {
                 // Only what will be shown is written: the preview's 2 MB, or the lines an editor
                 // takes. The rest is read, to validate it, and counted, for the notes.
-                var limits = new JsonFormatLimits(options.Full ? long.MaxValue : PreviewLimitBytes, MaxLines + 1L);
-                var result = JsonFormatter.Format(bytes, limits, cancellationToken);
+                var limits = new JsonFormatLimits(options.Full ? FullLimitBytes : PreviewLimitBytes, MaxLines + 1L);
+                var result = JsonFormatter.Format(body, limits, cancellationToken);
                 if (result.Valid)
                 {
                     formatted = result;
+                }
+                else if (result.ValueTooLarge)
+                {
+                    notes.Add($"It has a single value over {ByteSize.Format(JsonFormatter.MaxValueBytes)}, so it's shown as received.");
                 }
                 else
                 {
@@ -150,10 +170,15 @@ public static class BodyPresenter
         bool preview;
         long? totalLines;
         bool flush;
+        // "Load full" stopped at FullLimitBytes, short of the end.
+        bool fullCut;
+        long fullOf;
         if (formatted is { } pretty)
         {
             shownMemory = pretty.Output;
             preview = !options.Full && pretty.TotalBytes > PreviewLimitBytes;
+            fullCut = options.Full && pretty.TotalBytes > FullLimitBytes;
+            fullOf = pretty.TotalBytes;
             totalLines = pretty.TotalLines;
             // The output ends on a token boundary, so never inside a character.
             flush = true;
@@ -164,17 +189,20 @@ public static class BodyPresenter
         }
         else
         {
-            var source = body[charset.PreambleBytes..];
-            preview = !options.Full && source.Length > PreviewLimitBytes;
-            shownMemory = preview ? source[..PreviewLimitBytes] : source;
-            flush = !preview;
+            var start = charset.PreambleBytes;
+            var sourceLength = body.Length - start;
+            var limit = options.Full ? FullLimitBytes : PreviewLimitBytes;
+            preview = !options.Full && sourceLength > PreviewLimitBytes;
+            fullCut = options.Full && sourceLength > FullLimitBytes;
+            fullOf = Math.Max(sizeBytes, body.Length);
+            shownMemory = body.ReadRange(start, (int)Math.Min(sourceLength, limit));
+            flush = sourceLength <= limit;
             totalLines = null;
             if (!charset.IsWide)
             {
                 // A newline byte is a newline in every encoding but UTF-16 and UTF-32, so the line
                 // cap can cut the bytes before they are decoded, rather than decoding them all.
-                var all = source.Span;
-                totalLines = all.Count((byte)'\n') + (all.IsEmpty || all[^1] == (byte)'\n' ? 0 : 1);
+                totalLines = CountByteLines(body, start, cancellationToken);
                 if (EndOfByteLine(shownMemory.Span, MaxLines + 1) is { } end)
                 {
                     shownMemory = shownMemory[..end];
@@ -189,7 +217,7 @@ public static class BodyPresenter
         }
 
         var shown = shownMemory.Span;
-        if (charset.IsUtf8 && !charset.Declared && !System.Text.Unicode.Utf8.IsValid(flush ? shown : TrimPartialUtf8(shown)))
+        if (charset.IsUtf8 && !charset.Declared && !System.Text.Unicode.Utf8.IsValid(flush ? shown : shown[..Utf8Text.CompleteLength(shown)]))
         {
             notes.Add("It isn't valid UTF-8 and its Content-Type names no charset, so bytes that don't decode show as �.");
         }
@@ -214,6 +242,11 @@ public static class BodyPresenter
             notes.Add($"Showing the first {MaxLines.ToString("N0", CultureInfo.CurrentCulture)} lines of {total.ToString("N0", CultureInfo.CurrentCulture)}; save it to a file for all of it.");
         }
 
+        if (fullCut && !lineCapped)
+        {
+            notes.Add($"Showing the first {ByteSize.Format(FullLimitBytes)} of {ByteSize.Format(fullOf)}{(formatted is null ? "" : " pretty-printed")}; save it to a file for all of it.");
+        }
+
         var highlight = canFormat && !cut;
         if (highlight && text.Length > HighlightLimitChars)
         {
@@ -234,12 +267,12 @@ public static class BodyPresenter
         };
     }
 
-    private static BodyView Hex(ReadOnlySpan<byte> bytes, long sizeBytes, string? contentType)
+    private static BodyView Hex(ReadOnlySpan<byte> head, long length, long sizeBytes, string? contentType)
     {
-        var size = ByteSize.Format(Math.Max(sizeBytes, bytes.Length));
+        var size = ByteSize.Format(Math.Max(sizeBytes, length));
         var served = string.IsNullOrWhiteSpace(contentType) ? "" : $", served as {contentType.Split(';')[0].Trim()}";
-        var shown = bytes[..Math.Min(bytes.Length, HexPreviewBytes)];
-        var note = shown.Length < bytes.Length || bytes.Length < sizeBytes
+        var shown = head[..Math.Min(head.Length, HexPreviewBytes)];
+        var note = shown.Length < length || length < sizeBytes
             ? $"Binary body, {size}{served}. Showing the first {ByteSize.Format(shown.Length)} as hex; save it to a file for all of it."
             : $"Binary body, {size}{served}, shown as hex.";
         return new BodyView { Shape = BodyShape.Hex, Text = HexDump.Format(shown), Notes = [note] };
@@ -260,26 +293,26 @@ public static class BodyPresenter
         return string.Create(length, (bytes, decoder), static (chars, state) => state.decoder.GetChars(state.bytes.Span, chars, flush: false));
     }
 
-    /// <summary>The bytes without an unfinished UTF-8 sequence at the end, which a preview cut may leave.</summary>
-    private static ReadOnlySpan<byte> TrimPartialUtf8(ReadOnlySpan<byte> bytes)
+    /// <summary>The lines in the body from <paramref name="start"/>, counting newline bytes a chunk at a time.</summary>
+    private static long CountByteLines(MessageBody body, long start, CancellationToken cancellationToken)
     {
-        var end = bytes.Length;
-        // Step back over continuation bytes (10xxxxxx) to the lead byte they belong to, at most three.
-        while (end > 0 && end > bytes.Length - 4 && (bytes[end - 1] & 0xC0) == 0x80)
+        if (body.Length <= start)
         {
-            end--;
+            return 0;
         }
 
-        if (end > 0 && bytes[end - 1] >= 0xC0)
-        {
-            var needed = bytes[end - 1] >= 0xF0 ? 4 : bytes[end - 1] >= 0xE0 ? 3 : 2;
-            if (bytes.Length - (end - 1) < needed)
+        long newlines = 0;
+        body.Scan(
+            start,
+            chunk =>
             {
-                return bytes[..(end - 1)];
-            }
-        }
-
-        return bytes;
+                newlines += chunk.Count((byte)'\n');
+                return true;
+            },
+            cancellationToken);
+        Span<byte> last = stackalloc byte[1];
+        body.Read(body.Length - 1, last);
+        return newlines + (last[0] == (byte)'\n' ? 0 : 1);
     }
 
     /// <summary>Every line longer than <see cref="LongLineLimitChars"/> cut there, with a marker saying how much is hidden.</summary>

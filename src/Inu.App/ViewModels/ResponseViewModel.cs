@@ -63,10 +63,17 @@ public sealed partial class ResponseViewModel : ObservableObject
     private readonly ISaveFilePicker? _saveFiles;
     private CancellationTokenSource? _presenting;
 
-    private ResponseViewModel(ResponseSnapshot snapshot, ISaveFilePicker? saveFiles, BodyViewOptions options)
+    /// <summary>What the body belongs to (the send's result, or the history entry), disposed once nothing reads it.</summary>
+    private IDisposable? _owner;
+
+    /// <summary>Work still reading the body (presenting it, saving it to a file, history copying it); the owner waits for all of it.</summary>
+    private readonly List<Task> _readers = [];
+
+    private ResponseViewModel(ResponseSnapshot snapshot, ISaveFilePicker? saveFiles, BodyViewOptions options, IDisposable? owner)
     {
         Snapshot = snapshot;
         _saveFiles = saveFiles;
+        _owner = owner;
         Options = options;
         IsPretty = options.Format;
     }
@@ -158,19 +165,82 @@ public sealed partial class ResponseViewModel : ObservableObject
     public partial string? Charset { get; private set; }
 
     /// <summary>Presents the body off the UI thread and hands the first part of the document to it; the rest follows in slices.</summary>
-    internal static async Task<ResponseViewModel> CreateAsync(ResponseSnapshot snapshot, CancellationToken cancellationToken, ISaveFilePicker? saveFiles = null, BodyViewOptions? options = null)
+    /// <param name="owner">What the snapshot's body belongs to: a <see cref="SendResult"/> or a
+    /// <see cref="HistoryEntry"/>. The response disposes it after <see cref="Release"/>, which takes
+    /// a body's temporary file off the disk (decision 69).</param>
+    internal static async Task<ResponseViewModel> CreateAsync(
+        ResponseSnapshot snapshot,
+        CancellationToken cancellationToken,
+        ISaveFilePicker? saveFiles = null,
+        BodyViewOptions? options = null,
+        IDisposable? owner = null)
     {
         options ??= BodyViewOptions.Default;
-        var response = new ResponseViewModel(snapshot, saveFiles, options);
+        var response = new ResponseViewModel(snapshot, saveFiles, options, owner);
         var presenting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         response._presenting = presenting;
-        var presented = await PresentAsync(snapshot, options, presenting.Token).ConfigureAwait(true);
+        var presented = await response.ReadingAsync(PresentAsync(snapshot, options, presenting.Token)).ConfigureAwait(true);
         response.Apply(presented, presenting);
         return response;
     }
 
-    /// <summary>Stops loading the rest of the body: the response was replaced or its tab closed.</summary>
-    internal void Release() => _presenting?.Cancel();
+    /// <summary>True once the response was replaced or its tab closed.</summary>
+    internal bool IsReleased { get; private set; }
+
+    /// <summary>True once the body's owner was disposed, and with it any temporary file.</summary>
+    internal bool OwnerDisposed => _owner is null;
+
+    /// <summary>
+    /// Stops loading the rest of the body: the response was replaced or its tab closed. The body's
+    /// owner is disposed as soon as nothing is still reading the body.
+    /// </summary>
+    internal void Release()
+    {
+        IsReleased = true;
+        _presenting?.Cancel();
+        DisposeOwnerWhenIdle();
+    }
+
+    /// <summary>Keeps the body until <paramref name="work"/> (history copying it) is done, even if the response is released first.</summary>
+    internal void KeepOwnerUntil(Task work) => _ = ReadingAsync(work);
+
+    /// <summary>Runs <paramref name="work"/> as one of the body's readers; the owner isn't disposed until it ends.</summary>
+    private async Task<T> ReadingAsync<T>(Task<T> work)
+    {
+        _readers.Add(work);
+        try
+        {
+            return await work.ConfigureAwait(true);
+        }
+        finally
+        {
+            _readers.Remove(work);
+            DisposeOwnerWhenIdle();
+        }
+    }
+
+    private async Task ReadingAsync(Task work)
+    {
+        _readers.Add(work);
+        try
+        {
+            await work.ConfigureAwait(true);
+        }
+        finally
+        {
+            _readers.Remove(work);
+            DisposeOwnerWhenIdle();
+        }
+    }
+
+    private void DisposeOwnerWhenIdle()
+    {
+        if (IsReleased && _readers.Count == 0)
+        {
+            _owner?.Dispose();
+            _owner = null;
+        }
+    }
 
     /// <summary>What Core makes of the snapshot's body; pure, for tests that don't need the UI thread.</summary>
     internal static BodyView Present(ResponseSnapshot snapshot, BodyViewOptions? options = null) =>
@@ -216,8 +286,9 @@ public sealed partial class ResponseViewModel : ObservableObject
         {
             await using (target.ConfigureAwait(false))
             {
-                // Off the UI thread: 20 MB to a slow disk takes far longer than 50 ms.
-                await Task.Run(async () => await target.Stream.WriteAsync(body).ConfigureAwait(false)).ConfigureAwait(true);
+                // Off the UI thread: 20 MB to a slow disk takes far longer than 50 ms. A body in a
+                // temporary file is copied a part at a time.
+                await ReadingAsync(Task.Run(() => body.CopyToAsync(target.Stream, CancellationToken.None))).ConfigureAwait(true);
             }
 
             SaveMessage = body.Length < Snapshot.BodySizeBytes
@@ -249,7 +320,7 @@ public sealed partial class ResponseViewModel : ObservableObject
         IsWorking = true;
         try
         {
-            var presented = await PresentAsync(Snapshot, options, presenting.Token).ConfigureAwait(true);
+            var presented = await ReadingAsync(PresentAsync(Snapshot, options, presenting.Token)).ConfigureAwait(true);
             if (ReferenceEquals(_presenting, presenting))
             {
                 Apply(presented, presenting);
@@ -421,7 +492,8 @@ internal sealed record ResponseSnapshot
 
     public required TimeSpan Total { get; init; }
 
-    public ReadOnlyMemory<byte> Body { get; init; }
+    /// <summary>The body: in memory, or in a temporary or history file read a part at a time (decision 69).</summary>
+    public MessageBody Body { get; init; } = MessageBody.Empty;
 
     /// <summary>The body's size as received, after decoding: larger than <see cref="Body"/> when history cut it.</summary>
     public long BodySizeBytes { get; init; }
@@ -462,13 +534,13 @@ internal sealed record ResponseSnapshot
         }
         else if (response?.Body is { Truncated: true } cut)
         {
-            storedNote = $"History kept the first {ResponseViewModel.FormatBytes(cut.Bytes.Length)} of this {ResponseViewModel.FormatBytes(cut.OriginalSizeBytes)} body.";
+            storedNote = $"History kept the first {ResponseViewModel.FormatBytes(cut.Content.Length)} of this {ResponseViewModel.FormatBytes(cut.OriginalSizeBytes)} body.";
         }
 
         return Build(
             entry.Outcome,
             entry.ErrorMessage,
-            response is null ? null : (response.HttpVersion, response.StatusCode, response.ReasonPhrase, response.Headers, response.Body.Bytes, response.Body.OriginalSizeBytes, response.EncodedSizeBytes, response.Decoding, response.DecodingNote),
+            response is null ? null : (response.HttpVersion, response.StatusCode, response.ReasonPhrase, response.Headers, response.Body.Content, response.Body.OriginalSizeBytes, response.EncodedSizeBytes, response.Decoding, response.DecodingNote),
             hops,
             storedNote,
             origin);
@@ -477,7 +549,7 @@ internal sealed record ResponseSnapshot
     private static ResponseSnapshot Build(
         SendOutcome outcome,
         string? error,
-        (string Version, int Status, string Reason, IReadOnlyList<HttpHeader> Headers, ReadOnlyMemory<byte> Body, long DecodedBytes, long EncodedBytes, ContentDecoding Decoding, string? DecodingNote)? response,
+        (string Version, int Status, string Reason, IReadOnlyList<HttpHeader> Headers, MessageBody Body, long DecodedBytes, long EncodedBytes, ContentDecoding Decoding, string? DecodingNote)? response,
         List<(PhaseTimings Timings, string Url)> hops,
         string? storedNote,
         string? origin)
@@ -581,6 +653,7 @@ internal sealed record ResponseSnapshot
         SendOutcome.ProtocolError => "Not a valid HTTP response",
         SendOutcome.RedirectStopped => "Redirects stopped",
         SendOutcome.TunnelFailed => "Proxy tunnel refused",
+        SendOutcome.TempFileFailed => "Couldn't keep the body",
         _ => outcome.ToString(),
     };
 }

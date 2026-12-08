@@ -13,17 +13,24 @@ internal sealed class ResponseTruncatedException(string message) : Exception(mes
 /// Reads one HTTP/1.x response from a connection: status line, header lines exactly as sent, and
 /// the body by whichever framing the response uses (RFC 9112 §6.3).
 /// </summary>
-internal sealed class ResponseReader(Stream stream, TimeProvider time)
+/// <param name="spill">Where a body over the spill threshold goes; <c>null</c> keeps every body in memory (decision 69).</param>
+internal sealed class ResponseReader(Stream stream, TimeProvider time, SpillSettings? spill = null)
 {
     /// <summary>A generous cap on the status line plus headers, so a hostile server can't grow it without bound.</summary>
     private const int MaxHeadBytes = 1024 * 1024;
 
-    /// <summary>The largest body INU holds in memory; M5's spill-to-disk buffer lifts this.</summary>
-    private const long MaxBodyBytes = int.MaxValue - 64;
+    /// <summary>
+    /// The largest body INU takes, in memory or in a temporary file: 2 GB, the most a body could be
+    /// before M19 spilled large ones to disk, kept as a ceiling (decision 69).
+    /// </summary>
+    internal const long MaxBodyBytes = int.MaxValue - 64;
+
+    private const string TooLarge = "The response body is more than 2 GB, the most INU takes for one body.";
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     private readonly byte[] _buffer = new byte[16 * 1024];
+    private byte[]? _scratch;
     private int _start;
     private int _end;
     private int _headBytes;
@@ -57,6 +64,7 @@ internal sealed class ResponseReader(Stream stream, TimeProvider time)
 
             var noBody = method == "HEAD" || (method == "CONNECT" && status is >= 200 and < 300);
             var (body, trailers) = await ReadBodyAsync(headers, status, noBody, cancellationToken).ConfigureAwait(false);
+            // From here the caller owns the body, and its temporary file if it has one.
             return new ReceivedResponse
             {
                 HttpVersion = version,
@@ -130,7 +138,7 @@ internal sealed class ResponseReader(Stream stream, TimeProvider time)
         }
     }
 
-    private async Task<(ReadOnlyMemory<byte> Body, IReadOnlyList<HttpHeader> Trailers)> ReadBodyAsync(
+    private async Task<(MessageBody Body, IReadOnlyList<HttpHeader> Trailers)> ReadBodyAsync(
         List<HttpHeader> headers,
         int status,
         bool noBody,
@@ -138,7 +146,7 @@ internal sealed class ResponseReader(Stream stream, TimeProvider time)
     {
         if (noBody || status is 204 or 304 or 101)
         {
-            return (ReadOnlyMemory<byte>.Empty, []);
+            return (MessageBody.Empty, []);
         }
 
         var codings = headers.Where(h => h.Name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
@@ -152,7 +160,7 @@ internal sealed class ResponseReader(Stream stream, TimeProvider time)
             }
 
             // Transfer-Encoding without chunked last: the body runs to the end of the connection.
-            return (await ReadToEndAsync(0, cancellationToken).ConfigureAwait(false), []);
+            return (await ReadToEndAsync(cancellationToken).ConfigureAwait(false), []);
         }
 
         var lengths = headers.Where(h => h.Name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
@@ -173,78 +181,123 @@ internal sealed class ResponseReader(Stream stream, TimeProvider time)
 
             if (length > MaxBodyBytes)
             {
-                throw new MalformedResponseException($"The response body is {length} bytes, more than INU can hold in memory (2 GB).");
+                throw new MalformedResponseException($"The response body is {length} bytes, more than 2 GB, the most INU takes for one body.");
             }
 
-            var body = new byte[length];
-            await ReadExactlyAsync(body, cancellationToken).ConfigureAwait(false);
-            return (body, []);
+            if (spill is null || length <= spill.ThresholdBytes)
+            {
+                var body = new byte[length];
+                await ReadExactlyAsync(body, cancellationToken).ConfigureAwait(false);
+                return (MessageBody.FromBytes(body), []);
+            }
+
+            // Announced as larger than the threshold: straight to a temporary file.
+            using var buffer = new BodyBuffer(spill, MaxBodyBytes, length);
+            await CopyExactlyAsync(buffer, length, cancellationToken).ConfigureAwait(false);
+            return (buffer.Complete(), []);
         }
 
-        return (await ReadToEndAsync(0, cancellationToken).ConfigureAwait(false), []);
+        return (await ReadToEndAsync(cancellationToken).ConfigureAwait(false), []);
     }
 
-    private async Task<(ReadOnlyMemory<byte>, IReadOnlyList<HttpHeader>)> ReadChunkedAsync(CancellationToken cancellationToken)
+    private async Task<(MessageBody, IReadOnlyList<HttpHeader>)> ReadChunkedAsync(CancellationToken cancellationToken)
     {
-        using var body = new MemoryStream();
-        while (true)
+        using var body = new BodyBuffer(spill, MaxBodyBytes);
+        try
         {
-            _headBytes = 0;
-            var sizeLine = await ReadLineAsync(cancellationToken).ConfigureAwait(false)
-                ?? throw new ResponseTruncatedException($"The connection closed after {body.Length} bytes of a chunked body, before its last chunk.");
-            var sizeText = Decode(sizeLine);
-            var extension = sizeText.IndexOf(';', StringComparison.Ordinal);
-            if (extension >= 0)
+            while (true)
             {
-                sizeText = sizeText[..extension];
-            }
+                _headBytes = 0;
+                var sizeLine = await ReadLineAsync(cancellationToken).ConfigureAwait(false)
+                    ?? throw new ResponseTruncatedException($"The connection closed after {body.Length} bytes of a chunked body, before its last chunk.");
+                var sizeText = Decode(sizeLine);
+                var extension = sizeText.IndexOf(';', StringComparison.Ordinal);
+                if (extension >= 0)
+                {
+                    sizeText = sizeText[..extension];
+                }
 
-            if (!long.TryParse(sizeText.Trim(' ', '\t'), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var size) || size < 0)
-            {
-                throw new MalformedResponseException($"The chunked body has a malformed chunk size line: '{Printable(sizeLine)}'.");
-            }
+                if (!long.TryParse(sizeText.Trim(' ', '\t'), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var size) || size < 0)
+                {
+                    throw new MalformedResponseException($"The chunked body has a malformed chunk size line: '{Printable(sizeLine)}'.");
+                }
 
-            if (size == 0)
-            {
-                var trailers = await ReadHeaderLinesAsync(cancellationToken).ConfigureAwait(false);
-                return (new ReadOnlyMemory<byte>(body.GetBuffer(), 0, (int)body.Length), trailers);
-            }
+                if (size == 0)
+                {
+                    var trailers = await ReadHeaderLinesAsync(cancellationToken).ConfigureAwait(false);
+                    return (body.Complete(), trailers);
+                }
 
-            if (body.Length + size > MaxBodyBytes)
-            {
-                throw new MalformedResponseException("The response body is more than INU can hold in memory (2 GB).");
-            }
+                if (body.Length + size > MaxBodyBytes)
+                {
+                    throw new MalformedResponseException(TooLarge);
+                }
 
-            var offset = (int)body.Length;
-            body.SetLength(offset + size);
-            await ReadExactlyAsync(body.GetBuffer().AsMemory(offset, (int)size), cancellationToken).ConfigureAwait(false);
+                await CopyExactlyAsync(body, size, cancellationToken).ConfigureAwait(false);
 
-            var end = await ReadLineAsync(cancellationToken).ConfigureAwait(false)
-                ?? throw new ResponseTruncatedException($"The connection closed after {body.Length} bytes of a chunked body, before its last chunk.");
-            if (end.Length != 0)
-            {
-                throw new MalformedResponseException("A chunk in the chunked body is longer than its size line says.");
+                var end = await ReadLineAsync(cancellationToken).ConfigureAwait(false)
+                    ?? throw new ResponseTruncatedException($"The connection closed after {body.Length} bytes of a chunked body, before its last chunk.");
+                if (end.Length != 0)
+                {
+                    throw new MalformedResponseException("A chunk in the chunked body is longer than its size line says.");
+                }
             }
+        }
+        catch (BodyLimitException)
+        {
+            throw new MalformedResponseException(TooLarge);
         }
     }
 
-    private async Task<ReadOnlyMemory<byte>> ReadToEndAsync(int sizeHint, CancellationToken cancellationToken)
+    private async Task<MessageBody> ReadToEndAsync(CancellationToken cancellationToken)
     {
-        using var body = new MemoryStream(sizeHint);
-        body.Write(_buffer, _start, _end - _start);
-        _start = _end;
-        while (await FillAsync(cancellationToken).ConfigureAwait(false))
+        using var body = new BodyBuffer(spill, MaxBodyBytes);
+        try
         {
-            if (body.Length + (_end - _start) > MaxBodyBytes)
-            {
-                throw new MalformedResponseException("The response body is more than INU can hold in memory (2 GB).");
-            }
-
-            body.Write(_buffer, _start, _end - _start);
+            await body.WriteAsync(_buffer.AsMemory(_start, _end - _start), cancellationToken).ConfigureAwait(false);
             _start = _end;
+            while (await FillAsync(cancellationToken).ConfigureAwait(false))
+            {
+                await body.WriteAsync(_buffer.AsMemory(_start, _end - _start), cancellationToken).ConfigureAwait(false);
+                _start = _end;
+            }
+        }
+        catch (BodyLimitException)
+        {
+            throw new MalformedResponseException(TooLarge);
         }
 
-        return new ReadOnlyMemory<byte>(body.GetBuffer(), 0, (int)body.Length);
+        return body.Complete();
+    }
+
+    /// <summary>Moves exactly <paramref name="count"/> body bytes from the connection into <paramref name="body"/>, a part at a time.</summary>
+    private async Task CopyExactlyAsync(BodyBuffer body, long count, CancellationToken cancellationToken)
+    {
+        var total = count;
+        var buffered = (int)Math.Min(_end - _start, count);
+        await body.WriteAsync(_buffer.AsMemory(_start, buffered), cancellationToken).ConfigureAwait(false);
+        _start += buffered;
+        count -= buffered;
+
+        if (count == 0)
+        {
+            return;
+        }
+
+        // Straight from the connection in large reads, past the small line buffer.
+        _scratch ??= new byte[MessageBody.ChunkBytes];
+        while (count > 0)
+        {
+            var read = await stream.ReadAsync(_scratch.AsMemory(0, (int)Math.Min(_scratch.Length, count)), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                throw new ResponseTruncatedException($"The connection closed after {total - count} of {total} body bytes.");
+            }
+
+            MarkFirstByte();
+            await body.WriteAsync(_scratch.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            count -= read;
+        }
     }
 
     private async Task ReadExactlyAsync(Memory<byte> destination, CancellationToken cancellationToken)

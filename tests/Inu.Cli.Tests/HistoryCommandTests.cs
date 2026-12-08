@@ -24,7 +24,7 @@ public sealed class HistoryCommandTests
         {
             var request = new RequestSpec(method, url, []);
             ReceivedResponse? response = status is { } code
-                ? new ReceivedResponse { HttpVersion = "HTTP/1.1", StatusCode = code, ReasonPhrase = "", Headers = [], Body = new byte[bodyBytes], EncodedSizeBytes = bodyBytes }
+                ? new ReceivedResponse { HttpVersion = "HTTP/1.1", StatusCode = code, ReasonPhrase = "", Headers = [], Body = MessageBody.FromBytes(new byte[bodyBytes]), EncodedSizeBytes = bodyBytes }
                 : null;
             var timing = new PhaseTimings(null, null, null, null, null, null, TimeSpan.FromMilliseconds(12.4));
             var saved = await store.SaveAsync(

@@ -61,6 +61,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     /// <summary>Loads settings and starts watching history. Called once the window is open, so neither delays it.</summary>
     public async Task StartAsync()
     {
+        if (_services.Spill is { } spill)
+        {
+            // Temporary body files a power cut left behind (decision 70), off the UI thread.
+            _ = Task.Run(spill.RemoveLeftovers);
+        }
+
         History.Start();
         await Settings.LoadAsync().ConfigureAwait(true);
     }
@@ -178,7 +184,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         // The response a frame later, so building the tab's editor and the response's are two
         // layout passes of about 30 ms rather than one of 70 (decision 62).
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-        tab.Response ??= response;
+        if (tab.Response is null)
+        {
+            tab.Response = response;
+        }
+        else
+        {
+            // A send from the new tab got there first; this response, and the files it holds, go.
+            response.Release();
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -186,6 +200,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         foreach (var tab in Tabs.Where(t => t.SendCancelCommand.CanExecute(null)))
         {
             tab.SendCancelCommand.Execute(null);
+        }
+
+        foreach (var tab in Tabs)
+        {
+            tab.Release();
         }
 
         await History.DisposeAsync().ConfigureAwait(false);

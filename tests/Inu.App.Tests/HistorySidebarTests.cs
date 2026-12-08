@@ -165,7 +165,7 @@ public sealed class HistorySidebarTests(ServerFixture fixture)
             StatusCode = 200,
             ReasonPhrase = "OK",
             Headers = [new("Content-Length", "2")],
-            Body = "ok"u8.ToArray(),
+            Body = MessageBody.FromBytes("ok"u8.ToArray()),
             EncodedSizeBytes = 2,
         };
         var timings = new PhaseTimings(null, TimeSpan.FromMilliseconds(1), null, null, null, null, TimeSpan.FromMilliseconds(2));

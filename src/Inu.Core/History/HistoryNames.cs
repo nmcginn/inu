@@ -21,6 +21,7 @@ internal static class HistoryNames
         (SendOutcome.ProtocolError, "protocolError"),
         (SendOutcome.RedirectStopped, "redirectStopped"),
         (SendOutcome.TunnelFailed, "tunnelFailed"),
+        (SendOutcome.TempFileFailed, "tempFileFailed"),
     ];
 
     private static readonly (ContentDecoding Value, string Name)[] Decodings =

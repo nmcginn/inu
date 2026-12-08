@@ -49,7 +49,7 @@ internal static class Send
     {
         Assert.True(result.Succeeded, $"{result.Outcome}: {result.ErrorMessage}");
         Assert.True(result.Response!.StatusCode < 400, $"The server answered {result.Response.StatusCode}; an echo test is missing a header Kestrel requires, such as Host.");
-        return Encoding.UTF8.GetString(result.Response!.Body.Span);
+        return Encoding.UTF8.GetString(result.Response!.Body.ReadAll().Span);
     }
 
     public static byte[] BodyBytes(this SendResult result)

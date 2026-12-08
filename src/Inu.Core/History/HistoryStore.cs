@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -43,17 +44,18 @@ public sealed class HistoryStore
     {
         ArgumentNullException.ThrowIfNull(record);
 
-        var bodies = PrepareBodies(record);
         var tempFiles = new List<string>();
         try
         {
+            // Inside the try: hashing a body in a temporary file reads the disk (decision 69).
+            var bodies = PrepareBodies(record);
             _options.FileSystem.CreateDirectory(_options.Directory);
 
             // Body files are written to a temporary name before the database is locked, and only
             // renamed into place inside the transaction, so a large body never holds the lock and
             // no reader ever sees half a file.
             var pendingFiles = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var body in bodies.Values.Where(IsFileBody))
+            foreach (var body in bodies.All.Where(IsFileBody).DistinctBy(b => b.Hash))
             {
                 var final = BodyPath(body.Hash);
                 if (_options.FileSystem.FileExists(final))
@@ -64,7 +66,7 @@ public sealed class HistoryStore
                 _options.FileSystem.CreateDirectory(BodiesDirectory);
                 var temp = $"{final}.{RandomHex(4)}{TempSuffix}";
                 tempFiles.Add(temp);
-                await _options.FileSystem.WriteAllBytesAsync(temp, body.Stored, cancellationToken).ConfigureAwait(false);
+                await WriteBodyFileAsync(temp, body, cancellationToken).ConfigureAwait(false);
                 pendingFiles[body.Hash] = temp;
             }
 
@@ -218,37 +220,65 @@ public sealed class HistoryStore
                 detailText = reader.GetString(5);
             }
 
-            var blobs = new Dictionary<string, ReadOnlyMemory<byte>?>(StringComparer.Ordinal);
-            await using (var command = connection.CreateCommand())
+            var blobs = new Dictionary<string, MessageBody?>(StringComparer.Ordinal);
+            var opened = new List<MessageBody>();
+            try
             {
-                command.CommandText = "SELECT b.hash, b.in_file, b.data FROM entry_blobs e JOIN blobs b ON b.hash = e.hash WHERE e.entry_seq = $seq";
-                command.Parameters.AddWithValue("$seq", seq);
-                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                await using (var command = connection.CreateCommand())
                 {
-                    var hash = reader.GetString(0);
-                    blobs[hash] = reader.GetInt64(1) != 0
-                        ? await TryReadBodyFileAsync(hash, cancellationToken).ConfigureAwait(false)
-                        : reader.IsDBNull(2) ? ReadOnlyMemory<byte>.Empty : (byte[])reader.GetValue(2);
+                    command.CommandText = "SELECT b.hash, b.in_file, b.data, b.size_bytes FROM entry_blobs e JOIN blobs b ON b.hash = e.hash WHERE e.entry_seq = $seq";
+                    command.Parameters.AddWithValue("$seq", seq);
+                    await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        var hash = reader.GetString(0);
+                        if (reader.GetInt64(1) == 0)
+                        {
+                            blobs[hash] = reader.IsDBNull(2) ? MessageBody.Empty : MessageBody.FromBytes((byte[])reader.GetValue(2));
+                        }
+                        else if (reader.GetInt64(3) <= _options.MemoryBodyLimitBytes)
+                        {
+                            blobs[hash] = await TryReadBodyFileAsync(hash, cancellationToken).ConfigureAwait(false) is { } bytes ? MessageBody.FromBytes(bytes) : null;
+                        }
+                        else if (TryOpenBodyFile(hash) is { } file)
+                        {
+                            blobs[hash] = file;
+                            opened.Add(file);
+                        }
+                        else
+                        {
+                            blobs[hash] = null;
+                        }
+                    }
                 }
+
+                using var detail = JsonDocument.Parse(detailText);
+                var (options, request, exchanges) = HistoryDetail.Read(detail.RootElement, hash => blobs.GetValueOrDefault(hash));
+
+                return new HistoryGetResult(
+                    new HistoryEntry
+                    {
+                        Id = id,
+                        StartedAt = startedAt,
+                        Source = source,
+                        Outcome = outcome,
+                        ErrorMessage = error,
+                        Request = request,
+                        Options = options,
+                        Exchanges = exchanges,
+                        OpenBodies = opened,
+                    },
+                    null);
             }
-
-            using var detail = JsonDocument.Parse(detailText);
-            var (options, request, exchanges) = HistoryDetail.Read(detail.RootElement, hash => blobs.GetValueOrDefault(hash));
-
-            return new HistoryGetResult(
-                new HistoryEntry
+            catch
+            {
+                foreach (var body in opened)
                 {
-                    Id = id,
-                    StartedAt = startedAt,
-                    Source = source,
-                    Outcome = outcome,
-                    ErrorMessage = error,
-                    Request = request,
-                    Options = options,
-                    Exchanges = exchanges,
-                },
-                null);
+                    body.Dispose();
+                }
+
+                throw;
+            }
         }
         catch (Exception e) when (IsStoreFailure(e))
         {
@@ -260,41 +290,93 @@ public sealed class HistoryStore
         }
     }
 
-    private Dictionary<ReadOnlyMemory<byte>, PreparedBody> PrepareBodies(HistoryRecord record)
+    private PreparedBodies PrepareBodies(HistoryRecord record)
     {
-        // Keyed by the memory itself, so a body repeated across redirect hops is hashed once.
-        var bodies = new Dictionary<ReadOnlyMemory<byte>, PreparedBody>();
-        void Add(ReadOnlyMemory<byte> body)
+        var bodies = new PreparedBodies();
+        void AddRequest(ReadOnlyMemory<byte> body)
         {
-            if (body.IsEmpty || bodies.ContainsKey(body))
+            if (!body.IsEmpty && !bodies.Requests.ContainsKey(body))
             {
-                return;
+                bodies.Requests[body] = Prepare(MessageBody.FromBytes(body));
             }
-
-            var truncated = !_options.KeepFullBodies && body.Length > _options.TruncateBodiesOverBytes;
-            var stored = truncated ? body[.._options.TruncateBodiesOverBytes] : body;
-            bodies[body] = new PreparedBody(Convert.ToHexStringLower(SHA256.HashData(stored.Span)), stored, body.Length, truncated);
         }
 
-        Add(record.Request.Body);
+        void AddResponse(MessageBody body)
+        {
+            if (!body.IsEmpty && !bodies.Responses.ContainsKey(body))
+            {
+                bodies.Responses[body] = Prepare(body);
+            }
+        }
+
+        AddRequest(record.Request.Body);
         foreach (var exchange in record.Result.Exchanges)
         {
-            Add(exchange.Request.Body);
+            AddRequest(exchange.Request.Body);
             if (exchange.Response is { } response)
             {
-                Add(response.Body);
+                AddResponse(response.Body);
             }
 
             if (exchange.Tunnel?.Response is { } answer)
             {
-                Add(answer.Body);
+                AddResponse(answer.Body);
             }
         }
 
         return bodies;
     }
 
-    private bool IsFileBody(PreparedBody body) => body.Stored.Length > _options.InlineBodyLimitBytes;
+    private PreparedBody Prepare(MessageBody body)
+    {
+        var truncated = !_options.KeepFullBodies && body.Length > _options.TruncateBodiesOverBytes;
+        var stored = truncated ? _options.TruncateBodiesOverBytes : body.Length;
+        return new PreparedBody(Hash(body, stored), body, stored, body.Length, truncated);
+    }
+
+    /// <summary>The SHA-256 of the first <paramref name="count"/> bytes, read a part at a time from a body in a file.</summary>
+    private static string Hash(MessageBody body, long count)
+    {
+        if (body.TryGetMemory(out var bytes))
+        {
+            return Convert.ToHexStringLower(SHA256.HashData(bytes.Span[..(int)count]));
+        }
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(256 * 1024);
+        try
+        {
+            for (long offset = 0; offset < count;)
+            {
+                var read = body.Read(offset, buffer.AsSpan(0, (int)Math.Min(buffer.Length, count - offset)));
+                if (read == 0)
+                {
+                    throw new IOException("The response body's temporary file ended early.");
+                }
+
+                hash.AppendData(buffer, 0, read);
+                offset += read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    /// <summary>Copies the stored part of a body to a new file, a part at a time, so a 200 MB body never sits in memory.</summary>
+    private async Task WriteBodyFileAsync(string path, PreparedBody body, CancellationToken cancellationToken)
+    {
+        var file = _options.FileSystem.CreateFile(path);
+        await using (file.ConfigureAwait(false))
+        {
+            await body.Source.CopyToAsync(file, cancellationToken, body.StoredSizeBytes).ConfigureAwait(false);
+        }
+    }
+
+    private bool IsFileBody(PreparedBody body) => body.StoredSizeBytes > _options.InlineBodyLimitBytes;
 
     private string BodyPath(string hash) => Path.Join(BodiesDirectory, hash);
 
@@ -305,11 +387,11 @@ public sealed class HistoryStore
         SqliteConnection connection,
         string id,
         HistoryRecord record,
-        Dictionary<ReadOnlyMemory<byte>, PreparedBody> bodies,
+        PreparedBodies bodies,
         Dictionary<string, string> pendingFiles,
         CancellationToken cancellationToken)
     {
-        var detail = HistoryDetail.Write(record, body => body.IsEmpty ? null : bodies[body]);
+        var detail = HistoryDetail.Write(record, bodies);
         var detailText = Encoding.UTF8.GetString(detail);
 
         var final = record.Result.Response;
@@ -358,7 +440,7 @@ public sealed class HistoryStore
             seq = (long)(await insert.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
         }
 
-        foreach (var body in bodies.Values.DistinctBy(b => b.Hash))
+        foreach (var body in bodies.All.DistinctBy(b => b.Hash))
         {
             var inFile = IsFileBody(body);
             await using (var blob = Command(
@@ -367,9 +449,9 @@ public sealed class HistoryStore
                 "INSERT OR IGNORE INTO blobs (hash, size_bytes, in_file, data) VALUES ($hash, $size, $inFile, $data)"))
             {
                 blob.Parameters.AddWithValue("$hash", body.Hash);
-                blob.Parameters.AddWithValue("$size", body.Stored.Length);
+                blob.Parameters.AddWithValue("$size", body.StoredSizeBytes);
                 blob.Parameters.AddWithValue("$inFile", inFile ? 1 : 0);
-                blob.Parameters.AddWithValue("$data", inFile ? DBNull.Value : body.Stored.ToArray());
+                blob.Parameters.AddWithValue("$data", inFile ? DBNull.Value : body.Source.ReadPrefix((int)body.StoredSizeBytes).ToArray());
                 await blob.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -394,7 +476,7 @@ public sealed class HistoryStore
                     // enough to write it here, under the lock, rather than start over.
                     _options.FileSystem.CreateDirectory(BodiesDirectory);
                     var late = $"{BodyPath(body.Hash)}.{RandomHex(4)}{TempSuffix}";
-                    await _options.FileSystem.WriteAllBytesAsync(late, body.Stored, cancellationToken).ConfigureAwait(false);
+                    await WriteBodyFileAsync(late, body, cancellationToken).ConfigureAwait(false);
                     _options.FileSystem.Move(late, BodyPath(body.Hash));
                 }
             }
@@ -593,6 +675,19 @@ public sealed class HistoryStore
         try
         {
             return await _options.FileSystem.ReadAllBytesAsync(BodyPath(hash), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A body file opened to be read as it is needed, or <c>null</c> when it is gone or unreadable.</summary>
+    private MessageBody? TryOpenBodyFile(string hash)
+    {
+        try
+        {
+            return MessageBody.FromFile(_options.FileSystem.OpenRead(BodyPath(hash)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

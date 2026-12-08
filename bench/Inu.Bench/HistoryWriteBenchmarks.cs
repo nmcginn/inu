@@ -73,7 +73,7 @@ public class HistoryWriteBenchmarks
             StatusCode = 200,
             ReasonPhrase = "OK",
             Headers = [new("Content-Type", "application/json"), new("Content-Length", body.Length.ToString(CultureInfo.InvariantCulture)), new("Date", "Tue, 08 Dec 2026 01:00:00 GMT")],
-            Body = body,
+            Body = MessageBody.FromBytes(body),
             EncodedSizeBytes = body.Length,
         };
         var timings = new PhaseTimings(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1), null, TimeSpan.FromMilliseconds(0.1), TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(8));

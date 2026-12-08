@@ -42,4 +42,21 @@ public static class MediaTypes
     /// Shift_JIS never does.
     /// </summary>
     public static bool IsBinary(ReadOnlySpan<byte> body) => body.IndexOf((byte)0) >= 0;
+
+    /// <inheritdoc cref="IsBinary(ReadOnlySpan{byte})"/>
+    /// <remarks>A body in a file is read a chunk at a time, stopping at the first NUL byte.</remarks>
+    public static bool IsBinary(MessageBody body, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var binary = false;
+        body.Scan(
+            0,
+            chunk =>
+            {
+                binary = IsBinary(chunk);
+                return !binary;
+            },
+            cancellationToken);
+        return binary;
+    }
 }

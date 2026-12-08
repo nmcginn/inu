@@ -1,5 +1,6 @@
 using System.Buffers;
 using Inu.Core.Bodies;
+using Inu.Core.Http;
 
 namespace Inu.Cli.Send;
 
@@ -18,4 +19,11 @@ internal static class JsonPrettyPrinter
     /// <summary>The indented form, ending in a newline, or <c>false</c> if <paramref name="json"/> isn't exactly one JSON value.</summary>
     public static bool TryFormat(ReadOnlySpan<byte> json, bool color, out ArrayBufferWriter<byte> formatted) =>
         JsonFormatter.TryFormat(json, color ? Terminal : null, out formatted);
+
+    /// <summary>
+    /// Writes the indented form of a body to <paramref name="destination"/>, a part at a time for a body
+    /// in a temporary file, or returns false having written nothing (decision 71).
+    /// </summary>
+    public static bool TryWrite(MessageBody body, bool color, Stream destination) =>
+        JsonFormatter.TryWrite(body, color ? Terminal : null, destination, CancellationToken.None);
 }
