@@ -1,0 +1,42 @@
+# TEMPORARY: measures the sidebar's UI-thread work on the Intel macOS runner (M20). Removed before any PR.
+name: stall-experiment
+on:
+  push:
+    branches: [nightly/2026-12-08-sidebar-stall]
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  AVALONIA_TELEMETRY_OPTOUT: 1
+jobs:
+  stall:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        tiered: ['1', '0']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet build tests/Inu.App.Tests -warnaserror
+      - name: Experiment and stall tests, 8 times
+        env:
+          INU_TEST_FRAMES: ${{ github.workspace }}/frames
+          DOTNET_TieredCompilation: ${{ matrix.tiered }}
+        run: |
+          for i in $(seq 1 8); do
+            echo "=== round $i"
+            mkdir -p frames && echo "=== round $i" >> frames/measurements.txt
+            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests" 2>&1 | grep -E "Passed!|Failed!|^\s+Failed |worst UI-thread" || true
+            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~SidebarExperiment" 2>&1 | grep -E "Passed!|Failed!|^\s+Failed " || true
+          done
+          echo "=== measurements"
+          cat frames/measurements.txt

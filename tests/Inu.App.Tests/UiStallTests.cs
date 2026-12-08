@@ -147,6 +147,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         window.Show();
         var loading = new DispatcherStallProbe();
         await WaitUntilAsync(() => loading.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        HistoryViewModel.ExperimentTrace = t => loading.Mark(t);
         loading.Mark("start");
         await vm.StartAsync();
         loading.Mark("started");
@@ -154,6 +155,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         loading.Mark("listed");
         await WaitUntilAsync(() => loading.Samples > 50, because: "more samples");
         loading.Dispose();
+        HistoryViewModel.ExperimentTrace = null;
         using var probe = new DispatcherStallProbe();
         await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
         probe.Mark("open");
@@ -597,5 +599,5 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     private static void Report(string what, DispatcherStallProbe probe) =>
-        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples");
+        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples\n    EXPERIMENT timeline: {probe.Timeline}");
 }
