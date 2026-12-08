@@ -78,7 +78,7 @@ public sealed class RedirectTests(ServerFixture fixture)
     [InlineData(303, "PUT", "GET")]
     [InlineData(302, "POST", "GET")]
     [InlineData(301, "POST", "GET")]
-    public async Task A_redirect_that_turns_the_request_into_a_GET_drops_the_body_and_its_headers(int status, string method, string expectedMethod)
+    public async Task A_redirect_that_turns_the_request_into_a_GET_drops_the_body_and_its_framing_but_keeps_the_users_headers(int status, string method, string expectedMethod)
     {
         var body = Encoding.UTF8.GetBytes("{\"a\":1}");
         var result = await Send.Async(
@@ -86,7 +86,8 @@ public sealed class RedirectTests(ServerFixture fixture)
                 ("Host", Host), ("Content-Type", "application/json"), ("Content-Length", "7"), ("X-Keep", "me")),
             Follow);
 
-        Assert.Equal($"{expectedMethod} /echo HTTP/1.1\r\nHost: {Host}\r\nX-Keep: me\r\n\r\n", result.BodyText());
+        // As curl keeps every -H header (decision 46); only Content-Length, which would misframe a bodyless request, goes.
+        Assert.Equal($"{expectedMethod} /echo HTTP/1.1\r\nHost: {Host}\r\nContent-Type: application/json\r\nX-Keep: me\r\n\r\n", result.BodyText());
         Assert.True(result.Exchanges[1].Request.Body.IsEmpty);
     }
 
@@ -129,8 +130,30 @@ public sealed class RedirectTests(ServerFixture fixture)
                 ("Host", Host), ("Content-Type", "application/json"), ("Content-Length", "7"), ("X-Keep", "me")),
             FollowKeepingMethod);
 
-        Assert.Equal($"{method} /echo HTTP/1.1\r\nHost: {Host}\r\nX-Keep: me\r\n\r\n", result.BodyText());
+        Assert.Equal($"{method} /echo HTTP/1.1\r\nHost: {Host}\r\nContent-Type: application/json\r\nX-Keep: me\r\n\r\n", result.BodyText());
         Assert.True(result.Exchanges[1].Request.Body.IsEmpty);
+    }
+
+    [Fact]
+    public async Task Body_headers_the_front_end_added_go_with_the_body_and_the_users_own_stay()
+    {
+        var options = Follow with { DefaultHeaderNames = new HashSet<string>(["content-type", "Content-Length"], StringComparer.OrdinalIgnoreCase) };
+        var result = await Send.Async(
+            Send.Request("POST", Server.Url("/redirect/302/1"), "a=1"u8.ToArray(),
+                ("Host", Host), ("Content-Length", "3"), ("Content-Type", "application/x-www-form-urlencoded"), ("Content-Encoding", "identity")),
+            options);
+
+        Assert.Equal($"GET /echo HTTP/1.1\r\nHost: {Host}\r\nContent-Encoding: identity\r\n\r\n", result.BodyText());
+    }
+
+    [Fact]
+    public async Task A_users_own_framing_headers_never_outlive_the_body()
+    {
+        var result = await Send.Async(
+            Send.Request("PUT", Server.Url("/redirect/303/1"), "abc"u8.ToArray(), ("Host", Host), ("Transfer-Encoding", "chunked")),
+            Follow);
+
+        Assert.Equal($"GET /echo HTTP/1.1\r\nHost: {Host}\r\n\r\n", result.BodyText());
     }
 
     [Theory]

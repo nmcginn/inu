@@ -136,11 +136,16 @@ internal static class RequestBuilder
         var named = new HashSet<string>(custom.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
         var headers = new List<HttpHeader>();
 
+        // A default never shares a name with a -H header (one replaces the other), so names say
+        // which headers inu added; the engine needs that on a redirect (decision 46).
+        var defaults = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         void AddDefault(string name, string value)
         {
             if (!named.Contains(name))
             {
                 headers.Add(new HttpHeader(name, value));
+                defaults.Add(name);
             }
         }
 
@@ -176,6 +181,7 @@ internal static class RequestBuilder
             FollowRedirects = args.FollowRedirects,
             // curl's -X names the method for every hop, redirects included (decision 39).
             KeepMethodOnRedirect = args.Method is not null,
+            DefaultHeaderNames = defaults,
             TimeoutMs = args.TimeoutMs,
             AllowInvalidCertificates = args.Insecure,
             DecodeContent = args.Compressed,

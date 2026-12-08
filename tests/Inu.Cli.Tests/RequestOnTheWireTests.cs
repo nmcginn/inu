@@ -104,6 +104,14 @@ public sealed class RequestOnTheWireTests(ServerFixture fixture)
     }
 
     [Fact]
+    public async Task A_content_type_given_with_H_survives_a_redirect_that_drops_the_body_like_curl()
+    {
+        var run = await CliRun.OfAsync("send", "-d", "{}", "-H", "Content-Type: application/json", "-L", Server.Url("/redirect/302/1"));
+
+        Assert.Equal($"GET /echo HTTP/1.1\r\nHost: {Authority}\r\nUser-Agent: {Ua}\r\nAccept: */*\r\nContent-Type: application/json\r\n\r\n", run.Stdout);
+    }
+
+    [Fact]
     public async Task An_explicit_method_and_its_body_survive_a_307()
     {
         var run = await CliRun.OfAsync("send", "-X", "PUT", "-d", "x=1", "-L", Server.Url("/redirect/307/1"));

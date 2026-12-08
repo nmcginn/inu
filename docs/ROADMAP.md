@@ -15,17 +15,16 @@ Update this at the end of every session.
 - Current: M0, M1, and M2 are built; M2 (`inu send`) is in review. `inu send` works end to end against any server; nothing is saved to history yet.
 - Next up: M3, the shared history store.
 - Open PRs waiting on review: M2 `inu send`.
-- For the maintainer: the eleven questions raised by M2's review are answered and recorded (decisions 35–45), and PR #5 carries the code for the ones that changed `inu send` (`--json-result`, verbatim `-H`, `-X` across redirects, quiet stderr) and the Avalonia telemetry opt-out. Two new questions follow from those answers (Q1, Q2 below); Q2 is best answered before M3 starts.
+- For the maintainer: every question from M2's review is answered and recorded (decisions 35–47). PR #5 carries the code for the answers that changed behaviour (`--json-result`, verbatim `-H`, `-X` across redirects, the user's headers surviving a redirect, quiet stderr) and the Avalonia telemetry opt-out. No questions are open.
 - Proxy support (M14) is scheduled right after M3, per the maintainer; move it earlier if it is needed sooner.
 - For the maintainer, not blocking: the empty AOT window idles at about 115 MB RSS on linux-x64 under Xvfb, against a 120 MB budget (decision 23). Linux isn't a target, so M6's Windows and macOS numbers are the real test, but it is worth knowing now.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
 ## Open questions for the maintainer
 
-Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. They are numbered so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
+Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
 
-- **Q1. When a redirect turns a request into a GET, should headers the user gave with `-H` survive?** Affects `inu send -L` and the engine; blocks nothing. Decision 29 drops `Content-Length`, `Content-Type`, `Transfer-Encoding`, and `Content-Encoding` whenever a redirect drops the body, whoever supplied them. curl drops only its own (the `Content-Length` and form `Content-Type` it added) and keeps every `-H` header on every hop, so `curl -d '{}' -H 'Content-Type: application/json' -L` sends that `Content-Type` on the GET after a 302 and inu doesn't. Options: A (keep decision 29: a bodyless hop carries no body headers), B (match curl: drop only the defaults inu added; this needs the CLI to tell the engine which headers were its defaults, for example a flag on `HttpHeader` or a set passed in `SendOptions`). Recommendation: B, following decision 37's "consistent with curl wherever possible"; it is a small change, and `-v` shows each hop's headers either way.
-- **Q2. When should M3's "saved as" line appear?** Blocks one detail of M3. PLAN §4.3 says every `inu send` prints the history id to stderr (`→ saved as 7f3a2c`), but decision 40 made stderr quiet by default, as curl's is. Options: A (always, as PLAN says), B (only when stderr is a terminal), C (only with `-v`; `inu open` with no id already opens the latest entry, so the id is rarely needed). Recommendation: C. It keeps a plain `inu send` as quiet as decision 40 intends, and `inu history` and bare `inu open` cover finding the entry.
+None open.
 
 ---
 
@@ -41,6 +40,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   - Sensitive headers moved into the secret store, behind an interface, with an in-memory fake for tests.
   - Retention caps (10,000 entries, 1 GB by default).
   - `inu history`, with filters and `--json`.
+  - *Decided (decision 47):* `inu send` prints `→ saved as <id>` to stderr only with `-v`; `--json-result` fills `historyId`.
   - `bench/Inu.Bench` with the first benchmark, and its Makefile target.
 
   *Acceptance:*
@@ -212,7 +212,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 ## Done
 
 - M0 Bootstrap: SDK 10.0.115 pinned, `make check`/`format`/`run`/`run-cli`/`publish-aot`, architecture tests over IL metadata, `inu --version`, an empty Avalonia 12 window, CI on (21–25).
-- M2 `inu send`: hand-routed commands, the curl-subset parser and curl's default headers, PLAN §4.3's output rules (pretty JSON on a TTY, the binary guard, quiet stderr with `-i`/`-v` on request, `--json-result`), `-H` lines sent as typed, `-X` kept across redirects, exit codes 0/1/2/3/130, curl options outside the subset refused by name, `fixtures/curl` (31–40, 45).
+- M2 `inu send`: hand-routed commands, the curl-subset parser and curl's default headers, PLAN §4.3's output rules (pretty JSON on a TTY, the binary guard, quiet stderr with `-i`/`-v` on request, `--json-result`), `-H` lines sent as typed, `-X` and the user's headers kept across redirects as in curl, exit codes 0/1/2/3/130, curl options outside the subset refused by name, `fixtures/curl` (31–40, 45–46).
 - M1 Request engine: Core's own HTTP/1.1 engine over sockets and `SslStream` (header case, order, and duplicates exact; nothing added), hand-parsed URLs, curl-style redirects, gzip/deflate/br, full timing, timeouts and cancellation as values; shared `Inu.Testing` Kestrel and raw-socket fixtures; architecture tests fixed for `inu`/`INU` (27–30).
 
 ---
