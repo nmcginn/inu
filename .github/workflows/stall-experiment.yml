@@ -27,14 +27,25 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build tests/Inu.App.Tests -warnaserror
-      - name: The 20 MB first display, 8 times
+      - name: The 20 MB first display, 8 times, sampled by EventPipe
         env:
           INU_TEST_FRAMES: ${{ github.workspace }}/frames
         run: |
+          mkdir -p keep
           for i in $(seq 1 8); do
             echo "=== round $i"
-            mkdir -p frames && echo "=== round $i" >> frames/measurements.txt
-            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~A_20_MB_single_line_JSON_response_shows" 2>&1 | grep -E -A4 "Passed!|Failed!|^\s+Failed |Error Message" || true
+            mkdir -p frames traces && echo "=== round $i" >> frames/measurements.txt
+            rm -f traces/*
+            DOTNET_EnableEventPipe=1 DOTNET_EventPipeOutputPath="$PWD/traces/trace-{pid}.nettrace" \
+              DOTNET_EventPipeConfig='Microsoft-DotNETCore-SampleProfiler:0:5,Microsoft-Windows-DotNETRuntime:0x14C14FCCBD:4,Inu-StallExperiment:0:5' \
+              dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~A_20_MB_single_line_JSON_response_shows" 2>&1 | grep -E -A4 "Passed!|Failed!|^\s+Failed |Error Message" || true
+            biggest=$(ls -S traces/*.nettrace | head -1)
+            cp "$biggest" "keep/round-${{ matrix.part }}$i.nettrace"
           done
           echo "=== measurements"
           cat frames/measurements.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: traces-${{ matrix.part }}
+          path: keep/
+          retention-days: 3
