@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
-using AvaloniaEdit.Highlighting;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Inu.Core.Bodies;
 using Inu.Core.History;
 using Inu.Core.Http;
 
@@ -26,32 +28,56 @@ public sealed record TimingLine(string Phase, string Duration);
 
 /// <summary>
 /// What the response pane shows: built from a send that just finished or from a history entry, so
-/// both look the same. Everything slow (decoding the body, splitting it into lines) happens in
-/// <see cref="CreateAsync"/> off the UI thread; the view-model it returns only holds the results.
+/// both look the same. The body goes through Core's <see cref="BodyPresenter"/> off the UI thread
+/// (decoding, pretty-printing, the preview, the hex view). The editor then gets a document holding
+/// the first <see cref="FirstPartLines"/> lines, built off the UI thread too, and the rest is
+/// appended in slices of about <see cref="SliceBudgetMs"/> each, yielding to input and rendering
+/// between them: handing AvaloniaEdit a million lines at once holds the UI thread for over 400 ms
+/// (decision 68). Pretty/Raw and "Load full" run the same way, and a newer choice cancels an older one.
 /// </summary>
-public sealed class ResponseViewModel
+public sealed partial class ResponseViewModel : ObservableObject
 {
     /// <summary>PLAN §4.5: above 2 MB the editor shows a preview, not the whole body.</summary>
-    public const int PreviewLimitBytes = 2 * 1024 * 1024;
+    public const int PreviewLimitBytes = BodyPresenter.PreviewLimitBytes;
+
+    /// <inheritdoc cref="BodyPresenter.LongLineLimitChars"/>
+    public const int LongLineLimitChars = BodyPresenter.LongLineLimitChars;
 
     /// <summary>
-    /// The most of any one line the pane shows, with a marker for the rest (decision 61). AvaloniaEdit
-    /// lays out and draws a whole line at once: a 300 KB line of minified JSON held the UI thread for
-    /// 80 to 250 ms, and a 10,000 character one, with a fresh response pane, still pushed opening an
-    /// entry past 50 ms. A shortened body isn't highlighted, which is stricter than PLAN §4.5's
-    /// 10,000 character rule for highlighting.
+    /// The lines the editor gets at once, in a document built off the UI thread: taking in 100,000
+    /// lines held the UI thread for about 17 ms, so a whole 2 MB preview arrives in one step, and
+    /// only "Load full" appends the rest in slices.
     /// </summary>
-    public const int LongLineLimitChars = 4_000;
+    internal const int FirstPartLines = 100_000;
 
-    private ResponseViewModel(ResponseSnapshot snapshot, TextDocument? body, string? bodyNotice, bool highlightJson)
+    /// <summary>How long each slice of appending the rest aims to hold the UI thread.</summary>
+    internal const double SliceBudgetMs = 8;
+
+    /// <summary>
+    /// The most characters appended in one slice, whatever the line count: 64 KB of string, under the
+    /// 85 KB at which .NET puts an object on the large object heap, whose churn brings on full
+    /// collections that pause the UI thread (decision 68).
+    /// </summary>
+    private const int SliceMaxChars = 32 * 1024;
+
+    private readonly ISaveFilePicker? _saveFiles;
+    private CancellationTokenSource? _presenting;
+
+    private ResponseViewModel(ResponseSnapshot snapshot, ISaveFilePicker? saveFiles, BodyViewOptions options)
     {
         Snapshot = snapshot;
-        Body = body;
-        BodyNotice = bodyNotice;
-        BodyHighlighting = highlightJson ? HighlightingManager.Instance.GetDefinition("Json") : null;
+        _saveFiles = saveFiles;
+        Options = options;
+        IsPretty = options.Format;
     }
 
+    /// <summary>Appending the rest of the body; completes when the whole of the current view is in the document.</summary>
+    internal Task LoadingRest { get; private set; } = Task.CompletedTask;
+
     internal ResponseSnapshot Snapshot { get; }
+
+    /// <summary>What the body view was last asked for.</summary>
+    internal BodyViewOptions Options { get; private set; }
 
     public StatusKind Kind => Snapshot.Kind;
 
@@ -76,78 +102,293 @@ public sealed class ResponseViewModel
 
     public IReadOnlyList<TimingLine> Timings => Snapshot.Timings;
 
-    /// <summary>The body as text, read-only; <c>null</c> when there is nothing to show as text.</summary>
-    public TextDocument? Body { get; }
+    /// <summary>The body as text or hex, read-only; <c>null</c> when there is no body to show.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasBody))]
+    public partial TextDocument? Body { get; private set; }
 
     public bool HasBody => Body is not null;
 
-    /// <summary>Why the body isn't shown, or is shown only in part.</summary>
-    public string? BodyNotice { get; }
+    /// <summary>Why the body isn't shown, or is shown only in part or changed (decoded, pretty-printed).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasBodyNotice))]
+    public partial string? BodyNotice { get; private set; }
 
     public bool HasBodyNotice => BodyNotice is not null;
 
-    public IHighlightingDefinition? BodyHighlighting { get; }
+    /// <summary>Colour the body as JSON (decision 68's line-at-a-time colouring).</summary>
+    [ObservableProperty]
+    public partial bool HighlightJson { get; private set; }
 
-    /// <summary>Decodes the body off the UI thread and hands the document to it.</summary>
-    internal static async Task<ResponseViewModel> CreateAsync(ResponseSnapshot snapshot, CancellationToken cancellationToken)
+    /// <summary>The rest of the body is still going into the editor; it can be read and scrolled meanwhile.</summary>
+    [ObservableProperty]
+    public partial bool IsLoadingRest { get; private set; }
+
+    /// <summary>The body is JSON, so it can be shown pretty-printed or exactly as received.</summary>
+    [ObservableProperty]
+    public partial bool CanFormat { get; private set; }
+
+    /// <summary>Pretty-printed is what's asked for (the default for JSON, as in the CLI on a terminal).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRaw))]
+    public partial bool IsPretty { get; private set; }
+
+    public bool IsRaw => !IsPretty;
+
+    /// <summary>The body shown is a preview, and <see cref="LoadFullCommand"/> shows the rest.</summary>
+    [ObservableProperty]
+    public partial bool CanShowMore { get; private set; }
+
+    /// <summary>The body is being decoded or formatted for a new choice, or the rest of it loaded.</summary>
+    [ObservableProperty]
+    public partial bool IsWorking { get; private set; }
+
+    /// <summary>There are bytes to save, and somewhere to ask where.</summary>
+    public bool CanSave => !Snapshot.Body.IsEmpty && _saveFiles is not null;
+
+    /// <summary>What the last save did, or why it failed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSaveMessage))]
+    public partial string? SaveMessage { get; private set; }
+
+    public bool HasSaveMessage => SaveMessage is not null;
+
+    /// <summary>The encoding a text body was decoded with, shown beside the size.</summary>
+    [ObservableProperty]
+    public partial string? Charset { get; private set; }
+
+    /// <summary>Presents the body off the UI thread and hands the first part of the document to it; the rest follows in slices.</summary>
+    internal static async Task<ResponseViewModel> CreateAsync(ResponseSnapshot snapshot, CancellationToken cancellationToken, ISaveFilePicker? saveFiles = null, BodyViewOptions? options = null)
     {
-        var (document, notice, json) = await Task.Run(
-            () =>
-            {
-                var (text, bodyNotice, highlight) = Present(snapshot);
-                if (text is null)
-                {
-                    return ((TextDocument?)null, bodyNotice, false);
-                }
-
-                // The document is built here, then handed to the UI thread, so neither splitting a
-                // large body into lines nor copying it happens there.
-                var built = new TextDocument(text);
-                built.SetOwnerThread(null);
-                return (built, bodyNotice, highlight);
-            },
-            cancellationToken).ConfigureAwait(true);
-
-        document?.SetOwnerThread(Thread.CurrentThread);
-        Dispatcher.UIThread.VerifyAccess();
-        return new ResponseViewModel(snapshot, document, notice, json);
+        options ??= BodyViewOptions.Default;
+        var response = new ResponseViewModel(snapshot, saveFiles, options);
+        var presenting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        response._presenting = presenting;
+        var presented = await PresentAsync(snapshot, options, presenting.Token).ConfigureAwait(true);
+        response.Apply(presented, presenting);
+        return response;
     }
 
-    /// <summary>The text to show, why it is partial or absent, and whether to highlight it as JSON.</summary>
-    internal static (string? Text, string? Notice, bool HighlightJson) Present(ResponseSnapshot snapshot)
+    /// <summary>Stops loading the rest of the body: the response was replaced or its tab closed.</summary>
+    internal void Release() => _presenting?.Cancel();
+
+    /// <summary>What Core makes of the snapshot's body; pure, for tests that don't need the UI thread.</summary>
+    internal static BodyView Present(ResponseSnapshot snapshot, BodyViewOptions? options = null) =>
+        BodyPresenter.Present(snapshot.Body, snapshot.BodySizeBytes, snapshot.ContentType, options ?? BodyViewOptions.Default, CancellationToken.None);
+
+    [RelayCommand]
+    private Task ShowPrettyAsync() => ChangeViewAsync(Options with { Format = true });
+
+    [RelayCommand]
+    private Task ShowRawAsync() => ChangeViewAsync(Options with { Format = false });
+
+    /// <summary>PLAN §4.5's "load full": the whole body, still decoded off the UI thread.</summary>
+    [RelayCommand]
+    private Task LoadFullAsync() => ChangeViewAsync(Options with { Full = true });
+
+    /// <summary>Writes the body's bytes, exactly as received (after content decoding), to a file the user picks.</summary>
+    [RelayCommand]
+    private async Task SaveBodyAsync()
+    {
+        if (_saveFiles is null || Snapshot.Body.IsEmpty)
+        {
+            return;
+        }
+
+        SaveTarget? target;
+        try
+        {
+            target = await _saveFiles.PickAsync(Snapshot.SuggestedFileName).ConfigureAwait(true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SaveMessage = $"Couldn't open that file to save the body: {e.Message} Choose another folder and try again.";
+            return;
+        }
+
+        if (target is null)
+        {
+            return;
+        }
+
+        var body = Snapshot.Body;
+        try
+        {
+            await using (target.ConfigureAwait(false))
+            {
+                // Off the UI thread: 20 MB to a slow disk takes far longer than 50 ms.
+                await Task.Run(async () => await target.Stream.WriteAsync(body).ConfigureAwait(false)).ConfigureAwait(true);
+            }
+
+            SaveMessage = body.Length < Snapshot.BodySizeBytes
+                ? $"Saved the {ByteSize.Format(body.Length)} history kept of this {ByteSize.Format(Snapshot.BodySizeBytes)} body to {target.Name}."
+                : $"Saved {ByteSize.Format(body.Length)} to {target.Name}.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SaveMessage = $"Couldn't save the body to {target.Name}: {e.Message} Check there's space and you can write there, then try again.";
+        }
+    }
+
+    private async Task ChangeViewAsync(BodyViewOptions options)
+    {
+        if (options == Options)
+        {
+            return;
+        }
+
+        Options = options;
+        IsPretty = options.Format;
+        if (_presenting is { } previous)
+        {
+            await previous.CancelAsync().ConfigureAwait(true);
+        }
+
+        var presenting = new CancellationTokenSource();
+        _presenting = presenting;
+        IsWorking = true;
+        try
+        {
+            var presented = await PresentAsync(Snapshot, options, presenting.Token).ConfigureAwait(true);
+            if (ReferenceEquals(_presenting, presenting))
+            {
+                Apply(presented, presenting);
+            }
+        }
+        catch (OperationCanceledException) when (presenting.IsCancellationRequested)
+        {
+            // A newer choice replaced this one; it applies its own result.
+        }
+        finally
+        {
+            if (ReferenceEquals(_presenting, presenting) && !IsLoadingRest)
+            {
+                IsWorking = false;
+            }
+        }
+    }
+
+    /// <summary>The view, the document holding its first part, and where the rest of its text starts.</summary>
+    private sealed record Presented(BodyView View, TextDocument? Document, int RestStart);
+
+    private static async Task<Presented> PresentAsync(ResponseSnapshot snapshot, BodyViewOptions options, CancellationToken cancellationToken)
     {
         if (!snapshot.HasResponse)
         {
-            return (null, null, false);
+            return new Presented(new BodyView { Shape = BodyShape.None }, null, 0);
         }
 
-        var body = snapshot.Body.Span;
-        var stored = snapshot.StoredNote;
-        if (body.IsEmpty)
+        var presented = await Task.Run(
+            () =>
+            {
+                var view = BodyPresenter.Present(snapshot.Body, snapshot.BodySizeBytes, snapshot.ContentType, options, cancellationToken);
+                if (view.Shape == BodyShape.None)
+                {
+                    return new Presented(view, null, 0);
+                }
+
+                // Built here, then handed to the UI thread, so neither splitting the first part
+                // into lines nor copying it happens there.
+                var restStart = EndOfLines(view.Text, 0, FirstPartLines, int.MaxValue);
+                var built = new TextDocument(restStart == view.Text.Length ? view.Text : view.Text[..restStart]);
+                // Read-only text: no undo history to keep a second copy of every appended slice.
+                built.UndoStack.SizeLimit = 0;
+                built.SetOwnerThread(null);
+                return new Presented(view, built, restStart);
+            },
+            cancellationToken).ConfigureAwait(true);
+
+        presented.Document?.SetOwnerThread(Thread.CurrentThread);
+        Dispatcher.UIThread.VerifyAccess();
+        return presented;
+    }
+
+    private void Apply(Presented presented, CancellationTokenSource presenting)
+    {
+        var view = presented.View;
+        string? notice = Snapshot.StoredNote;
+        foreach (var note in view.Notes)
         {
-            return (null, stored ?? "No body.", false);
+            notice = notice is null ? note : notice + " " + note;
         }
 
-        // curl's binary test, as the CLI uses it: such a body is never decoded as text.
-        if (MediaTypes.IsBinary(body[..Math.Min(body.Length, PreviewLimitBytes)]))
+        Body = presented.Document;
+        HighlightJson = view.HighlightJson;
+        BodyNotice = Snapshot.HasResponse ? notice : null;
+        CanFormat = view.CanFormat;
+        IsPretty = Options.Format;
+        CanShowMore = view.CanShowMore;
+        Charset = view.Shape == BodyShape.Text ? view.Charset : null;
+        if (presented.Document is { } document && presented.RestStart < view.Text.Length)
         {
-            return (null, Join(stored, $"Binary body, {FormatBytes(snapshot.BodySizeBytes)}. It isn't shown as text."), false);
+            IsLoadingRest = true;
+            IsWorking = true;
+            LoadingRest = AppendRestAsync(document, view.Text, presented.RestStart, presenting.Token);
         }
-
-        string? notice = stored;
-        if (body.Length > PreviewLimitBytes)
+        else
         {
-            body = body[..Utf8Boundary(body, PreviewLimitBytes)];
-            notice = Join(notice, $"Showing the first {FormatBytes(body.Length)} of {FormatBytes(snapshot.BodySizeBytes)}.");
+            IsLoadingRest = false;
+            LoadingRest = Task.CompletedTask;
         }
+    }
 
-        var text = Encoding.UTF8.GetString(body);
-        if (LongestLine(text) > LongLineLimitChars)
+    /// <summary>
+    /// Appends <paramref name="text"/> from <paramref name="start"/> to the document a slice at a
+    /// time, each sized from the last to take about <see cref="SliceBudgetMs"/>, with input and
+    /// rendering let through between slices. Stops when a newer view replaces this one.
+    /// </summary>
+    private async Task AppendRestAsync(TextDocument document, string text, int start, CancellationToken cancellationToken)
+    {
+        var position = start;
+        var lines = 1_000;
+        try
         {
-            return (ShortenLongLines(text), Join(notice, $"Lines over {LongLineLimitChars.ToString("N0", CultureInfo.CurrentCulture)} characters are cut short here, marked where they end; the body itself arrived whole."), false);
+            while (position < text.Length)
+            {
+                // A timer, not a low-priority job: the platform runs background jobs only when it
+                // has nothing else to do, which a busy UI thread can put off indefinitely. Input and
+                // rendering go first either way.
+                await Task.Delay(1, CancellationToken.None).ConfigureAwait(true);
+                if (cancellationToken.IsCancellationRequested || !ReferenceEquals(Body, document))
+                {
+                    return;
+                }
+
+                var end = EndOfLines(text, position, lines, SliceMaxChars);
+                var clock = Stopwatch.StartNew();
+                document.Insert(document.TextLength, text.Substring(position, end - position));
+                position = end;
+                var elapsedMs = Math.Max(clock.Elapsed.TotalMilliseconds, 0.25);
+                lines = (int)Math.Clamp(lines * SliceBudgetMs / elapsedMs, 100, 100_000);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(Body, document))
+            {
+                IsLoadingRest = false;
+                IsWorking = false;
+            }
+        }
+    }
+
+    /// <summary>Where the text after <paramref name="lines"/> more lines from <paramref name="start"/> begins, but no more than <paramref name="maxChars"/> on.</summary>
+    private static int EndOfLines(string text, int start, int lines, int maxChars)
+    {
+        var limit = (int)Math.Min(text.Length, (long)start + maxChars);
+        var position = start;
+        for (var i = 0; i < lines && position < limit; i++)
+        {
+            var newline = text.IndexOf('\n', position, limit - position);
+            if (newline < 0)
+            {
+                return limit;
+            }
+
+            position = newline + 1;
         }
 
-        return (text, notice, MediaTypes.IsJson(snapshot.ContentType));
+        return position;
     }
 
     internal static string FormatDuration(TimeSpan duration) =>
@@ -157,82 +398,7 @@ public sealed class ResponseViewModel
                 ? duration.TotalMilliseconds.ToString("0", CultureInfo.CurrentCulture) + " ms"
                 : duration.TotalSeconds.ToString("0.0", CultureInfo.CurrentCulture) + " s";
 
-    internal static string FormatBytes(long bytes) => bytes switch
-    {
-        < 1024 => bytes.ToString(CultureInfo.CurrentCulture) + " B",
-        < 1024 * 1024 => (bytes / 1024.0).ToString("0.#", CultureInfo.CurrentCulture) + " KB",
-        _ => (bytes / (1024.0 * 1024)).ToString("0.#", CultureInfo.CurrentCulture) + " MB",
-    };
-
-    private static string? Join(string? first, string? second) =>
-        first is null ? second : second is null ? first : first + " " + second;
-
-    /// <summary>The largest length up to <paramref name="limit"/> that doesn't split a UTF-8 sequence.</summary>
-    private static int Utf8Boundary(ReadOnlySpan<byte> bytes, int limit)
-    {
-        var end = limit;
-        // Step back over continuation bytes (10xxxxxx) to the start of the sequence they belong to.
-        while (end > 0 && end > limit - 4 && (bytes[end] & 0xC0) == 0x80)
-        {
-            end--;
-        }
-
-        return end;
-    }
-
-    /// <summary>Every line longer than <see cref="LongLineLimitChars"/> cut there, with a marker saying how much is hidden.</summary>
-    private static string ShortenLongLines(string text)
-    {
-        var shown = new StringBuilder(Math.Min(text.Length, PreviewLimitBytes));
-        var start = 0;
-        while (start <= text.Length)
-        {
-            var next = text.IndexOf('\n', start);
-            var end = next < 0 ? text.Length : next;
-            var length = end - start;
-            if (length > LongLineLimitChars)
-            {
-                // Never split a surrogate pair.
-                var keep = char.IsHighSurrogate(text[start + LongLineLimitChars - 1]) ? LongLineLimitChars - 1 : LongLineLimitChars;
-                shown.Append(text, start, keep)
-                    .Append(CultureInfo.CurrentCulture, $" … [{length - keep:N0} more characters on this line]");
-            }
-            else
-            {
-                shown.Append(text, start, length);
-            }
-
-            if (next < 0)
-            {
-                break;
-            }
-
-            shown.Append('\n');
-            start = next + 1;
-        }
-
-        return shown.ToString();
-    }
-
-    private static int LongestLine(string text)
-    {
-        var longest = 0;
-        var start = 0;
-        while (start <= text.Length)
-        {
-            var next = text.IndexOf('\n', start);
-            var end = next < 0 ? text.Length : next;
-            longest = Math.Max(longest, end - start);
-            if (next < 0 || longest > LongLineLimitChars)
-            {
-                break;
-            }
-
-            start = next + 1;
-        }
-
-        return longest;
-    }
+    internal static string FormatBytes(long bytes) => ByteSize.Format(bytes);
 }
 
 /// <summary>
@@ -268,6 +434,9 @@ internal sealed record ResponseSnapshot
     public string? StoredNote { get; init; }
 
     public string? Origin { get; init; }
+
+    /// <summary>What "save to file" suggests: the server's file name, the URL's, or <c>response</c>.</summary>
+    public string SuggestedFileName { get; init; } = "response";
 
     public static ResponseSnapshot From(SendResult result)
     {
@@ -395,6 +564,7 @@ internal sealed record ResponseSnapshot
             ContentType = r.Headers.FirstOrDefault(h => h.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)).Value,
             StoredNote = storedNote,
             Origin = origin,
+            SuggestedFileName = BodyFileName.Suggest(hops.Count > 0 ? hops[^1].Url : null, r.Headers),
         };
     }
 

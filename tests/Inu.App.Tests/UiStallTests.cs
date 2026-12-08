@@ -1,8 +1,15 @@
 using System.Diagnostics;
 using System.Text;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Threading;
+using AvaloniaEdit;
 using Inu.App.ViewModels;
 using Inu.App.Views;
+using Inu.Core.Bodies;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Microsoft.AspNetCore.Http;
@@ -53,6 +60,7 @@ public sealed class UiStallTests(ServerFixture fixture)
     [AvaloniaFact]
     public async Task The_UI_thread_is_never_blocked_for_50_ms_during_a_slowly_trickling_response()
     {
+        StartFromACollectedHeap();
         fixture.Server.Route("/stall-trickle", async context =>
         {
             context.Response.ContentType = "application/json";
@@ -99,6 +107,7 @@ public sealed class UiStallTests(ServerFixture fixture)
     [AvaloniaFact]
     public async Task Loading_a_full_sidebar_of_1000_entries_and_opening_one_with_a_2_MB_body_never_blocks_for_50_ms()
     {
+        StartFromACollectedHeap();
         var services = Services();
         var store = Store(services);
         var now = DateTimeOffset.UtcNow;
@@ -156,6 +165,206 @@ public sealed class UiStallTests(ServerFixture fixture)
         Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
         Report("opening a 2 MB entry", probe);
         window.Close();
+    }
+
+    /// <summary>M5's acceptance: a generated 20 MB single-line JSON body shows a preview, and the end of it, without a stall.</summary>
+    [AvaloniaFact]
+    public async Task A_20_MB_single_line_JSON_response_shows_a_preview_and_its_end_without_blocking_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        RouteLargeBodies();
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        // Every step once on a smaller body, so the JIT compiles them before the probe starts.
+        await using (var warm = await LargeResponseAsync("/stall-3mb", probe: null))
+        {
+            await PreviewStepsAsync(warm, probe: null);
+        }
+
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
+        await using var shown = await LargeResponseAsync("/stall-20mb", probe);
+        var preview = await PreviewStepsAsync(shown, probe);
+        probe.Dispose();
+
+        Report("20 MB JSON: send, preview, its end", probe);
+        Frames.Measured($"20 MB JSON: last byte to preview on screen {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms)");
+        Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
+        Assert.True(preview.TotalMilliseconds < 1_500, $"last byte to preview took {preview.TotalMilliseconds:0} ms");
+        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+    }
+
+    /// <summary>The pane's actions on the same body: Raw, Pretty again, and Load full with its end, while it loads and after.</summary>
+    [AvaloniaFact]
+    public async Task Switching_a_20_MB_JSON_response_to_raw_and_back_and_loading_it_in_full_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        RouteLargeBodies();
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warm = await LargeResponseAsync("/stall-3mb", probe: null))
+        {
+            await SwitchAndLoadFullAsync(warm, probe: null);
+        }
+
+        await using var shown = await LargeResponseAsync("/stall-20mb", probe: null);
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
+        var full = await SwitchAndLoadFullAsync(shown, probe);
+        probe.Dispose();
+
+        Report("20 MB JSON: raw, pretty, load full, its end", probe);
+        Frames.Measured($"20 MB JSON: Load full's first 200,000 lines in {full.TotalMilliseconds:0} ms");
+        Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
+        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+    }
+
+    private void RouteLargeBodies()
+    {
+        fixture.Server.RouteBytes("/stall-20mb", ResponsePaneTests.BodyPresenterLargeJson(20 * 1024 * 1024), ("Content-Type", "application/json"));
+        fixture.Server.RouteBytes("/stall-3mb", ResponsePaneTests.BodyPresenterLargeJson(3 * 1024 * 1024), ("Content-Type", "application/json"));
+    }
+
+    /// <summary>A window holding the response to <paramref name="path"/>, sent and saved, its preview on screen.</summary>
+    private async Task<Shown> LargeResponseAsync(string path, DispatcherStallProbe? probe)
+    {
+        var vm = new MainWindowViewModel(Services());
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
+        window.Show();
+        await vm.StartAsync();
+        var tab = vm.SelectedTab!;
+        tab.Url = fixture.Server.Url(path);
+        probe?.Mark("send");
+        await tab.SendAsync();
+        await tab.Response!.LoadingRest;
+        await SettleAsync();
+        Assert.True(tab.Response.IsPretty);
+        Assert.True(tab.Response.CanShowMore);
+        Assert.True(tab.Response.HighlightJson);
+        return new Shown(vm, window, tab, window.Named<TextEditor>("ResponseBody"));
+    }
+
+    /// <summary>
+    /// Presents the response that arrived again, which is everything between the engine's last read
+    /// and the preview on screen (PLAN §4.9's "last byte to first visible preview"), then shows its end.
+    /// </summary>
+    private static async Task<TimeSpan> PreviewStepsAsync(Shown shown, DispatcherStallProbe? probe)
+    {
+        var (_, _, tab, editor) = shown;
+        probe?.Mark("present again");
+        var clock = Stopwatch.StartNew();
+        tab.Response = await ResponseViewModel.CreateAsync(tab.Response!.Snapshot, CancellationToken.None);
+        await WaitUntilAsync(() => ReferenceEquals(editor.Document, tab.Response.Body), because: "the preview in the editor");
+        editor.UpdateLayout();
+        var preview = clock.Elapsed;
+        probe?.Mark("scroll to the end of the preview");
+        await ScrollToEndAsync(editor);
+        await tab.Response.LoadingRest;
+        await ScrollToEndAsync(editor);
+        probe?.Mark("done");
+        return preview;
+    }
+
+    /// <summary>Raw, Pretty again, then Load full, scrolled to the end while the rest goes in and after. Returns how long Load full took.</summary>
+    private static async Task<TimeSpan> SwitchAndLoadFullAsync(Shown shown, DispatcherStallProbe? probe)
+    {
+        var (_, _, tab, editor) = shown;
+        var response = tab.Response!;
+        probe?.Mark("raw");
+        await response.ShowRawCommand.ExecuteAsync(null);
+        await response.LoadingRest;
+        await SettleAsync();
+        await ScrollToEndAsync(editor);
+        probe?.Mark("pretty");
+        await response.ShowPrettyCommand.ExecuteAsync(null);
+        await response.LoadingRest;
+        await SettleAsync();
+        probe?.Mark("load full");
+        var clock = Stopwatch.StartNew();
+        await response.LoadFullCommand.ExecuteAsync(null);
+        probe?.Mark("scroll while the rest loads");
+        await ScrollToEndAsync(editor);
+        await WaitUntilAsync(() => response.LoadingRest.IsCompleted, timeoutMs: 60_000, because: "all of it in the editor");
+        var full = clock.Elapsed;
+        Assert.False(response.CanShowMore);
+        Assert.Equal(BodyPresenter.MaxLines + 1, response.Body!.LineCount);
+        probe?.Mark("scroll to the end of all of it");
+        await ScrollToEndAsync(editor);
+        probe?.Mark("done");
+        return full;
+    }
+
+    /// <summary>A window showing a large response, closed and disposed with it.</summary>
+    private sealed record Shown(MainWindowViewModel Vm, MainWindow Window, RequestTabViewModel Tab, TextEditor Editor) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            Window.Close();
+            await Vm.DisposeAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Pasting_a_5_MB_single_line_into_the_request_body_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var line = "{\"items\":[" + string.Join(",", Enumerable.Repeat("\"shiba\"", 700_000)) + "]}";
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await PasteAsync(line[..(line.Length / 4)] + "]}", probe: null);
+
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
+        await PasteAsync(line, probe);
+        probe.Dispose();
+
+        Report("pasting a 5 MB line into the request body", probe);
+        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+    }
+
+    private static async Task PasteAsync(string text, DispatcherStallProbe? probe)
+    {
+        await using var vm = new MainWindowViewModel(Services());
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
+        window.Show();
+        window.Named<TabItem>("BodyTab").IsSelected = true;
+        await SettleAsync();
+        var editor = window.Named<TextEditor>("BodyEditor");
+        editor.TextArea.Focus();
+        await TopLevel.GetTopLevel(window)!.Clipboard!.SetTextAsync(text);
+        probe?.Mark("paste");
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        await WaitUntilAsync(() => vm.SelectedTab!.HasKeptBody, because: "the paste");
+        probe?.Mark("pasted");
+        await SettleAsync();
+        window.Close();
+    }
+
+    private static async Task ScrollToEndAsync(TextEditor editor)
+    {
+        editor.TextArea.Caret.Offset = editor.Document.TextLength;
+        editor.TextArea.Caret.BringCaretToView();
+        await SettleAsync();
+    }
+
+    /// <summary>Lets layout and rendering run for a few frames.</summary>
+    private static async Task SettleAsync()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            await Task.Delay(5, Token);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    /// <summary>
+    /// Collects whatever earlier tests left on the heap, so a collection of their garbage isn't
+    /// measured as this test's stall. The stall tests share one process, and the large-body ones
+    /// leave hundreds of megabytes behind.
+    /// </summary>
+    private static void StartFromACollectedHeap()
+    {
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
     }
 
     private static void Report(string what, DispatcherStallProbe probe) =>

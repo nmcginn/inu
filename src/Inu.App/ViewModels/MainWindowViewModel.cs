@@ -56,6 +56,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public TimeProvider Time => _services.Time;
 
+    public ISaveFilePicker? SaveFiles => _services.SaveFiles;
+
     /// <summary>Loads settings and starts watching history. Called once the window is open, so neither delays it.</summary>
     public async Task StartAsync()
     {
@@ -98,6 +100,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             tab.SendCancelCommand.Execute(null);
         }
 
+        tab.Release();
         var index = Tabs.IndexOf(tab);
         Tabs.Remove(tab);
         if (Tabs.Count == 0)

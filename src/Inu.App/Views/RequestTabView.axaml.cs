@@ -1,5 +1,8 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Inu.App.ViewModels;
 
 namespace Inu.App.Views;
@@ -10,6 +13,56 @@ public sealed partial class RequestTabView : UserControl
     {
         InitializeComponent();
         EditorSetup.Configure(BodyEditor);
+        // Before AvaloniaEdit's own paste handler, which would lay the pasted text out in full when
+        // it moves the caret to its end, before anything could take it back out (decision 68).
+        BodyEditor.TextArea.AddHandler(KeyDownEvent, OnBodyKeyDown, RoutingStrategies.Tunnel);
+        // Drops only bubble, and AvaloniaEdit handles them on the text area, so this listens on the
+        // text view inside it, which the drop passes first.
+        BodyEditor.TextArea.TextView.AddHandler(DragDrop.DropEvent, OnBodyDrop, RoutingStrategies.Bubble);
+    }
+
+    /// <summary>Text dropped on the body editor goes the same way as a paste.</summary>
+    private void OnBodyDrop(object? sender, DragEventArgs e)
+    {
+        if (DataContext is not RequestTabViewModel tab || e.DataTransfer.TryGetText() is not { Length: > 0 } text)
+        {
+            return;
+        }
+
+        var position = BodyEditor.GetPositionFromPoint(e.GetPosition(BodyEditor));
+        var offset = position is { } at ? BodyEditor.Document.GetOffset(at.Location) : BodyEditor.Document.TextLength;
+        if (tab.KeepIfTooLargeToEdit(text, offset, 0))
+        {
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Pastes through the view-model, which keeps text too large to edit out of the editor; anything
+    /// else is pasted as AvaloniaEdit would paste it.
+    /// </summary>
+    private async void OnBodyKeyDown(object? sender, KeyEventArgs e)
+    {
+        var top = TopLevel.GetTopLevel(this);
+        var gestures = this.GetPlatformSettings()?.HotkeyConfiguration.Paste;
+        if (DataContext is not RequestTabViewModel tab || top?.Clipboard is not { } clipboard || gestures is null || !gestures.Any(g => g.Matches(e)))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var text = await clipboard.TryGetTextAsync().ConfigureAwait(true);
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        var selection = BodyEditor.TextArea.Selection.SurroundingSegment;
+        var offset = selection?.Offset ?? BodyEditor.CaretOffset;
+        if (!tab.KeepIfTooLargeToEdit(text, offset, selection?.Length ?? 0))
+        {
+            BodyEditor.TextArea.Selection.ReplaceSelectionWithText(text);
+        }
     }
 
     protected override void OnLoaded(RoutedEventArgs e)

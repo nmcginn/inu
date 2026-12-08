@@ -4,9 +4,9 @@ using System.Text;
 using System.Text.Unicode;
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
-using AvaloniaEdit.Highlighting;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Inu.Core.Bodies;
 using Inu.Core.History;
 using Inu.Core.Http;
 
@@ -21,6 +21,9 @@ public interface ISendHost
 
     /// <summary>Saves a finished send to history. Runs off the UI thread; <c>null</c> when history is off.</summary>
     Task<HistorySaveResult?> SaveAsync(HistoryRecord record);
+
+    /// <summary>Asks where to save a response body; <c>null</c> where there is nobody to ask.</summary>
+    ISaveFilePicker? SaveFiles { get; }
 }
 
 /// <summary>
@@ -30,7 +33,8 @@ public interface ISendHost
 /// <param name="Bytes">What will be sent.</param>
 /// <param name="CanSend">False when history cut the body or lost its file, so sending would send something else.</param>
 /// <param name="Description">Shown in place of the editor, saying what the body is and why it isn't editable.</param>
-public sealed record KeptBody(ReadOnlyMemory<byte> Bytes, bool CanSend, string Description);
+/// <param name="CanFormat">It looks like JSON, so pretty-printing it may make it short enough to edit.</param>
+public sealed record KeptBody(ReadOnlyMemory<byte> Bytes, bool CanSend, string Description, bool CanFormat = false);
 
 /// <summary>
 /// One request tab: the editor (method, URL, headers, body, options), sending and cancelling, and the
@@ -42,8 +46,16 @@ public sealed partial class RequestTabViewModel : ObservableObject
     /// <summary>Above this a body from history isn't opened for editing, and is kept and sent as it was.</summary>
     public const int EditableBodyLimitBytes = ResponseViewModel.PreviewLimitBytes;
 
+    /// <summary>
+    /// The longest line the body editor takes (decision 68). Longer than the response pane's cut,
+    /// because one edited line is a fraction of a screen, and a JSON body often carries a token of a
+    /// thousand characters or more on one line.
+    /// </summary>
+    public const int EditableLineLimitChars = 4_000;
+
     private readonly ISendHost _host;
     private readonly SendOptions _baseOptions;
+    private bool _tooLargeToEdit;
 
     public RequestTabViewModel(ISendHost host)
         : this(host, "GET", "", NewRequestHeaders(), new TextDocument(), kept: null, SendOptions.Default)
@@ -70,8 +82,22 @@ public sealed partial class RequestTabViewModel : ObservableObject
         FollowRedirects = options.FollowRedirects;
         AllowInvalidCertificates = options.AllowInvalidCertificates;
         TimeoutSeconds = options.TimeoutMs is { } ms ? ms / 1000m : null;
+        // A keyboard paste is checked before it reaches the editor (KeepIfTooLargeToEdit). Anything
+        // else that inserts that much (a drop, or code) moves to a kept body before the editor's next
+        // layout pass. Changed says what was inserted; TextChanged comes after it, once the
+        // document is consistent and may be changed again.
+        Body.Changed += (_, e) => _tooLargeToEdit |= KeptBody is null && e.InsertionLength > 1 && IsTooLargeToEdit(e.Offset, e.InsertionLength);
         Body.TextChanged += (_, _) =>
         {
+            if (_tooLargeToEdit)
+            {
+                // Once whatever made the change has finished with the document (AvaloniaEdit selects
+                // dropped text after inserting it), and before the next layout pass.
+                _tooLargeToEdit = false;
+                Dispatcher.UIThread.Post(KeepPastedBody, DispatcherPriority.Send);
+                return;
+            }
+
             UpdateAutoHeaders();
             UpdateBodyHighlighting();
         };
@@ -112,10 +138,19 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     /// <summary>Set when the body is bytes the editor can't hold; then it, not <see cref="Body"/>, is sent.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasKeptBody), nameof(HasEditableBody))]
+    [NotifyPropertyChangedFor(nameof(HasKeptBody), nameof(HasEditableBody), nameof(CanFormatKeptBody))]
     public partial KeptBody? KeptBody { get; set; }
 
     public bool HasKeptBody => KeptBody is not null;
+
+    public bool CanFormatKeptBody => KeptBody is { CanFormat: true };
+
+    /// <summary>Why pretty-printing a kept body didn't make it editable.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasKeptBodyMessage))]
+    public partial string? KeptBodyMessage { get; private set; }
+
+    public bool HasKeptBodyMessage => KeptBodyMessage is not null;
 
     public bool HasEditableBody => KeptBody is null;
 
@@ -148,15 +183,11 @@ public sealed partial class RequestTabViewModel : ObservableObject
     public bool ShowPrompt => !HasResponse && !IsSending;
 
     /// <summary>
-    /// JSON highlighting for the body editor, when a Content-Type row says JSON or the body starts
-    /// like JSON; none for a body over <see cref="HighlightBodyLimitChars"/>, where it would cost
-    /// more than it shows.
+    /// Colour the body editor as JSON, when a Content-Type row says JSON or the body starts like
+    /// JSON. Colouring is per visible line (decision 68), so it costs the same for any size of body.
     /// </summary>
     [ObservableProperty]
-    public partial IHighlightingDefinition? BodyHighlighting { get; private set; }
-
-    /// <summary>Above this the body editor isn't highlighted.</summary>
-    public const int HighlightBodyLimitChars = 256 * 1024;
+    public partial bool HighlightJson { get; private set; }
 
     /// <summary>Why the request wasn't sent, before it reached the engine.</summary>
     [ObservableProperty]
@@ -220,7 +251,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
         var when = TimeZoneInfo.ConvertTime(entry.StartedAt, localZone);
         var source = entry.Source == HistorySource.Cli ? "the CLI" : "INU";
         var origin = $"History entry {entry.Id}, sent from {source} on {when.ToString("MMM d 'at' HH:mm:ss", CultureInfo.CurrentCulture)}.";
-        var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(entry, origin), CancellationToken.None).ConfigureAwait(true);
+        var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(entry, origin), CancellationToken.None, host.SaveFiles).ConfigureAwait(true);
         return (tab, response);
     }
 
@@ -237,6 +268,50 @@ public sealed partial class RequestTabViewModel : ObservableObject
         KeptBody = null;
         Body.Text = "";
         UpdateAutoHeaders();
+    }
+
+    /// <summary>
+    /// Pretty-prints a kept JSON body (off the UI thread) and opens it for editing, when that makes
+    /// it short enough to edit. This changes the body that will be sent, which is why it's a button.
+    /// </summary>
+    [RelayCommand]
+    private async Task FormatKeptBodyAsync()
+    {
+        if (KeptBody is not { CanFormat: true } kept)
+        {
+            return;
+        }
+
+        var (document, problem) = await Task.Run(() =>
+        {
+            if (!JsonFormatter.TryFormat(kept.Bytes.Span, colors: null, out var formatted))
+            {
+                return ((TextDocument?)null, "It isn't valid JSON, so it can't be pretty-printed. It will still be sent exactly as it is.");
+            }
+
+            var text = Encoding.UTF8.GetString(formatted.WrittenSpan);
+            if (formatted.WrittenCount > EditableBodyLimitBytes || BodyPresenter.HasLineLongerThan(text, EditableLineLimitChars))
+            {
+                return (null, $"Even pretty-printed it's too large to edit here ({ByteSize.Format(formatted.WrittenCount)}). It will still be sent exactly as it is.");
+            }
+
+            var built = new TextDocument(text);
+            built.SetOwnerThread(null);
+            return (built, (string?)null);
+        }).ConfigureAwait(true);
+
+        if (document is null || !ReferenceEquals(KeptBody, kept))
+        {
+            KeptBodyMessage = problem;
+            return;
+        }
+
+        document.SetOwnerThread(Thread.CurrentThread);
+        KeptBodyMessage = null;
+        KeptBody = null;
+        // One replace of the whole text, as one undo step.
+        Body.Text = document.Text;
+        Body.UndoStack.ClearAll();
     }
 
     /// <summary>
@@ -266,7 +341,9 @@ public sealed partial class RequestTabViewModel : ObservableObject
             // Task.Run so nothing the engine does before its first await (resolving, connecting)
             // can run on the UI thread.
             var result = await Task.Run(() => _host.Engine.SendAsync(request, options, cancellationToken), CancellationToken.None).ConfigureAwait(true);
-            Response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(result), CancellationToken.None).ConfigureAwait(true);
+            // Pretty or raw, as the last response in this tab was shown; always a preview to start.
+            var view = BodyViewOptions.Default with { Format = Response?.Options.Format ?? true };
+            Response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(result), CancellationToken.None, _host.SaveFiles, view).ConfigureAwait(true);
             IsSending = false;
 
             // After the response is on screen, so saving never delays it (as in the CLI, decision 52).
@@ -373,6 +450,11 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     partial void OnUrlChanged(string value) => UpdateAutoHeaders();
 
+    partial void OnResponseChanged(ResponseViewModel? oldValue, ResponseViewModel? newValue) => oldValue?.Release();
+
+    /// <summary>The tab is closing: nothing it shows needs to finish loading.</summary>
+    internal void Release() => Response?.Release();
+
     partial void OnKeptBodyChanged(KeptBody? value) => UpdateAutoHeaders();
 
     private void UpdateAutoHeaders()
@@ -397,12 +479,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     private void UpdateBodyHighlighting()
     {
-        var json = Body.TextLength is > 0 and <= HighlightBodyLimitChars && (DeclaresJson() || StartsLikeJson());
-        var wanted = json ? HighlightingManager.Instance.GetDefinition("Json") : null;
-        if (!ReferenceEquals(wanted, BodyHighlighting))
-        {
-            BodyHighlighting = wanted;
-        }
+        HighlightJson = Body.TextLength > 0 && (DeclaresJson() || StartsLikeJson());
 
         bool DeclaresJson() => Headers.Any(h => h.IsEnabled && h.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) && MediaTypes.IsJson(h.Value));
 
@@ -419,6 +496,104 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
             return false;
         }
+    }
+
+    /// <summary>Whether the text just inserted leaves the body too large, or a line too long, for the editor to lay out within 50 ms.</summary>
+    private bool IsTooLargeToEdit(int offset, int length)
+    {
+        if (Body.TextLength > EditableBodyLimitBytes)
+        {
+            return true;
+        }
+
+        var last = Body.GetLineByOffset(offset + length);
+        for (var line = Body.GetLineByOffset(offset); line is not null; line = line.NextLine)
+        {
+            if (line.Length > EditableLineLimitChars)
+            {
+                return true;
+            }
+
+            if (line == last)
+            {
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// For a paste: when replacing <paramref name="length"/> characters at <paramref name="offset"/>
+    /// with <paramref name="text"/> would leave a body too large or a line too long to edit, the
+    /// body that would result becomes a kept body without ever reaching the editor, and this returns
+    /// <c>true</c>. Otherwise nothing changes, and the caller pastes as usual.
+    /// </summary>
+    public bool KeepIfTooLargeToEdit(string text, int offset, int length)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (KeptBody is not null)
+        {
+            return false;
+        }
+
+        // The pasted text joins the start of the line it lands on and the end of the line it ends on.
+        var lineStart = Body.GetLineByOffset(offset).Offset;
+        var end = offset + length;
+        var lineEnd = Body.GetLineByOffset(end).EndOffset;
+        var tooLarge = Body.TextLength - length + text.Length > EditableBodyLimitBytes
+            || BodyPresenter.HasLineLongerThan(Body.GetText(lineStart, offset - lineStart) + text + Body.GetText(end, lineEnd - end), EditableLineLimitChars);
+        if (!tooLarge)
+        {
+            return false;
+        }
+
+        var whole = Body.GetText(0, offset) + text + Body.GetText(end, Body.TextLength - end);
+        var bytes = Encoding.UTF8.GetBytes(whole);
+        KeptBodyMessage = null;
+        KeptBody = new KeptBody(bytes, CanSend: true, Describe(bytes.Length, whole, "pasted"), CanFormat: StartsLikeJson(whole));
+        Body.Text = "";
+        Body.UndoStack.ClearAll();
+        return true;
+    }
+
+    /// <summary>Moves the whole body, as it now reads, out of the editor into a kept body sent exactly as pasted.</summary>
+    private void KeepPastedBody()
+    {
+        if (KeptBody is not null || !IsTooLargeToEdit(0, Body.TextLength))
+        {
+            return;
+        }
+
+        var text = Body.Text;
+        var bytes = Encoding.UTF8.GetBytes(text);
+        KeptBodyMessage = null;
+        KeptBody = new KeptBody(bytes, CanSend: true, Describe(bytes.Length, text, "pasted"), CanFormat: StartsLikeJson(text));
+        Body.Text = "";
+        // Undo would only bring it back into the editor, and straight out again.
+        Body.UndoStack.ClearAll();
+    }
+
+    private static string Describe(long sizeBytes, string text, string how)
+    {
+        var size = ByteSize.Format(sizeBytes);
+        return sizeBytes > EditableBodyLimitBytes
+            ? $"A {size} body, too large to edit here. It will be sent exactly as {how}."
+            : $"A {size} body with a line too long to edit here (over {EditableLineLimitChars.ToString("N0", CultureInfo.CurrentCulture)} characters). It will be sent exactly as {how}."
+                + (StartsLikeJson(text) ? " Pretty-printing it may make it short enough to edit." : "");
+    }
+
+    private static bool StartsLikeJson(string text)
+    {
+        foreach (var c in text.AsSpan(0, Math.Min(text.Length, 64)))
+        {
+            if (!char.IsWhiteSpace(c))
+            {
+                return c is '{' or '[';
+            }
+        }
+
+        return false;
     }
 
     /// <summary>curl's visible defaults (RequestDefaults), with Host and Content-Length following the request.</summary>
@@ -482,6 +657,12 @@ public sealed partial class RequestTabViewModel : ObservableObject
             return (null, new KeptBody(body.Bytes, CanSend: true, $"A {size} body that isn't UTF-8 text. It will be sent exactly as before, byte for byte."));
         }
 
-        return (Encoding.UTF8.GetString(bytes), null);
+        var text = Encoding.UTF8.GetString(bytes);
+        if (BodyPresenter.HasLineLongerThan(text, EditableLineLimitChars))
+        {
+            return (null, new KeptBody(body.Bytes, CanSend: true, Describe(body.OriginalSizeBytes, text, "before"), CanFormat: StartsLikeJson(text)));
+        }
+
+        return (text, null);
     }
 }

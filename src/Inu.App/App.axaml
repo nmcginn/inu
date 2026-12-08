@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="using:Inu.App.Views"
+             xmlns:ae="using:AvaloniaEdit.Editing"
              x:Class="Inu.App.App"
              RequestedThemeVariant="Default">
   <Application.Resources>
@@ -55,6 +56,28 @@
         <Setter Property="BorderBrush" Value="{DynamicResource TextControlBorderBrushPointerOver}" />
       </Style>
     </ControlTheme>
+    <!-- AvaloniaEdit's text area, as its own theme draws it, without the watermark. The watermark
+         shows only while the document is empty, by binding to Document.Text, so every change to a
+         document turned all of it into a new string on the UI thread: 20 MB of garbage per change
+         to a 10 MB response, bringing on full collections that held the UI thread past 50 ms, and a
+         copy of the whole request body on every keystroke (decision 68). INU sets no watermark. -->
+    <ControlTheme x:Key="{x:Type ae:TextArea}" TargetType="ae:TextArea">
+      <Setter Property="SelectionBrush" Value="{DynamicResource TextAreaSelectionBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <DockPanel Focusable="False" Background="{TemplateBinding Background}">
+            <ItemsControl DockPanel.Dock="Left" Focusable="False" ItemsSource="{TemplateBinding LeftMargins}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <ContentPresenter Name="PART_CP" Cursor="IBeam" Focusable="False" Background="{TemplateBinding Background}" />
+          </DockPanel>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
     <!-- The headers grid's remove button: a glyph with a hover background, for the same reason. -->
     <ControlTheme x:Key="CellButton" TargetType="Button">
       <Setter Property="Background" Value="Transparent" />
@@ -83,6 +106,11 @@
     <Style Selector="TextBlock.notice">
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="Margin" Value="0,4" />
+    </Style>
+    <Style Selector="Button.small">
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="0" />
     </Style>
     <Style Selector="Border.warning">
       <Setter Property="Background" Value="#33E0A000" />

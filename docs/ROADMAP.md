@@ -12,11 +12,12 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M3 and M14 are merged; M4, the GUI's first slice, is in review. INU now opens to a request editor, a response pane, and a live history sidebar that shows requests from `inu send` within a second; any entry opens in a tab and re-sends byte for byte (decisions 57 to 62).
-- Next up: M5, large and awkward responses in the GUI.
-- Open PRs waiting on review: M4.
-- Answered by the maintainer: how the GUI chooses a proxy (decision 63, task M18), and that the CLI reads the keep-full-bodies setting (decision 64, task M17). No questions are open.
-- For the maintainer, not blocking: with M4 the AOT window idles at 129 to 138 MB RSS on linux-x64 under Xvfb (master: 111 to 122 MB), against the 120 MB budget; about 46 MB of either is Mesa's software OpenGL, which a real GPU driver replaces. Linux isn't a target, so M6's Windows and macOS numbers are the real test; decision 23 names the Fluent theme as the first thing to try if they miss.
+- Current: M0 to M4 and M14 are merged; M5 is in review. The response pane now pretty-prints JSON (with Raw), previews 2 MB of large bodies with Load full, decodes every common charset, shows binary bodies as hex with Save to file, and stays under the 50 ms bar for a 20 MB body (decisions 66 to 68).
+- Next up: M19, spilling large response bodies to disk (the part of PLAN §4.5 M5 split off, decision 66), so that M6's footprint baselines measure the finished pipeline; then M6.
+- Open PRs waiting on review: M5.
+- No questions are open.
+- For the maintainer, not blocking: the AOT window idles above the 120 MB budget on linux-x64 under Xvfb: 129 to 138 MB when M4 measured it, and 152 MB on `master` and 153 MB with M5 on the container M5 ran on; about 46 MB is Mesa's software OpenGL, which a real GPU driver replaces. Linux isn't a target, so M6's Windows and macOS numbers are the real test; decision 23 names the Fluent theme as the first thing to try if they miss.
+- For the maintainer, not blocking: M4's sidebar stall test fails now and then on this container, on `master` as well (2 of 5 runs alone, at 56 and 67 ms): garbage collection pauses (decision 68). If CI starts failing on it, that is the cause, not a regression.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
 ## Open questions for the maintainer
@@ -29,18 +30,17 @@ None right now.
 
 ## Open
 
-### M5: Large and awkward responses (GUI)
+### M19: Response bodies spill to disk
 
-- [ ] **20 MB responses don't freeze or bloat the app.**
-  *Needs:* M4.
-  Spill-to-disk buffering, background pretty-printing, the size-based highlighting cutoff, a truncated preview with a "load full" action, a hex preview with save-to-file for binary bodies, and charset handling. The same body pipeline is used for history entries that have bodies stored as files. M4 already shows a 2 MB preview, calls a body with a NUL byte binary, and cuts lines over 4,000 characters in the view (decision 61); this task builds the rest on that. The request body editor still lays out a pasted multi-megabyte single line in one pass, which M4 didn't address; this task covers it too.
+- [ ] **A response body over 8 MB is buffered in a temporary file, not in memory (PLAN §4.5's buffering).**
+  *Needs:* M5.
+  Split from M5 (decision 66): it changes the engine's response reading (`ResponseReader`, `ContentDecoder`), the CLI's output path, and the history save, which M5 doesn't touch, and M5's measured footprint (227 MB after opening a 21 MB response) is inside the budget without it. The body becomes a type that is either bytes or a file; the CLI streams it to stdout or `-o`, history hashes and copies it, and the GUI's `BodyPresenter` reads what it shows from it. Temporary files go through `IFileSystem`, are deleted when the tab or send that owns them goes, and any left by a crash are removed at the next start.
 
   *Acceptance:*
-  - A generated 20 MB single-line JSON shows a preview with no UI-thread stall over 50 ms.
-  - Non-UTF-8 bodies decode correctly.
-  - A PNG served as `application/json` is detected as binary, as is gzip sent with the wrong `Content-Type`.
-  - A 0-byte body, a `204`, and a `304` each render without error.
-  - BenchmarkDotNet baselines are committed.
+  - A 200 MB response sent from the CLI and from the GUI never holds more than 8 MB of it in memory at once (measured peak working set), and piped stdout stays byte-identical.
+  - History saves and re-opens such a body exactly as before; the 8 MB cut and `KeepFullBodies` behave as in decision 49.
+  - Cancelling mid-download, a full disk, and an unwritable temp directory each give a message, never a crash, and leave no file behind.
+  - No measurable change to `inu send`'s cold time for a small body.
 
 ### M6: Release builds and footprint harness
 
@@ -183,6 +183,7 @@ None right now.
 
 ## Done
 
+- M5 Large and awkward responses: Core's body pipeline (`BodyPresenter`, the CLI's formatter shared as `JsonFormatter`), pretty by default with Raw, 2 MB previews and Load full up to 200,000 lines, charsets by BOM then label then UTF-8, a `hexdump -C` view and Save to file, per-line JSON colouring, documents loaded in slices, AvaloniaEdit's text area without its `Document.Text` watermark binding, large pastes kept out of the request editor, `BodyPresenterBenchmarks` (66–68).
 - M4 GUI first slice: request editor with every header a row (Host and Content-Length following the request), response pane, live history sidebar over `PRAGMA data_version`, history entries reopened and re-sent byte for byte, Ctrl/Cmd+Enter, the keep-full-bodies setting in `settings.json`, the dispatcher-stall probe (57–62).
 - M14 Proxy support: absolute form for http://, `CONNECT` tunnels for https://, `-x`/`--noproxy`/`-U` and curl's proxy variables with curl's precedence and `no_proxy` matching, 407s reported naming the proxy, `TunnelFailed`, proxies and tunnels in `-v`/`-i`/`--json-result`/history, `LoopbackProxy` (56).
 - M3 History store: SQLite WAL shared by both front ends (Microsoft.Data.Sqlite 10.0.15, AOT-clean), content-addressed bodies with the 256 KB and 8 MB rules, retention caps, requests kept exactly as sent (secret headers included, by the maintainer's decision), `INU_HISTORY_FULL_BODIES`, `IFileSystem` and its IL-checked rule, every `inu send` saved after printing, `inu history` with filters and `--json`, `bench/Inu.Bench` (48–55).

@@ -23,6 +23,9 @@ public sealed record AppServices
     /// <summary>Why there is no data directory, shown in place of the history list.</summary>
     public string? Unavailable { get; init; }
 
+    /// <summary>Asks where to save a response body: the platform's dialog, or a test's answer.</summary>
+    public ISaveFilePicker? SaveFiles { get; init; }
+
     /// <summary>How often the history list checks for changes (PLAN §4.4: about once a second).</summary>
     public TimeSpan HistoryPollInterval { get; init; } = TimeSpan.FromSeconds(1);
 
@@ -39,6 +42,7 @@ public sealed record AppServices
             {
                 Engine = engine,
                 Time = time,
+                SaveFiles = new StorageSaveFilePicker(),
                 Unavailable = $"INU can't tell where to keep history because {variable} isn't set. Requests still send; set {variable} and restart INU to keep them.",
             };
         }
@@ -48,6 +52,7 @@ public sealed record AppServices
         {
             Engine = engine,
             Time = time,
+            SaveFiles = new StorageSaveFilePicker(),
             History = new HistoryStoreOptions { Directory = directory, FileSystem = fileSystem },
             Settings = new SettingsStore(directory, fileSystem),
         };

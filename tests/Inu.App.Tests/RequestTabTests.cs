@@ -258,21 +258,21 @@ public sealed class RequestTabTests(ServerFixture fixture)
     {
         await using var vm = new MainWindowViewModel(Services());
         var tab = vm.SelectedTab!;
-        Assert.Null(tab.BodyHighlighting);
+        Assert.False(tab.HighlightJson);
 
         tab.Body.Text = "  {\"a\": 1}";
-        Assert.Equal("Json", tab.BodyHighlighting?.Name);
+        Assert.True(tab.HighlightJson);
 
         tab.Body.Text = "a=1&b=2";
-        Assert.Null(tab.BodyHighlighting);
+        Assert.False(tab.HighlightJson);
 
         var contentType = new HeaderRowViewModel("Content-Type", "text/plain");
         tab.Headers.Add(contentType);
-        Assert.Null(tab.BodyHighlighting);
+        Assert.False(tab.HighlightJson);
         contentType.Value = "application/vnd.api+json";
-        Assert.Equal("Json", tab.BodyHighlighting?.Name);
+        Assert.True(tab.HighlightJson);
         contentType.IsEnabled = false;
-        Assert.Null(tab.BodyHighlighting);
+        Assert.False(tab.HighlightJson);
     }
 
     [AvaloniaFact]
