@@ -37,7 +37,7 @@ None right now.
 
 - [ ] **Sending a 20 MB JSON request and showing its first preview never holds the UI thread for 50 ms, on CI's Intel macOS runner too.**
   *Needs:* nothing.
-  `A_20_MB_single_line_JSON_response_shows_a_preview_and_its_end_without_blocking_for_50_ms` is the stall test nearest its limit there: worst 194 ms with the JIT as CI runs it and 153 ms with tiering off, over 16 rounds (decision 88). It failed once before that, on a 277 ms stall among several from 50 to 230 ms, between `send` and `present again`: the first send and display, not the step decision 87 fixed. Measure on the runner before changing anything, as decisions 87 and 88 did. With decision 89 (tiering off in every test) it measured 11 to 23 ms in one 8-round run on that runner and 21 to 127 ms in the next, all passing, so first find out whether the high end is INU's work or the runner's.
+  `A_20_MB_single_line_JSON_response_shows_a_preview_and_its_end_without_blocking_for_50_ms` is the stall test nearest its limit there: worst 194 ms with tiering on and 153 ms with it off, over 16 rounds (decision 88). It failed once before that, on a 277 ms stall among several from 50 to 230 ms, between `send` and `present again`: the first send and display, not the step decision 87 fixed. Measure on the runner before changing anything, as decisions 87 and 88 did. With decision 89 (tiering off in every test) it measured 11 to 23 ms in one 8-round run on that runner and 21 to 127 ms in the next, all passing, so first find out whether the high end is INU's work or the runner's.
 
   *Acceptance:*
   - The step that stalls is named, with numbers from the Intel macOS runner, and whether it is INU's work or the JIT's first compile.
