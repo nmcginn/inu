@@ -1,0 +1,28 @@
+info:
+  name: "1.0"
+  type: http
+  seq: 9
+
+http:
+  method: GET
+  url: http://localhost:8080/
+  headers:
+    - name: X-Empty
+      value: ""
+    - name: X-Bool
+      value: "true"
+    - name: X-Number
+      value: "0x1F"
+    - name: X-On
+      value: on
+    - name: X-Comment
+      value: "a #b"
+    - name: X-Quoted
+      value: '"q"'
+
+settings:
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+  forwardAuthorizationHeader: true

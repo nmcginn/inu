@@ -1,0 +1,23 @@
+info:
+  name: Control characters
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: http://localhost:8080/raw
+  headers:
+    - name: Content-Type
+      value: text/plain
+  body:
+    type: text
+    data: "a line long enough to be broken at its newline\r
+
+      \ and a bell \a here\n"
+
+settings:
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+  forwardAuthorizationHeader: true

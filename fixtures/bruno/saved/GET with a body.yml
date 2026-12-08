@@ -1,0 +1,21 @@
+info:
+  name: GET with a body
+  type: http
+  seq: 5
+
+http:
+  method: GET
+  url: http://[::1]:8080/search
+  headers:
+    - name: Content-Type
+      value: text/plain
+  body:
+    type: text
+    data: "q=shiba\r\n"
+
+settings:
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+  forwardAuthorizationHeader: true

@@ -1,0 +1,310 @@
+using System.Text;
+using Inu.Core.Collections.OpenCollection;
+using Inu.Core.History;
+using Inu.Core.Http;
+using Inu.Core.Storage;
+
+namespace Inu.Core.Collections;
+
+/// <summary>Where a request was saved and what a person should know about it, or why it wasn't saved. Never both.</summary>
+/// <param name="FilePath">The new request file.</param>
+/// <param name="Notes">One sentence each: secrets left out, and every way the saved request differs from the one sent.</param>
+public sealed record CollectionSaveResult(string? FilePath, IReadOnlyList<string> Notes, string? Error)
+{
+    public bool Saved => FilePath is not null;
+
+    internal static CollectionSaveResult Failed(string error) => new(null, [], error);
+}
+
+/// <summary>
+/// Saves a history entry into a collection as a new request file (PLAN §4.7, decision 91), the way
+/// both front ends do it: find the collection above the folder named, write the file Bruno would
+/// write without touching any other, read it back, and prepare it as INU would send it, so every
+/// difference from the request that was sent is said rather than found later.
+/// </summary>
+public static class CollectionSaver
+{
+    private static readonly System.Buffers.SearchValues<char> UnsafeNameCharacters = System.Buffers.SearchValues.Create("<>:\"/\\|?*");
+
+    private static readonly HashSet<string> ReservedNames = new(
+        ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"],
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Saves <paramref name="entry"/>'s request as <c>&lt;name&gt;.yml</c> in the folder
+    /// <paramref name="target"/> names: <c>&lt;collection&gt;/&lt;folder&gt;/&lt;name&gt;</c>, an absolute path
+    /// whose last part is the request's name (a <c>.yml</c> on it is taken off). Never replaces a
+    /// file. Throws only for cancellation.
+    /// </summary>
+    public static async Task<CollectionSaveResult> SaveHistoryEntryAsync(HistoryEntry entry, string target, IFileSystem fileSystem, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(fileSystem);
+
+        var trimmed = Path.TrimEndingDirectorySeparator(target);
+        var name = Path.GetFileName(trimmed);
+        if (name.EndsWith(OpenCollectionFormat.RequestExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            name = name[..^OpenCollectionFormat.RequestExtension.Length];
+        }
+
+        if (NameProblem(name) is { } nameProblem)
+        {
+            return CollectionSaveResult.Failed(nameProblem);
+        }
+
+        var directory = Path.GetDirectoryName(trimmed) is { Length: > 0 } parent ? Path.GetFullPath(parent) : null;
+        if (directory is null || FindCollectionRoot(directory, fileSystem) is not { } root)
+        {
+            return CollectionSaveResult.Failed(
+                $"{directory ?? target} isn't in a Bruno collection: neither it nor a folder above it has an {OpenCollectionFormat.CollectionFileName}. Give the request's place as <collection>/<folder>/<name>.");
+        }
+
+        var opened = await CollectionFormats.OpenAsync(root, fileSystem, cancellationToken).ConfigureAwait(false);
+        if (opened.Collection is not { } collection)
+        {
+            return CollectionSaveResult.Failed(opened.Error!);
+        }
+
+        if (FindFolder(collection.Root, directory) is not { } folder)
+        {
+            var exists = fileSystem.ListDirectories(Path.GetDirectoryName(directory) ?? directory)
+                .Any(d => string.Equals(Path.GetFullPath(d), directory, StringComparison.OrdinalIgnoreCase));
+            return CollectionSaveResult.Failed(exists
+                ? $"Bruno doesn't read requests from {directory}: it skips environments/, node_modules, .git, and the folders the collection's opencollection.yml ignores. Choose another folder."
+                : $"there's no folder {Path.GetRelativePath(root, directory)} in the collection '{collection.Name}' ({root}). Create it first (in Bruno, or as a new directory), or choose a folder that exists.");
+        }
+
+        var path = Path.Join(folder.Path, name + OpenCollectionFormat.RequestExtension);
+        if (fileSystem.FileExists(path))
+        {
+            return CollectionSaveResult.Failed($"{path} already exists, and saving never replaces a request. Choose another name.");
+        }
+
+        var seq = (int)Math.Floor(folder.Items.OfType<CollectionRequest>().Select(r => r.Seq).DefaultIfEmpty(0).Max()) + 1;
+        var promoted = HistoryPromotion.Promote(entry, name, seq);
+        if (promoted.Promoted is not { } promotion)
+        {
+            return CollectionSaveResult.Failed(promoted.Error!);
+        }
+
+        var text = OpenCollectionWriter.HttpRequest(promotion.Request);
+        if (await WriteNewFileAsync(path, Encoding.UTF8.GetBytes(text), fileSystem, cancellationToken).ConfigureAwait(false) is { } writeError)
+        {
+            return CollectionSaveResult.Failed(writeError);
+        }
+
+        // Read back what is now on disk, as opening the collection would.
+        var written = Encoding.UTF8.GetString(await fileSystem.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false));
+        var (saved, readError) = OpenCollectionReader.ReadRequest(path, written);
+        if (saved is null)
+        {
+            fileSystem.DeleteFile(path);
+            return CollectionSaveResult.Failed($"INU wrote a request it couldn't read back ({readError}), so it removed {path} again. This is a bug in INU; please report it with the entry.");
+        }
+
+        saved.Parent = folder;
+        var prepared = await CollectionRequestPreparer.PrepareAsync(collection, saved, fileSystem, cancellationToken).ConfigureAwait(false);
+        var notes = new List<string>(promotion.Notes);
+        if (prepared.Request is { } request)
+        {
+            notes.AddRange(Differences(entry.Request, request, promotion.SecretValues, collection, folder));
+        }
+
+        return new CollectionSaveResult(path, notes, null);
+    }
+
+    /// <summary>Why <paramref name="name"/> can't be a request file's name on Windows, macOS, and Linux alike.</summary>
+    internal static string? NameProblem(string name)
+    {
+        if (name.Trim().Length == 0)
+        {
+            return "the request needs a name: give its place as <collection>/<folder>/<name>.";
+        }
+
+        if (name.AsSpan().IndexOfAny(UnsafeNameCharacters) >= 0 || name.Any(char.IsControl))
+        {
+            return $"'{name}' can't be a file name everywhere INU runs. Choose a name without < > : \" / \\ | ? * or control characters.";
+        }
+
+        if (name.EndsWith('.') || name.EndsWith(' '))
+        {
+            return $"'{name}' ends with a dot or a space, which Windows takes off file names. Choose a name without one.";
+        }
+
+        if (ReservedNames.Contains(name.Split('.')[0]))
+        {
+            return $"'{name}' is a device name on Windows and can't be a file there. Choose another name.";
+        }
+
+        var file = name + OpenCollectionFormat.RequestExtension;
+        if (file.Equals(OpenCollectionFormat.FolderFileName, StringComparison.OrdinalIgnoreCase)
+            || file.Equals(OpenCollectionFormat.CollectionFileName, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"a request can't be called '{name}': Bruno reads {file} as the folder's or collection's own settings. Choose another name.";
+        }
+
+        return null;
+    }
+
+    private static string? FindCollectionRoot(string directory, IFileSystem fileSystem)
+    {
+        for (var current = directory; current is not null; current = Path.GetDirectoryName(current))
+        {
+            if (CollectionFormats.All.Any(f => f.IsCollection(current, fileSystem)) || fileSystem.FileExists(Path.Join(current, "bruno.json")))
+            {
+                return current;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The folder at <paramref name="directory"/>: the same path exactly, or the one folder that matches it ignoring case.</summary>
+    private static CollectionFolder? FindFolder(CollectionFolder root, string directory)
+    {
+        var all = new List<CollectionFolder>();
+        void Walk(CollectionFolder folder)
+        {
+            all.Add(folder);
+            foreach (var child in folder.Items.OfType<CollectionFolder>())
+            {
+                Walk(child);
+            }
+        }
+
+        Walk(root);
+        string Full(CollectionFolder f) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f.Path));
+        var target = Path.TrimEndingDirectorySeparator(directory);
+        if (all.FirstOrDefault(f => string.Equals(Full(f), target, StringComparison.Ordinal)) is { } exact)
+        {
+            return exact;
+        }
+
+        var near = all.Where(f => string.Equals(Full(f), target, StringComparison.OrdinalIgnoreCase)).ToList();
+        return near.Count == 1 ? near[0] : null;
+    }
+
+    /// <summary>
+    /// Writes a file that must not exist: to a temporary name beside it first, so Bruno and INU
+    /// never see half a request, then renamed into place, which fails if the name was taken meanwhile.
+    /// </summary>
+    private static async Task<string?> WriteNewFileAsync(string path, ReadOnlyMemory<byte> bytes, IFileSystem fileSystem, CancellationToken cancellationToken)
+    {
+        var temp = Path.Join(Path.GetDirectoryName(path), $".inu-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await fileSystem.WriteAllBytesAsync(temp, bytes, cancellationToken).ConfigureAwait(false);
+            fileSystem.Move(temp, path);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            TryDelete(fileSystem, temp);
+            return fileSystem.FileExists(path)
+                ? $"{path} already exists, and saving never replaces a request. Choose another name."
+                : $"couldn't write {path}: {e.Message}";
+        }
+        catch (OperationCanceledException)
+        {
+            TryDelete(fileSystem, temp);
+            throw;
+        }
+    }
+
+    private static void TryDelete(IFileSystem fileSystem, string path)
+    {
+        try
+        {
+            fileSystem.DeleteFile(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Left behind: a .tmp file, which neither Bruno nor INU reads as a request.
+        }
+    }
+
+    /// <summary>
+    /// Every way the request INU will now send from the file differs from the one history sent, by
+    /// header name only, so no value (a secret's least of all) is ever repeated.
+    /// </summary>
+    internal static List<string> Differences(
+        StoredRequest sent, PreparedRequest prepared, IReadOnlyDictionary<string, string> secrets, CollectionTree collection, CollectionFolder folder)
+    {
+        var notes = new List<string>();
+        var original = sent.Headers;
+        var now = prepared.ToRequestSpec().Headers
+            .Select(h => h.Value.StartsWith("{{", StringComparison.Ordinal) && h.Value.EndsWith("}}", StringComparison.Ordinal)
+                && secrets.TryGetValue(h.Value[2..^2], out var secret) ? h with { Value = secret } : h)
+            .ToList();
+
+        if (prepared.Method != sent.Method || prepared.Url != sent.Url)
+        {
+            notes.Add("Its method or URL reads back differently from the one sent. This is a bug in INU; please report it with the entry.");
+        }
+
+        if (!prepared.Body.Span.SequenceEqual(sent.Body.Content.ReadAll().Span) || prepared.BodyProblem is not null)
+        {
+            notes.Add("Its body reads back differently from the one sent. This is a bug in INU; please report it with the entry.");
+        }
+
+        // Pair each header sent with the first header of the same name still unpaired.
+        var pairedWith = new int[original.Count];
+        var used = new bool[now.Count];
+        for (var i = 0; i < original.Count; i++)
+        {
+            pairedWith[i] = -1;
+            for (var j = 0; j < now.Count; j++)
+            {
+                if (!used[j] && now[j].Name == original[i].Name)
+                {
+                    used[j] = true;
+                    pairedWith[i] = j;
+                    break;
+                }
+            }
+        }
+
+        var inherited = collection.Defaults.Headers.Concat(folder.PathFromRoot().Skip(1).SelectMany(f => f.Defaults.Headers))
+            .Where(h => h.Enabled).Select(h => h.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = now.Where((h, j) => !used[j]).Select(h => h.Name).Distinct().ToList();
+        var fromAbove = added.Where(inherited.Contains).ToList();
+        var addedHere = added.Where(n => !inherited.Contains(n)).ToList();
+        if (fromAbove.Count > 0)
+        {
+            notes.Add($"It also sends {HistoryPromotion.Join(fromAbove)}, which {(folder.Parent is null ? "the collection gives" : "its folder or the collection gives")} every request in it.");
+        }
+
+        if (addedHere.Count > 0)
+        {
+            notes.Add($"It sends {HistoryPromotion.Join(addedHere)}, which INU adds to every collection request; the request sent went without {(addedHere.Count == 1 ? "it" : "them")}.");
+        }
+
+        var dropped = original.Where((h, i) => pairedWith[i] < 0).Select(h => h.Name).Distinct().ToList();
+        if (dropped.Count > 0)
+        {
+            notes.Add($"It doesn't send {HistoryPromotion.Join(dropped)} as the request sent did: a collection request can't.");
+        }
+
+        var changed = original.Where((h, i) => pairedWith[i] >= 0 && now[pairedWith[i]].Value != h.Value).Select(h => h.Name).Distinct().ToList();
+        if (changed.Count > 0)
+        {
+            notes.Add($"Its {HistoryPromotion.Join(changed)} {(changed.Count == 1 ? "header has" : "headers have")} a different value from the one sent{(changed.Any(inherited.Contains) ? ": its folder or the collection sets it" : "")}.");
+        }
+
+        var spacing = original.Where((h, i) => pairedWith[i] >= 0 && now[pairedWith[i]].Separator != h.Separator).Select(h => h.Name).Distinct().ToList();
+        if (spacing.Count > 0)
+        {
+            notes.Add($"{HistoryPromotion.Join(spacing)} {(spacing.Count == 1 ? "was" : "were")} sent with other spacing after the colon, as typed. A collection file can't keep that, so {(spacing.Count == 1 ? "it goes" : "they go")} as 'Name: value'.");
+        }
+
+        var order = pairedWith.Where(j => j >= 0).ToList();
+        if (order.Zip(order.Skip(1)).Any(p => p.First > p.Second))
+        {
+            notes.Add($"Its headers go in a different order: {string.Join(", ", now.Select(h => h.Name))}.");
+        }
+
+        return notes;
+    }
+}

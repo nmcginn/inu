@@ -1,0 +1,21 @@
+info:
+  name: Feed
+  type: http
+  seq: 6
+
+http:
+  method: PUT
+  url: http://localhost:8080/feed
+  body:
+    type: xml
+    data: |+
+      <feed>
+        <item/>
+      </feed>
+
+settings:
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+  forwardAuthorizationHeader: true

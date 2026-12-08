@@ -1,0 +1,150 @@
+using Inu.Cli.History;
+using Inu.Core.Collections;
+using Inu.Core.History;
+
+namespace Inu.Cli.Save;
+
+/// <summary>
+/// <c>inu save &lt;id&gt; --to &lt;collection&gt;/&lt;folder&gt;/&lt;name&gt;</c> (PLAN §4.3, decision 91): a history
+/// entry into a Bruno collection as a new request file. Prints the file's path; every secret left
+/// out and every way the saved request differs from the one sent goes to stderr.
+/// </summary>
+internal static class SaveCommand
+{
+    public static async Task<int> RunAsync(IReadOnlyList<string> args, CliHost host, CancellationToken cancellationToken)
+    {
+        string? typed = null;
+        string? to = null;
+        for (var i = 0; i < args.Count; i++)
+        {
+            var arg = args[i];
+            if (arg is "-h" or "--help")
+            {
+                Text.Write(host.Stdout, Help);
+                return ExitCodes.Success;
+            }
+
+            if (arg == "--to")
+            {
+                if (i + 1 >= args.Count)
+                {
+                    Text.Error(host, "--to needs the request's place: --to <collection>/<folder>/<name>.");
+                    return ExitCodes.UsageError;
+                }
+
+                if (to is not null)
+                {
+                    Text.Error(host, "--to is given twice. Save to one place at a time.");
+                    return ExitCodes.UsageError;
+                }
+
+                to = args[++i];
+                continue;
+            }
+
+            if (arg.StartsWith("--to=", StringComparison.Ordinal))
+            {
+                if (to is not null)
+                {
+                    Text.Error(host, "--to is given twice. Save to one place at a time.");
+                    return ExitCodes.UsageError;
+                }
+
+                to = arg["--to=".Length..];
+                continue;
+            }
+
+            if (arg.StartsWith('-') && arg.Length > 1)
+            {
+                Text.Error(host, $"'inu save' has no option '{arg}'. It takes a history id and --to <collection>/<folder>/<name>; run 'inu save --help' for more.");
+                return ExitCodes.UsageError;
+            }
+
+            if (typed is not null)
+            {
+                Text.Error(host, $"'inu save' saves one entry at a time; got '{typed}' and '{arg}'. Run it once for each.");
+                return ExitCodes.UsageError;
+            }
+
+            typed = arg;
+        }
+
+        if (typed is null)
+        {
+            Text.Error(host, "'inu save' needs the id of the entry to save, as 'inu history' lists it: inu save <id> --to <collection>/<folder>/<name>.");
+            return ExitCodes.UsageError;
+        }
+
+        var id = typed.ToLowerInvariant();
+        if (!HistoryIds.IsWellFormed(id))
+        {
+            Text.Error(host, $"'{typed}' isn't a history id. Ids are 8 characters of 0-9 and a-f, as 'inu history' lists them.");
+            return ExitCodes.UsageError;
+        }
+
+        if (to is null || to.Length == 0)
+        {
+            Text.Error(host, "'inu save' needs to know where the request goes: add --to <collection>/<folder>/<name>.");
+            return ExitCodes.UsageError;
+        }
+
+        if (CliHistory.Open(host) is not { } store)
+        {
+            Text.Error(host, CliHistory.NoDirectory);
+            return ExitCodes.UsageError;
+        }
+
+        try
+        {
+            var got = await store.GetAsync(id, cancellationToken).ConfigureAwait(false);
+            if (got.Entry is not { } entry)
+            {
+                Text.Error(host, got.Error ?? $"there is no history entry '{id}'. Run 'inu history' to see the ids.");
+                return ExitCodes.UsageError;
+            }
+
+            using (entry)
+            {
+                var target = Path.GetFullPath(to, host.WorkingDirectory);
+                var saved = await CollectionSaver.SaveHistoryEntryAsync(entry, target, host.FileSystem, cancellationToken).ConfigureAwait(false);
+                if (!saved.Saved)
+                {
+                    Text.Error(host, saved.Error!);
+                    return ExitCodes.UsageError;
+                }
+
+                foreach (var note in saved.Notes)
+                {
+                    Text.Write(host.Stderr, $"inu: note: {note}\n");
+                }
+
+                Text.Write(host.Stdout, saved.FilePath + "\n");
+                return ExitCodes.Success;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return ExitCodes.Cancelled;
+        }
+    }
+
+    public const string Help =
+        """
+        Usage: inu save <id> --to <collection>/<folder>/<name>
+
+        Saves a history entry into a Bruno collection (OpenCollection YAML) as a new
+        request, <name>.yml in the folder named, written as Bruno writes it. The
+        folder must exist; the request must not. Prints the new file's path.
+
+        The values of Authorization, Proxy-Authorization, and Cookie are never
+        written: each becomes a variable, such as {{authorization}}, to set in an
+        environment. Anything else the saved request would send differently from the
+        entry is listed on stderr.
+
+        Options:
+          --to <path>   The collection's folder, a folder inside it, and the name:
+                        api/users/Get user saves 'Get user.yml' in api/users.
+          -h, --help    Print this help.
+
+        """;
+}

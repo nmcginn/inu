@@ -917,6 +917,12 @@ public static class YamlParser
                 }
 
                 var lineStart = scan + length;
+                if (lineStart >= _s.Length)
+                {
+                    // The file's last line break ends the last line; no empty line follows it.
+                    break;
+                }
+
                 var lineEnd = lineStart;
                 while (!AtLineEnd(lineEnd))
                 {
