@@ -42,6 +42,12 @@ public interface IFileSystem
     /// <summary>The paths of the files directly in <paramref name="directory"/>; empty when it doesn't exist.</summary>
     IReadOnlyList<string> ListFiles(string directory);
 
+    /// <summary>
+    /// The paths of the directories directly in <paramref name="directory"/>, leaving out symbolic
+    /// links and junctions, so walking a tree can't loop; empty when it doesn't exist.
+    /// </summary>
+    IReadOnlyList<string> ListDirectories(string directory);
+
     /// <summary>Renames a file. Fails if <paramref name="destination"/> already exists.</summary>
     void Move(string source, string destination);
 

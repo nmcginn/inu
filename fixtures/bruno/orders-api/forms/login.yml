@@ -1,0 +1,27 @@
+info:
+  name: Log in
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: http://localhost:8080/login
+  body:
+    type: form-urlencoded
+    data:
+      - name: user name
+        value: ada lovelace
+      - name: password
+        value: p@ss&word=*.-_~!
+      - name: remember
+        value: "true"
+        disabled: true
+      - name: city
+        value: Zürich 🐕
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -12,9 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M6, M14, and M19 are merged; M7 (`inu open`) is in review. CI tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M8, opening Bruno collections in the GUI.
-- Open PRs waiting on review: M7.
+- Current: M0 to M7, M14, and M19 are merged; M8 (opening Bruno collections in the GUI) is in review. CI tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M9, editing and saving collection requests, and saving history entries into a collection.
+- Open PRs waiting on review: M8.
+- **For the maintainer, M8:** the fixture collections in `fixtures/bruno` were written to the letter of Bruno's November 2026 serializer (`@usebruno/filestore` 0.15.0), not saved by Bruno itself; the session couldn't run it. Opening `fixtures/bruno/orders-api` in that Bruno and saving each request unchanged should leave `git diff` empty, and M9's byte-for-byte round trip leans on that. Decision 83 lists where INU's send differs from Bruno's on purpose (curl's default headers, duplicate headers kept); each tab says what Bruno would do that INU doesn't.
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
 - No questions are open. The maintainer answered M6's and M19's (decisions 76 to 79).
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. Any CI run's **Artifacts** section has `inu-win-x64`, `inu-osx-arm64`, and `inu-osx-x64`; the README says how to open them unsigned.
@@ -32,18 +33,6 @@ None right now.
 ---
 
 ## Open
-
-### M8: Bruno collections (read)
-
-- [ ] **Open a Bruno collection in the GUI, then browse and send its requests.**
-  *Needs:* M4.
-  *Decided (decision 43):* Bruno's OpenCollection YAML, read through a collection-format interface that `.bru` (M15) implements later.
-
-  *Acceptance:*
-  - Every fixture collection parses. Fixtures are pinned to a named Bruno version.
-  - Unknown blocks are kept in the model.
-  - A malformed file gives a located error (file and line) instead of a crash.
-  - A collection of 2,000 requests opens with no UI-thread stall over 50 ms.
 
 ### M9: Bruno collections (write), and saving from history
 
@@ -143,6 +132,7 @@ None right now.
 
 ## Done
 
+- M8 Bruno collections (read): a hand-written YAML reader with located errors and the source kept; OpenCollection YAML read with Bruno 3's rules and walk (plain values as JavaScript makes them, `seq` order, ignore lists), files that can't be read as rows with file, line, and column, unknown blocks kept as written; `CollectionRequestPreparer` (inherited headers as rows, Bruno's Content-Types, form, GraphQL, and file bodies, path parameters, settings, a note for each thing INU doesn't apply); a Collections sidebar of the rows in view, reopened at start; `fixtures/bruno` (82–85).
 - M7 `inu open`: `inu open [id]` hands an entry (the latest without an id) to the running INU over `Inu.Core.Handoff`'s pipe, `open <id>\n` answered `ok\n` and nothing else accepted, or starts INU with `--open <id>` (`..\INU.exe` through the shell on Windows, `open -a INU --args` on macOS); the GUI listens on `inu-<user>` on Windows and `inu.sock` in the history directory elsewhere, one listener per user with the second taking over when the first closes, and opens the entry in a selected tab, restored and in front; an architecture rule that only the handoff uses pipes (81).
 - M6 Release builds and footprint harness: a CI `release` job per platform (linux-x64, win-x64, osx-arm64, osx-x64) that tests, publishes with zero AOT warnings, packages, measures, and attaches the archive; `INU` with `inu` in `bin/`, and `INU.app` with it in `Contents/MacOS/bin`, ad-hoc signed; `scripts/publish-aot.sh` and `package.sh`, `make package` and `make footprint`; `bench/Inu.Footprint` and `INU --footprint`, with baselines per platform and a 15% gate; decision 42's UTF-8 code page; the built `inu` tested on a real Windows console through ConPTY; the suite passing on Windows and macOS (LF checkouts, platform separators in `HistoryLocation`); the stall tests' probe warm-up and their bar on shared runners, and what CI allows on slow runners (72–79).
 - M19 Response bodies over 8 MB in a temporary file: `MessageBody` (bytes or a file read by offset), the engine's 8 MB `BodyBuffer` in pooled segments, decoding a part at a time, `TempFileFailed`, files unlinked at once (delete-on-close on Windows) with leftovers swept at start, the CLI streaming to stdout and `-o` and pretty-printing in two passes, history hashing and copying in parts and reading bodies over 8 MB from their files, the GUI's response owning its body until nothing reads it, `JsonFormatter` over chunks, "Load full" capped at 8 MB (69–71).

@@ -1,0 +1,18 @@
+opencollection: 1.0.0
+
+info:
+  name: Orders API
+  version: "1"
+
+request:
+  headers:
+    - name: X-Client
+      value: inu-fixtures
+    - name: X-Debug
+      value: "1"
+      disabled: true
+  variables:
+    - name: apiVersion
+      value: v2
+bundled: false
+extensions: {}

@@ -1,0 +1,3 @@
+info:
+  name: A .yaml file, which Bruno doesn't read as a request
+  type: http

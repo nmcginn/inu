@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Inu.Core;
+using Inu.Core.Collections;
 using Inu.Core.Handoff;
 using Inu.Core.History;
 using Inu.Core.Http;
@@ -28,6 +29,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         var store = services.History is { } options ? new HistoryStore(options) : null;
         History = new HistoryViewModel(store, services.Unavailable, services.Time, services.HistoryPollInterval);
         Settings = new SettingsViewModel(services.Settings);
+        Collections = new CollectionsViewModel(services.Folders, services.CollectionFiles, Settings.SaveOpenCollections);
         Tabs = [new RequestTabViewModel(this)];
         SelectedTab = Tabs[0];
     }
@@ -37,6 +39,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     public HistoryViewModel History { get; }
 
     public SettingsViewModel Settings { get; }
+
+    public CollectionsViewModel Collections { get; }
+
+    /// <summary>Reopening last session's collections, started once settings are loaded; for tests.</summary>
+    internal Task RestoringCollections { get; private set; } = Task.CompletedTask;
 
     public ObservableCollection<RequestTabViewModel> Tabs { get; }
 
@@ -49,7 +56,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         newValue?.IsSelected = true;
     }
 
-    /// <summary>Why the last history entry couldn't be opened.</summary>
+    /// <summary>Why the last history entry or collection request couldn't be opened.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenError))]
     public partial string? OpenError { get; set; }
@@ -93,6 +100,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         await Settings.LoadAsync().ConfigureAwait(true);
+        if (Settings.OpenCollections.Count > 0)
+        {
+            // In the background: an entry INU was started to open shouldn't wait for a large collection.
+            RestoringCollections = Collections.RestoreAsync(Settings.OpenCollections);
+        }
+
         if (openId is not null)
         {
             await OpenHistoryIdAsync(openId).ConfigureAwait(true);
@@ -274,6 +287,58 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
     }
 
+    /// <summary>
+    /// A collection row was chosen: a folder opens or closes, and a request opens in a tab, ready
+    /// to send. A request already open, and not sending, is selected instead of opened twice.
+    /// </summary>
+    [RelayCommand]
+    private async Task OpenCollectionRowAsync(CollectionRowViewModel? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        if (row.IsExpandable)
+        {
+            Collections.Toggle(row);
+            return;
+        }
+
+        if (row.Item is not CollectionRequest request)
+        {
+            return;
+        }
+
+        var existing = Tabs.FirstOrDefault(t => t.CollectionPath == request.Path && !t.IsSending);
+        if (existing is not null)
+        {
+            SelectedTab = existing;
+            return;
+        }
+
+        var files = _services.CollectionFiles;
+        var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(row.Collection, request, files, CancellationToken.None)).ConfigureAwait(true);
+        if (prepared.Request is null)
+        {
+            OpenError = prepared.Error;
+            return;
+        }
+
+        OpenError = null;
+        var tab = await RequestTabViewModel.FromCollectionAsync(this, prepared.Request, request.Path).ConfigureAwait(true);
+        if (SelectedTab is { } current && IsUntouched(current))
+        {
+            Tabs[Tabs.IndexOf(current)] = tab;
+        }
+        else
+        {
+            Tabs.Add(tab);
+        }
+
+        SelectedTab = tab;
+    }
+
     public async ValueTask DisposeAsync()
     {
         foreach (var tab in Tabs.Where(t => t.SendCancelCommand.CanExecute(null)))
@@ -304,5 +369,5 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     }
 
     private static bool IsUntouched(RequestTabViewModel tab) =>
-        tab.HistoryId is null && !tab.HasResponse && !tab.IsSending && string.IsNullOrEmpty(tab.Url) && tab.Body.TextLength == 0;
+        tab.HistoryId is null && tab.CollectionPath is null && !tab.HasResponse && !tab.IsSending && string.IsNullOrEmpty(tab.Url) && tab.Body.TextLength == 0;
 }

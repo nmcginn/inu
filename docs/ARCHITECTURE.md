@@ -67,7 +67,16 @@ src/
       HistoryLocation.cs    #     the platform data directory
       HistoryIds.cs         #     what an id looks like (1 to 32 of 0-9a-f), checked before an id from outside is used
       HistoryRecord.cs, HistoryEntry.cs, HistoryQueries.cs, HistoryStoreOptions.cs, HistoryNames.cs
-                            #   (planned: Bruno I/O M8, variables M10, GraphQL schema logic M12)
+    Collections/            #   Bruno collections (decisions 43, 82, 83):
+      ICollectionFormat.cs  #     a format on disk, and CollectionFormats: open a directory in whichever it's in
+      CollectionModel.cs    #     CollectionTree, folders, requests, broken files with file/line/column, unknown blocks
+      CollectionRequestPreparer.cs  # a request and its folders -> PreparedRequest: rows, body bytes, options, notes;
+                            #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it
+      Yaml/                 #     the hand-written YAML reader: nodes with positions, the kept source, located errors;
+                            #     YamlCoreSchema, plain values as JavaScript's String() makes them
+      OpenCollection/       #     OpenCollectionFormat (the walk, Bruno's order and ignore rules) and
+                            #     OpenCollectionReader (request, folder.yml, opencollection.yml)
+                            #   (planned: .bru M15, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
     CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working and temporary
@@ -100,6 +109,7 @@ src/
                             #   settings, save dialog;
                             #   tests pass their own
     SaveFilePicker.cs       #   ISaveFilePicker and the platform's save dialog
+    FolderPicker.cs         #   IFolderPicker and the platform's folder dialog, for opening a collection
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
       MainWindowViewModel.cs  # tabs, opening history entries (from the sidebar, --open, or the inu open listener it
                               # starts), saving each send (the tabs' ISendHost)
@@ -110,8 +120,10 @@ src/
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
                               # its body came from, disposed once nothing reads it (decision 69)
       HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
+      CollectionsViewModel.cs # open collections as a flat list of the rows in view, expanded by path; opening off the
+                              # UI thread; reopened at start from settings (decisions 84, 85)
       SettingsViewModel.cs    # the settings flyout over SettingsStore
-    Views/                  #   MainWindow (sidebar, tab strip, one kept view per tab), RequestTabView (and its paste
+    Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68)
 tests/
@@ -125,7 +137,8 @@ tests/
   Inu.ConsoleProbe/         # plays the user's shell on a Windows console: sets its code page, runs inu, reports it after
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency);
-                            #   Bodies/: every awkward body CLAUDE.md lists, charsets, hex, the formatter and its limits
+                            #   Bodies/: every awkward body CLAUDE.md lists, charsets, hex, the formatter and its limits;
+                            #   Collections/: the YAML reader, every fixtures/bruno collection, prepared requests on /echo
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT);
                             #   on Windows, the built inu on a real console through WindowsPseudoConsole (ConPTY):
@@ -135,6 +148,7 @@ tests/
                             #   /echo, the sidebar fed by Inu.HistoryProbe in another process, settings, keyboard;
                             #   DispatcherStallProbe and the stall tests, which run alone (decision 62); the response
                             #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
+                            #   collections opened, browsed, and sent (CollectionTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
@@ -155,7 +169,8 @@ bench/
   footprint/<rid>.json      # the committed baselines, one per platform CI builds (decision 73)
 fixtures/
   curl/                     # argv per shell (bash, pwsh 7.3, Windows PowerShell 5.1, cmd) -> expected request; README.md
-                            # (planned) bruno/ (M8)
+  bruno/                    # OpenCollection YAML collections pinned to Bruno's Nov 2026 serializer: Bruno's own shape,
+                            # hand-edited, broken, a broken root, and a .bru one; checked out byte for byte; README.md
 ```
 
 ## The rule
@@ -188,8 +203,8 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **`inu open` handoff:** a real pipe per test (`HandoffPipes.UniqueEndpoint`, never the user's own): ids delivered and acknowledged, malformed and oversized messages dropped with the listener still answering, a silent client timed out, a stuck GUI reported, a second listener refused, a stale socket file replaced; the CLI in-process with the launch recorded, each platform's launch command built on every platform, and a stand-in script started for real on macOS and Linux; the GUI headless, with the entry opened in a selected tab and a minimised window restored.
-- **Collections:** golden round-trip tests over `fixtures/bruno`; output must equal input byte for byte, including blocks INU doesn't understand.
-- **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry) under a dispatcher-stall probe and fail if the UI thread is blocked for 50 ms or more (decision 62); a new slow path gets a stall test of its own.
+- **Collections:** every collection in `fixtures/bruno` opens, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte. From M9, golden round-trip tests: output must equal input byte for byte, including those blocks.
+- **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry, a 2,000-request collection) under a dispatcher-stall probe and fail if the UI thread is blocked for 50 ms or more (decision 62); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.
 - **Performance:** BenchmarkDotNet for hot paths; the footprint harness (`bench/Inu.Footprint`) launches both packaged AOT binaries, measures size, cold send, cold start, and working set, and fails on a regression of more than 15% (and more than a noise floor) over `bench/footprint/<rid>.json` (decision 73).

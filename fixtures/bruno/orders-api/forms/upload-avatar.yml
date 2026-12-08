@@ -1,0 +1,25 @@
+info:
+  name: Upload avatar
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: http://localhost:8080/avatar
+  body:
+    type: multipart-form
+    data:
+      - name: caption
+        type: text
+        value: me
+      - name: file
+        type: file
+        value:
+          - data/avatar.bin
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

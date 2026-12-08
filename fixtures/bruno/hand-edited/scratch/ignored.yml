@@ -1,0 +1,6 @@
+info:
+  name: Ignored by extensions.bruno.ignore
+  type: http
+http:
+  method: GET
+  url: http://localhost:8080/scratch

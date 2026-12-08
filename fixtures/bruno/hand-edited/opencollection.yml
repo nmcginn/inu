@@ -1,0 +1,12 @@
+# Edited by hand, and kept in git.
+opencollection: 1.0.0
+info:
+  name: "Hand edited"
+x-owner:                 # a block Bruno doesn't write
+  team: payments
+  oncall: [alice, bob]
+extensions:
+  bruno:
+    ignore:
+      - scratch
+      - node_modules

@@ -1,0 +1,7 @@
+info:
+  name: Ticker
+  type: websocket
+  seq: 1
+
+websocket:
+  url: ws://localhost:8080/ticker

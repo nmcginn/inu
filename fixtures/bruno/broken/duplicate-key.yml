@@ -1,0 +1,7 @@
+info:
+  name: Duplicate
+  type: http
+
+http:
+  method: GET
+  method: POST

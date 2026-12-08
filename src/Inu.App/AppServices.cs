@@ -30,6 +30,12 @@ public sealed record AppServices
     /// <summary>Asks where to save a response body: the platform's dialog, or a test's answer.</summary>
     public ISaveFilePicker? SaveFiles { get; init; }
 
+    /// <summary>Asks which collection folder to open: the platform's dialog, or a test's answer.</summary>
+    public IFolderPicker? Folders { get; init; }
+
+    /// <summary>How collections are read from disk (decision 50); tests may hand in a disk that fails.</summary>
+    public IFileSystem CollectionFiles { get; init; } = new PhysicalFileSystem();
+
     /// <summary>
     /// Where the window listens for <c>inu open</c> (decision 81): the user's own endpoint, the same
     /// one the CLI works out; a fresh one in tests; <c>null</c> to not listen at all.
@@ -60,6 +66,7 @@ public sealed record AppServices
                 Spill = spill,
                 Time = time,
                 SaveFiles = new StorageSaveFilePicker(),
+                Folders = new StorageFolderPicker(),
                 OpenEndpoint = openEndpoint,
                 Unavailable = $"INU can't tell where to keep history because {variable} isn't set. Requests still send; set {variable} and restart INU to keep them.",
             };
@@ -71,6 +78,7 @@ public sealed record AppServices
             Spill = spill,
             Time = time,
             SaveFiles = new StorageSaveFilePicker(),
+            Folders = new StorageFolderPicker(),
             OpenEndpoint = openEndpoint,
             History = new HistoryStoreOptions { Directory = directory, FileSystem = fileSystem },
             Settings = new SettingsStore(directory, fileSystem),
