@@ -15,7 +15,6 @@ Update this at the end of every session.
 - Current: M0 to M7, M14, and M19 are merged; M8 (opening Bruno collections in the GUI) is in review. CI tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
 - Next up: M9, editing and saving collection requests, and saving history entries into a collection.
 - Open PRs waiting on review: M8.
-- **For the maintainer, M8:** the fixture collections in `fixtures/bruno` were written to the letter of Bruno's November 2026 serializer (`@usebruno/filestore` 0.15.0), not saved by Bruno itself; the session couldn't run it. Opening `fixtures/bruno/orders-api` in that Bruno and saving each request unchanged should leave `git diff` empty, and M9's byte-for-byte round trip leans on that. Decision 83 lists where INU's send differs from Bruno's on purpose (curl's default headers, duplicate headers kept); each tab says what Bruno would do that INU doesn't.
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
 - No questions are open. The maintainer answered M6's and M19's (decisions 76 to 79).
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. Any CI run's **Artifacts** section has `inu-win-x64`, `inu-osx-arm64`, and `inu-osx-x64`; the README says how to open them unsigned.
@@ -167,4 +166,5 @@ The loop never starts these on its own. The maintainer moves one into **Open** t
 - Extracting response values into variables (`{{login.body.token}}`)
 - A collection runner for CI (`inu run` over a folder, with assertions)
 - A TUI front end over the same Core (Terminal.Gui v2)
+- A setting for whether the GUI reopens last session's collections at start (it always does since M8, decisions 84 and 86)
 - Themes, a high-contrast mode, and shiba mascot states for loading, error, and empty (the artwork is in `assets/mascot/`, decision 65)

@@ -4,7 +4,7 @@ Collections in Bruno's OpenCollection YAML format (decision 43), for M8's readin
 
 **Pinned to:** the YAML that `@usebruno/filestore` 0.15.0 writes, the serializer that `@usebruno/cli` 4.4.0 and the Bruno app released alongside it on 24 November 2026 use. Its writer is the `yaml` 2.9.1 library with `lineWidth: 0`, `indent: 2`, plain strings where they can be plain, a blank line before each top-level block, sequences indented under their key, and `|-`, `|`, or `|+` blocks for text with newlines. The reading rules INU follows (defaults, which keys mean what, how plain numbers become text) are that version's `parseItem`, `parseFolder`, and `parseCollection`, and its CLI's collection walk (decision 82).
 
-**How they were made, and what to check.** `orders-api/` was written by hand, to the letter of filestore 0.15.0's `stringify*` source, because the session that wrote it couldn't run Bruno. Opening it in that Bruno and saving each request unchanged should leave `git diff` empty; if it doesn't, Bruno's output is the truth, and the fixture should be replaced with what Bruno wrote.
+**How they were made.** `orders-api/` was written by hand, to the letter of filestore 0.15.0's `stringify*` source, because the session that wrote it couldn't run Bruno. The maintainer then opened it in Bruno and saved every request: nothing changed on disk (decision 86). Bruno showed an unknown error on the gRPC request, `realtime/orders-stream.yml`, which isn't looked into yet; INU doesn't send gRPC. If Bruno's output ever differs from a fixture, Bruno's output is the truth.
 
 | Collection | What it holds |
 |---|---|
