@@ -237,7 +237,9 @@ public sealed partial class ResponseViewModel : ObservableObject
     {
         if (IsReleased && _readers.Count == 0)
         {
+            var __c = Stopwatch.StartNew();
             _owner?.Dispose();
+            System.Console.Error.WriteLine($"EXPERIMENT owner dispose {__c.Elapsed.TotalMilliseconds:0.0} ms (had owner: {_owner is not null})");
             _owner = null;
         }
     }
