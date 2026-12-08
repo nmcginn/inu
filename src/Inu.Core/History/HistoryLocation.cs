@@ -23,7 +23,8 @@ public static class HistoryLocation
     /// <summary>
     /// <c>%LOCALAPPDATA%\INU</c> on Windows, <c>~/Library/Application Support/INU</c> on macOS, and on
     /// Linux (a development platform, not a target) <c>$XDG_DATA_HOME/inu</c>, else <c>~/.local/share/inu</c>.
-    /// <c>null</c> when the environment doesn't say where home is.
+    /// <c>null</c> when the environment doesn't say where home is. Joined with that platform's
+    /// separator, not the running one's, so the answer doesn't depend on where it's asked.
     /// </summary>
     public static string? DefaultDirectory(HostPlatform platform, Func<string, string?> getEnvironmentVariable)
     {
@@ -33,17 +34,29 @@ public static class HistoryLocation
         switch (platform)
         {
             case HostPlatform.Windows:
-                return Set("LOCALAPPDATA") is { } local ? Path.Join(local, "INU") : null;
+                return Set("LOCALAPPDATA") is { } local ? Join('\\', local, "INU") : null;
             case HostPlatform.MacOS:
-                return Set("HOME") is { } home ? Path.Join(home, "Library", "Application Support", "INU") : null;
+                return Set("HOME") is { } home ? Join('/', home, "Library", "Application Support", "INU") : null;
             default:
                 // The XDG spec says a relative XDG_DATA_HOME is invalid and is ignored.
                 if (Set("XDG_DATA_HOME") is { } data && data.StartsWith('/'))
                 {
-                    return Path.Join(data, "inu");
+                    return Join('/', data, "inu");
                 }
 
-                return Set("HOME") is { } linuxHome ? Path.Join(linuxHome, ".local", "share", "inu") : null;
+                return Set("HOME") is { } linuxHome ? Join('/', linuxHome, ".local", "share", "inu") : null;
         }
+    }
+
+    /// <summary>Like <see cref="Path.Join(string, string)"/>, with the target platform's separator.</summary>
+    private static string Join(char separator, string first, params string[] rest)
+    {
+        var path = first.TrimEnd(separator);
+        foreach (var part in rest)
+        {
+            path += separator + part;
+        }
+
+        return path;
     }
 }

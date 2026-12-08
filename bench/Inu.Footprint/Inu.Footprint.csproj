@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The footprint harness (decision 73): runs the packaged, AOT-compiled `inu` and INU against a
+       loopback server and measures them from outside, as PLAN §4.9 defines its budgets. Never
+       shipped. `make footprint` runs it; CI runs it on every platform it builds. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The loopback Kestrel server the tests use (decision 15). -->
+    <ProjectReference Include="..\..\tests\Inu.Testing\Inu.Testing.csproj" />
+  </ItemGroup>
+</Project>

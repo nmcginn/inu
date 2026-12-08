@@ -32,29 +32,66 @@ jobs:
 
       - run: make check
 
-      # NativeAOT needs clang and zlib headers; ubuntu-latest ships both.
-      - run: make publish-aot
-
-  platforms:
+  # Decision 72: the release builds, on the platform each targets because NativeAOT can't build for
+  # another operating system. Each one runs the test suite where Linux can't stand in for it, builds
+  # both binaries with zero AOT warnings, lays them out as an install, measures them against PLAN
+  # §4.9 and the committed baseline (failing on a regression of more than 15%, decision 16), and
+  # attaches the archive and the footprint report to the run. Unsigned (decision 44).
+  release:
+    name: release (${{ matrix.rid }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, rid: win-x64 }
-          - { os: macos-latest, rid: osx-arm64 }
-          - { os: macos-15-intel, rid: osx-x64 }
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: win-x64, os: windows-latest }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
+
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - run: dotnet build Inu.slnx -warnaserror
-      - run: dotnet test Inu.slnx --no-build --logger "console;verbosity=normal"
-        continue-on-error: true
-      - run: dotnet publish src/Inu.Cli -c Release -r ${{ matrix.rid }} -o out/cli
-        shell: bash
-      - run: dotnet publish src/Inu.App -c Release -r ${{ matrix.rid }} -o out/app
-        shell: bash
-      - run: ls -la out/cli out/app
-        shell: bash
+
+      # The check job runs the suite on Linux. One test project at a time (-m:1), so another
+      # assembly's 200 MB tests don't share the CPU with the timing and UI-stall tests.
+      - name: Test on ${{ runner.os }}
+        if: runner.os != 'Linux'
+        continue-on-error: true # WIP-REMOVE: gathering data
+        run: |
+          dotnet build Inu.slnx -warnaserror
+          dotnet test Inu.slnx --no-build -m:1
+
+      # NativeAOT needs clang and zlib headers on Linux (ubuntu-latest ships both), the Xcode
+      # command-line tools on macOS, and the C++ build tools on Windows; the runners have them all.
+      - name: Publish (NativeAOT, zero warnings)
+        run: scripts/publish-aot.sh ${{ matrix.rid }}
+
+      - name: Package
+        run: scripts/package.sh ${{ matrix.rid }}
+
+      # The GUI needs a display; Linux runners have none, so it gets a virtual one.
+      - name: Footprint
+        run: >-
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+          dotnet run -c Release --project bench/Inu.Footprint --
+          --package artifacts/package/${{ matrix.rid }} --rid ${{ matrix.rid }}
+          --baseline bench/footprint/${{ matrix.rid }}.json --out artifacts/footprint/${{ matrix.rid }}
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: inu-${{ matrix.rid }}
+          path: artifacts/package/inu-*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: footprint-${{ matrix.rid }}
+          path: artifacts/footprint/${{ matrix.rid }}
+          if-no-files-found: ignore

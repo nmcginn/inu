@@ -4,18 +4,20 @@ using System.Text;
 using Inu.Core.History;
 using Inu.Core.Http;
 
-// inu-history-probe write <directory> <tag> <count>
-//   Saves <count> entries as fast as it can. Any failed save is printed to stderr, exit 1.
+// inu-history-probe write <directory> <tag> <count> [maxEntries]
+//   Saves <count> entries as fast as it can, pruning to [maxEntries] if given. Any failed save is
+//   printed to stderr, exit 1.
 // inu-history-probe read <directory> <expected> <timeoutMs>
 //   Lists every entry until there are <expected>, printing each distinct count seen on one
 //   line. Exit 1 on a failed read, a count that went down, or the timeout.
-if (args.Length != 4)
+if (args.Length != 4 && !(args.Length == 5 && args[0] == "write"))
 {
-    Console.Error.WriteLine("usage: write <dir> <tag> <count> | read <dir> <expected> <timeoutMs>");
+    Console.Error.WriteLine("usage: write <dir> <tag> <count> [maxEntries] | read <dir> <expected> <timeoutMs>");
     return 2;
 }
 
-var store = new HistoryStore(new HistoryStoreOptions { Directory = args[1] });
+var options = new HistoryStoreOptions { Directory = args[1] };
+var store = new HistoryStore(args.Length == 5 ? options with { MaxEntries = int.Parse(args[4], CultureInfo.InvariantCulture) } : options);
 
 if (args[0] == "write")
 {

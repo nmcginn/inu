@@ -1,0 +1,8 @@
+# Every text file is checked out with LF line endings on every platform (decision 72). C# raw
+# string literals take their line endings from the source file, so a Windows checkout with CRLF
+# would build an `inu` whose help text has carriage returns in it.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
