@@ -1,0 +1,283 @@
+using System.Text;
+using Inu.Core.History;
+using Inu.Core.Http;
+
+namespace Inu.Core.Collections;
+
+/// <summary>
+/// A history entry as a new collection request (decision 91), the notes a person should read
+/// about it, and the secret values left out of it.
+/// </summary>
+/// <param name="SecretValues">
+/// Each variable written in place of a secret header's value, and that value. Kept in memory only,
+/// so the saved request can be compared with the one sent; never written anywhere.
+/// </param>
+public sealed record PromotedRequest(NewHttpRequest Request, IReadOnlyList<string> Notes, IReadOnlyDictionary<string, string> SecretValues);
+
+/// <summary>A promoted request, or why the entry can't be saved into a collection.</summary>
+public sealed record PromoteResult(PromotedRequest? Promoted, string? Error);
+
+/// <summary>
+/// Turns the request a history entry sent into a request file's contents, keeping every byte that
+/// a collection file can keep (decision 91):
+/// <list type="bullet">
+/// <item>The headers INU adds to every collection request anyway (<c>Host</c> for the URL,
+/// <c>User-Agent</c>, <c>Accept: */*</c>, and the body type's own <c>Content-Type</c>) are left out
+/// where they were sent in the place INU would add them, so the file isn't pinned to one host or
+/// one version of INU; anywhere else, they are written as rows, to keep the order sent. A
+/// <c>Content-Length</c> that fits the body is always left out.</item>
+/// <item>The body type is the one whose bytes are exactly the bytes sent: a form when the body
+/// encodes back to itself, JSON, XML, or SPARQL by its <c>Content-Type</c>, otherwise text.</item>
+/// <item>The value of <c>Authorization</c>, <c>Proxy-Authorization</c>, and <c>Cookie</c> becomes a
+/// variable reference, never plain text (decision 51).</item>
+/// </list>
+/// </summary>
+public static class HistoryPromotion
+{
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    public static PromoteResult Promote(HistoryEntry entry, string name, int seq)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(name);
+        var request = entry.Request;
+        var options = entry.Options;
+        if (request.Body.Missing)
+        {
+            return Failed($"entry {entry.Id}'s request body was kept in a file beside the history database, and that file is gone, so the request can't be saved as it was sent.");
+        }
+
+        if (request.Body.Truncated)
+        {
+            return Failed($"entry {entry.Id}'s request body was over 8 MB, and history kept only its first 8 MB, so the request can't be saved as it was sent. Set INU_HISTORY_FULL_BODIES=1 and send it again to keep the whole body.");
+        }
+
+        var bodyBytes = request.Body.Content.ReadAll();
+        string bodyText;
+        try
+        {
+            bodyText = StrictUtf8.GetString(bodyBytes.Span);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Failed($"entry {entry.Id}'s request body isn't UTF-8 text ({bodyBytes.Length:N0} bytes), and a collection file holds a body as text. Binary bodies can't be saved into a collection yet.");
+        }
+
+        var notes = new List<string>();
+        var headers = request.Headers.ToList();
+        var contentType = headers.FirstOrDefault(h => h.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)).Value;
+        var body = ChooseBody(bodyText, contentType);
+
+        LeaveOutDefaults(headers, request.Url, bodyBytes.Length, BodyContentType(body));
+
+        var secrets = new Dictionary<string, string>(StringComparer.Ordinal);
+        var rows = new List<CollectionHeader>();
+        foreach (var header in headers)
+        {
+            if (!SensitiveHeaders.Default.Contains(header.Name))
+            {
+                rows.Add(new CollectionHeader(header.Name, header.Value, true));
+                continue;
+            }
+
+            var variable = VariableFor(header.Name, secrets);
+            secrets[variable] = header.Value;
+            rows.Add(new CollectionHeader(header.Name, "{{" + variable + "}}", true));
+            notes.Add($"{header.Name} is saved as {{{{{variable}}}}}, not its value. Set {variable} in an environment to send it.");
+        }
+
+        NoteVariableLookalikes(request.Url, headers, bodyText, notes);
+        NoteOptions(entry, notes);
+
+        return new PromoteResult(
+            new PromotedRequest(
+                new NewHttpRequest
+                {
+                    Name = name,
+                    Seq = seq,
+                    Method = request.Method,
+                    Url = request.Url,
+                    Headers = rows,
+                    Body = body,
+                    // The URL went out as written; Bruno's encoding could change it.
+                    EncodeUrl = false,
+                    TimeoutMs = options.TimeoutMs ?? 0,
+                    FollowRedirects = options.FollowRedirects,
+                    MaxRedirects = options.MaxRedirects,
+                },
+                notes,
+                secrets),
+            null);
+    }
+
+    private static PromoteResult Failed(string error) => new(null, error);
+
+    /// <summary>The body type whose bytes, as Bruno and INU send it, are exactly <paramref name="text"/>.</summary>
+    private static CollectionBody ChooseBody(string text, string? contentType)
+    {
+        if (text.Length == 0)
+        {
+            return CollectionBody.None;
+        }
+
+        var mediaType = (contentType ?? "").Split(';')[0].Trim();
+        if (mediaType.Equals("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase) && FormFields(text) is { } fields)
+        {
+            return new CollectionBody(CollectionBodyKind.FormUrlEncoded) { Fields = fields };
+        }
+
+        var kind = MediaTypes.IsJson(contentType) ? CollectionBodyKind.Json
+            : mediaType.Equals("application/sparql-query", StringComparison.OrdinalIgnoreCase) ? CollectionBodyKind.Sparql
+            : mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase) || mediaType.Equals("text/xml", StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+xml", StringComparison.OrdinalIgnoreCase) ? CollectionBodyKind.Xml
+            : CollectionBodyKind.Text;
+        return new CollectionBody(kind) { Data = text };
+    }
+
+    /// <summary>
+    /// The fields of a form body, when <see cref="FormUrlEncoding"/> writes them back as exactly
+    /// <paramref name="text"/>; otherwise <c>null</c>, and the body is saved as text.
+    /// </summary>
+    private static List<CollectionFormField>? FormFields(string text)
+    {
+        var fields = new List<CollectionFormField>();
+        foreach (var pair in text.Split('&'))
+        {
+            var equals = pair.IndexOf('=', StringComparison.Ordinal);
+            var name = equals < 0 ? pair : pair[..equals];
+            var value = equals < 0 ? "" : pair[(equals + 1)..];
+            if (Decode(name) is not { } decodedName || Decode(value) is not { } decodedValue)
+            {
+                return null;
+            }
+
+            fields.Add(new CollectionFormField(decodedName, decodedValue, true));
+        }
+
+        return FormUrlEncoding.Encode(fields.Select(f => (f.Name, f.Value))) == text ? fields : null;
+    }
+
+    private static string? Decode(string encoded)
+    {
+        try
+        {
+            return Uri.UnescapeDataString(encoded.Replace('+', ' '));
+        }
+        catch (UriFormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The <c>Content-Type</c> INU and Bruno add for <paramref name="body"/> when no row names one.</summary>
+    private static string? BodyContentType(CollectionBody body) => body.Kind switch
+    {
+        CollectionBodyKind.Json => "application/json",
+        CollectionBodyKind.Text => "text/plain",
+        CollectionBodyKind.Xml => "application/xml",
+        CollectionBodyKind.Sparql => "application/sparql-query",
+        CollectionBodyKind.FormUrlEncoded => "application/x-www-form-urlencoded",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Takes out the headers a collection request gets anyway, where they were sent in the place
+    /// <see cref="CollectionRequestPreparer"/> puts them: <c>Host</c>, <c>User-Agent</c>, and
+    /// <c>Accept</c> leading, in that order, and the body's own <c>Content-Type</c> straight after
+    /// <c>Content-Length</c> at the end; and every <c>Content-Length</c> that fits the body.
+    /// </summary>
+    private static void LeaveOutDefaults(List<HttpHeader> headers, string url, int bodySizeBytes, string? bodyContentType)
+    {
+        bool Is(int index, string name, string? value) =>
+            index >= 0 && index < headers.Count && headers[index].Name == name && headers[index].Value == value
+            && headers[index].Separator == HttpHeader.DefaultSeparator;
+
+        var authority = RequestUrl.TryParse(url, out var parsed, out _) ? parsed.Authority : null;
+        // Each in turn, while it is the first header left: the preparer puts any it isn't given first.
+        foreach (var (name, value) in new[] { ("Host", authority), ("User-Agent", RequestDefaults.UserAgent), ("Accept", "*/*") })
+        {
+            if (Is(0, name, value))
+            {
+                headers.RemoveAt(0);
+            }
+        }
+
+        // Content-Type is left out only when nothing else names it: the preparer adds it only then.
+        var last = headers.Count - 1;
+        if (bodySizeBytes > 0 && bodyContentType is not null && Is(last, "Content-Type", bodyContentType) && Is(last - 1, "Content-Length", Length(bodySizeBytes))
+            && headers.Count(h => h.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) == 1)
+        {
+            headers.RemoveAt(last);
+        }
+
+        // Content-Length is framing: a row would go stale the first time someone edits the body, so
+        // one that fits the body is always left to follow it, and a change of order is reported.
+        headers.RemoveAll(h => h.Name == "Content-Length" && h.Value == Length(bodySizeBytes) && h.Separator == HttpHeader.DefaultSeparator);
+    }
+
+    private static string Length(int bytes) => bytes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary><c>authorization</c>, <c>proxyAuthorization</c>, <c>cookie</c>; a second of the same, <c>cookie2</c>.</summary>
+    private static string VariableFor(string headerName, Dictionary<string, string> taken)
+    {
+        var parts = headerName.Split('-', StringSplitOptions.RemoveEmptyEntries);
+        var name = string.Concat(parts.Select((p, i) => i == 0 ? p.ToLowerInvariant() : char.ToUpperInvariant(p[0]) + p[1..].ToLowerInvariant()));
+        var variable = name;
+        for (var n = 2; taken.ContainsKey(variable); n++)
+        {
+            variable = name + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return variable;
+    }
+
+    /// <summary>Text that Bruno, and INU from M10, would read as a <c>{{variable}}</c>.</summary>
+    private static void NoteVariableLookalikes(string url, List<HttpHeader> headers, string body, List<string> notes)
+    {
+        var where = new List<string>();
+        if (url.Contains("{{", StringComparison.Ordinal))
+        {
+            where.Add("URL");
+        }
+
+        where.AddRange(headers.Where(h => !SensitiveHeaders.Default.Contains(h.Name) && h.Value.Contains("{{", StringComparison.Ordinal)).Select(h => $"{h.Name} header").Distinct());
+        if (body.Contains("{{", StringComparison.Ordinal))
+        {
+            where.Add("body");
+        }
+
+        if (where.Count > 0)
+        {
+            notes.Add($"Its {Join(where)} {(where.Count == 1 ? "has" : "have")} {{{{…}}}} in {(where.Count == 1 ? "it" : "them")}, which Bruno fills in from a variable. It was sent as written.");
+        }
+    }
+
+    /// <summary>How the entry was sent that a collection request can't say.</summary>
+    private static void NoteOptions(HistoryEntry entry, List<string> notes)
+    {
+        var options = entry.Options;
+        if (options.AllowInvalidCertificates)
+        {
+            notes.Add("It was sent accepting an invalid TLS certificate (-k). A collection request can't say that; Bruno sets it for the whole app.");
+        }
+
+        if (options.FollowRedirects && options.KeepMethodOnRedirect)
+        {
+            notes.Add("It followed redirects keeping its -X method on every hop, as curl does. A collection request follows them as a browser does: a 303, or a 301 or 302 after a body, becomes a GET.");
+        }
+
+        if (entry.Exchanges.Count > 0 && entry.Exchanges[0].Proxy is { } proxy)
+        {
+            notes.Add($"It was sent through the proxy at {proxy.Authority} ({proxy.SettingName}). A collection request doesn't name a proxy; Bruno and INU each use their own setting.");
+        }
+    }
+
+    /// <summary><c>A</c>, <c>A and B</c>, <c>A, B, and C</c>.</summary>
+    internal static string Join(IReadOnlyList<string> items) => items.Count switch
+    {
+        0 => "",
+        1 => items[0],
+        2 => $"{items[0]} and {items[1]}",
+        _ => string.Join(", ", items.Take(items.Count - 1)) + ", and " + items[^1],
+    };
+}

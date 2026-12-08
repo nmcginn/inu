@@ -1,0 +1,31 @@
+info:
+  name: Create user
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: http://localhost:8080/users?notify=true
+  headers:
+    - name: Authorization
+      value: "{{authorization}}"
+    - name: User-Agent
+      value: inu/0.1.0
+    - name: Accept
+      value: "*/*"
+    - name: x-dup
+      value: "1"
+    - name: X-DUP
+      value: "2"
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{"name":"Ada","tags":["admin","ops"]}'
+
+settings:
+  encodeUrl: false
+  timeout: 2500
+  followRedirects: true
+  maxRedirects: 50
+  forwardAuthorizationHeader: true

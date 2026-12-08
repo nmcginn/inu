@@ -72,10 +72,17 @@ src/
       CollectionModel.cs    #     CollectionTree, folders, requests, broken files with file/line/column, unknown blocks
       CollectionRequestPreparer.cs  # a request and its folders -> PreparedRequest: rows, body bytes, options, notes;
                             #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it
+      NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91)
+      HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, the body type whose bytes match,
+                            #     secrets as {{variables}}, notes for what a collection request can't say (decision 92)
+      CollectionSaver.cs    #     find the collection and folder, write a new file without replacing any, read it back,
+                            #     prepare it, and list every difference from the entry (decision 92)
       Yaml/                 #     the hand-written YAML reader: nodes with positions, the kept source, located errors;
-                            #     YamlCoreSchema, plain values as JavaScript's String() makes them
-      OpenCollection/       #     OpenCollectionFormat (the walk, Bruno's order and ignore rules) and
-                            #     OpenCollectionReader (request, folder.yml, opencollection.yml)
+                            #     YamlCoreSchema, plain values as JavaScript's String() makes them; YamlScalarWriter,
+                            #     a string as the yaml library Bruno uses writes it (decision 91)
+      OpenCollection/       #     OpenCollectionFormat (the walk, Bruno's order and ignore rules),
+                            #     OpenCollectionReader (request, folder.yml, opencollection.yml), and
+                            #     OpenCollectionWriter (a new request file, laid out as Bruno lays it out)
                             #   (planned: .bru M15, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
@@ -98,6 +105,7 @@ src/
     History/                #   `inu history` (decision 53), and how both commands open the store (CliHistory)
     Open/                   #   `inu open` (decision 81): OpenCommand checks the entry and hands it over; GuiLaunch
                             #     builds each platform's launch command (decision 26) and runs it
+    Save/                   #   `inu save` (decision 92): SaveCommand, arguments and output over Core's CollectionSaver
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
     Program.cs              #   startup
@@ -139,7 +147,8 @@ tests/
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency);
                             #   Bodies/: every awkward body CLAUDE.md lists, charsets, hex, the formatter and its limits;
-                            #   Collections/: the YAML reader, every fixtures/bruno collection, prepared requests on /echo
+                            #   Collections/: the YAML reader and writer, every fixtures/bruno collection, prepared
+                            #   requests on /echo
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT);
                             #   on Windows, the built inu on a real console through WindowsPseudoConsole (ConPTY):
@@ -171,7 +180,8 @@ bench/
 fixtures/
   curl/                     # argv per shell (bash, pwsh 7.3, Windows PowerShell 5.1, cmd) -> expected request; README.md
   bruno/                    # OpenCollection YAML collections pinned to Bruno's Nov 2026 serializer: Bruno's own shape,
-                            # hand-edited, broken, a broken root, and a .bru one; checked out byte for byte; README.md
+                            # hand-edited, broken, a broken root, a .bru one, and the files INU writes (saved/);
+                            # checked out byte for byte; README.md
 ```
 
 ## The rule
@@ -204,7 +214,7 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **`inu open` handoff:** a real pipe per test (`HandoffPipes.UniqueEndpoint`, never the user's own): ids delivered and acknowledged, malformed and oversized messages dropped with the listener still answering, a silent client timed out, a stuck GUI reported, a second listener refused, a stale socket file replaced; the CLI in-process with the launch recorded, each platform's launch command built on every platform, and a stand-in script started for real on macOS and Linux; the GUI headless, with the entry opened in a selected tab and a minimised window restored.
-- **Collections:** every collection in `fixtures/bruno` opens, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte. From M9, golden round-trip tests: output must equal input byte for byte, including those blocks.
+- **Collections:** every collection in `fixtures/bruno` opens, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte. Written files (M9): the writer against Bruno's own output and `fixtures/bruno/saved`, every string in an awkward corpus read back as itself, and `inu save` entries sent to `/echo` and compared byte for byte with the original send. Once requests are edited in place, golden round-trip tests: output must equal input byte for byte, including those blocks.
 - **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry, a 2,000-request collection) under a dispatcher-stall probe and fail if the UI thread is blocked for 50 ms or more (decision 62); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.

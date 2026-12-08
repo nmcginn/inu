@@ -12,11 +12,11 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, M19, and M20 are merged. CI tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M9, editing and saving collection requests, and saving history entries into a collection. M21's last acceptance line waits on Q1.
-- Open PRs waiting on review: M21, the 20 MB response's first display on Intel macOS: append slices sized to the machine, and the large-response stall tests opening their window before the probe starts (decision 90). It asks Q1.
+- Current: M0 to M8, M14, and M19 to M21 are merged (M21 with its last acceptance line waiting on Q1). CI tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M9's GUI half (editing and saving collection requests, create, rename, move, reload on external change, and "Save to collection"), once its CLI half is merged; until then M17 and M18, which don't need it.
+- Open PRs waiting on review: M9's first half, `inu save`: a history entry into a collection as a new request file written as Bruno writes it, secrets as variables, every difference from the entry listed (decisions 91, 92). It asks Q2, and asks the maintainer to check `fixtures/bruno/saved/` in Bruno.
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- One question is open, Q1: how CI should treat the Intel macOS runner's stall-test failures that profiling puts down to the runner (decision 90).
+- Two questions are open. Q1: how CI should treat the Intel macOS runner's stall-test failures that profiling puts down to the runner (decision 90). Q2: how to save a history entry whose body isn't text.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. Any CI run's **Artifacts** section has `inu-win-x64`, `inu-osx-arm64`, and `inu-osx-x64`; the README says how to open them unsigned.
 - For the maintainer, not blocking: the idle GUI is over the 120 MB budget on Apple silicon (122.8 and 126.2 MB on CI's runner, against 70 MB on Intel macOS and 80 MB on Windows) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL). Decision 23 names the Fluent theme as the first thing to try; the go/no-go run on a real Mac will say whether the runner's number holds.
 - For the maintainer, not blocking: on Windows, saving to history costs about 41 ms of `inu send`'s 61 ms on CI's runner (8 to 11 ms on Linux); decision 54 expected fsync to cost more on real disks. Within the 75 ms budget there, but with little room on an older laptop. A Ctrl+C mid-save waits for it (decision 77).
@@ -35,6 +35,14 @@ With M21's fixes the whole stall suite passed 13 of 16 rounds on `macos-15-intel
 - **D.** A larger allowance on that runner only.
 
 *Recommendation:* C, everywhere, so a starved round anywhere doesn't turn CI red, while a real regression still does. B is the simplest if a retry feels like weakening the tests.
+
+**Q2. How should a history entry whose request body isn't text be saved into a collection?** *Blocks:* nothing yet; `inu save` refuses such an entry by name (decision 92), and the GUI's "Save to collection" will too.
+A request file holds its body as text, so a body that isn't UTF-8 (an image sent with `--data-binary @photo.png`, say) can't go in it. Bruno's own answer is a `file` body, which names a file in the collection to send.
+- **A.** Keep refusing. The user saves the file into the collection themselves and points a request at it in Bruno.
+- **B.** Write the bytes beside the request, as `<name>.bin` (or with the extension its `Content-Type` suggests), and make the body a `file` body naming it, with the `Content-Type` sent. Two files written instead of one.
+- **C.** Write the bytes under a `data/` folder at the collection's root, as `orders-api/forms/data/avatar.bin` does in the fixture, and name it from there.
+
+*Recommendation:* B. It keeps the saved request whole and next to its body, and Bruno sends a `file` body as written; C scatters a request's parts across the collection.
 
 ---
 
@@ -55,15 +63,16 @@ With M21's fixes the whole stall suite passed 13 of 16 rounds on `macos-15-intel
 
 - [ ] **Edit and save requests, and promote history entries into collections from either front end.**
   *Needs:* M8, M3.
+  *Landed (decisions 91, 92):* Core writes a new request file exactly as Bruno's serializer would (`OpenCollectionWriter`, `YamlScalarWriter`), and saves a history entry into a collection through `CollectionSaver`, listing every way the saved request differs from the entry; `inu save <id> --to …` is built on it. What's left is the GUI, below.
   - Save, create, rename, and move requests.
   - Reload on external change, with a conflict prompt when there are unsaved edits.
-  - "Save to collection" in the GUI, and `inu save <id> --to …` in the CLI.
+  - "Save to collection" in the GUI, through `CollectionSaver`. ~~`inu save <id> --to …` in the CLI.~~ Done.
 
   *Acceptance:*
   - Every fixture round-trips byte for byte, including files with blocks INU doesn't understand.
   - Saving an edited request changes only that request's file.
-  - A promoted history entry produces the same request on the echo fixture as the original send.
-  - Secret header values are written as variable references, never in plain text.
+  - ~~A promoted history entry produces the same request on the echo fixture as the original send.~~ Done for `inu save`, with every exception a collection file forces said on stderr (decision 92); the GUI's "Save to collection" holds to the same tests.
+  - ~~Secret header values are written as variable references, never in plain text.~~ Done (decision 92).
 
 ### M15: Bruno `.bru` collections
 

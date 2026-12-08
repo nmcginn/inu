@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Inu.Core.Collections.Yaml;
 using Inu.Core.Http;
 using Inu.Core.Storage;
@@ -65,7 +64,7 @@ public sealed record PreparedRequest
 /// <summary>A prepared request, or why this one can't be sent from INU at all.</summary>
 public sealed record PrepareResult(PreparedRequest? Request, string? Error);
 
-public static partial class CollectionRequestPreparer
+public static class CollectionRequestPreparer
 {
     /// <summary>Bruno's default for <c>maxRedirects</c> (<c>@usebruno/common</c>'s DEFAULT_MAX_REDIRECTS).</summary>
     public const int BrunoMaxRedirects = 5;
@@ -353,12 +352,12 @@ public static partial class CollectionRequestPreparer
             {
                 segments[i] = value;
             }
-            else if (ODataSegment().IsMatch(segment))
+            else if (IsODataSegment(segment))
             {
-                segments[i] = ODataParameter().Replace(segment, m =>
+                segments[i] = ReplaceODataParameters(segment, parameter =>
                 {
-                    var name = m.Groups[1].Value.TrimEnd('\'', ')', '"', '`').TrimStart('(', '\'', '"', '`');
-                    return name.Length > 0 && values.TryGetValue(name, out var odata) ? m.Value.Replace(":" + m.Groups[1].Value, odata, StringComparison.Ordinal) : m.Value;
+                    var name = parameter.TrimEnd('\'', ')', '"', '`').TrimStart('(', '\'', '"', '`');
+                    return name.Length > 0 && values.TryGetValue(name, out var odata) ? odata : null;
                 });
             }
         }
@@ -376,7 +375,7 @@ public static partial class CollectionRequestPreparer
         text.Add(request.Body.GraphQLQuery);
         text.Add(request.Body.GraphQLVariables);
         text.AddRange(request.Params.Where(p => p.Enabled && p.Kind == CollectionParamKind.Path).Select(p => p.Value));
-        var names = text.SelectMany(t => Variable().Matches(t)).Select(m => m.Value).Distinct(StringComparer.Ordinal).ToList();
+        var names = text.SelectMany(VariableReferences).Distinct(StringComparer.Ordinal).ToList();
         if (names.Count > 0)
         {
             var shown = string.Join(", ", names.Take(4)) + (names.Count > 4 ? $", and {names.Count - 4} more" : "");
@@ -433,14 +432,94 @@ public static partial class CollectionRequestPreparer
         }
     }
 
-    [GeneratedRegex(@"\{\{[^{}]+\}\}")]
-    private static partial Regex Variable();
+    // These three were regular expressions. They are written out by hand because inu send's twin,
+    // inu save, reaches this code, and inu doesn't otherwise carry .NET's regex engine (decision 92);
+    // the tests hold each to the expression it replaced.
 
-    [GeneratedRegex(@"^[A-Za-z0-9_.-]+\([^)]*\)$")]
-    private static partial Regex ODataSegment();
+    /// <summary>The matches of <c>\{\{[^{}]+\}\}</c> in <paramref name="text"/>, in order.</summary>
+    internal static IEnumerable<string> VariableReferences(string text)
+    {
+        var i = 0;
+        while (i + 1 < text.Length)
+        {
+            if (text[i] == '{' && text[i + 1] == '{')
+            {
+                var end = i + 2;
+                while (end < text.Length && text[end] is not ('{' or '}'))
+                {
+                    end++;
+                }
 
-    [GeneratedRegex(@":([a-zA-Z_]\w*)")]
-    private static partial Regex ODataParameter();
+                if (end > i + 2 && end + 1 < text.Length && text[end] == '}' && text[end + 1] == '}')
+                {
+                    yield return text[i..(end + 2)];
+                    i = end + 2;
+                    continue;
+                }
+            }
+
+            i++;
+        }
+    }
+
+    /// <summary>
+    /// <c>^[A-Za-z0-9_.-]+\([^)]*\)$</c> as .NET reads it, where <c>$</c> also matches before a final
+    /// line break: an OData segment such as <c>Users(:id)</c>.
+    /// </summary>
+    internal static bool IsODataSegment(string segment)
+    {
+        static bool Matches(ReadOnlySpan<char> text)
+        {
+            var name = 0;
+            while (name < text.Length && (char.IsAsciiLetterOrDigit(text[name]) || text[name] is '_' or '.' or '-'))
+            {
+                name++;
+            }
+
+            return name > 0 && name < text.Length && text[name] == '(' && text[^1] == ')' && text.Length - name >= 2
+                && !text[(name + 1)..^1].Contains(')');
+        }
+
+        return Matches(segment) || (segment.EndsWith('\n') && Matches(segment.AsSpan(0, segment.Length - 1)));
+    }
+
+    /// <summary>
+    /// Each match of <c>:([a-zA-Z_]\w*)</c> in <paramref name="segment"/>, left to right, replaced by
+    /// <paramref name="replace"/>'s value for its name (the part after the colon), or left as it is
+    /// when that is <c>null</c>.
+    /// </summary>
+    internal static string ReplaceODataParameters(string segment, Func<string, string?> replace)
+    {
+        var result = new StringBuilder(segment.Length);
+        var i = 0;
+        while (i < segment.Length)
+        {
+            if (segment[i] == ':' && i + 1 < segment.Length && (char.IsAsciiLetter(segment[i + 1]) || segment[i + 1] == '_'))
+            {
+                var end = i + 2;
+                while (end < segment.Length && IsWordCharacter(segment[end]))
+                {
+                    end++;
+                }
+
+                var name = segment[(i + 1)..end];
+                result.Append(replace(name) is { } value ? value : ":" + name);
+                i = end;
+                continue;
+            }
+
+            result.Append(segment[i]);
+            i++;
+        }
+
+        return result.ToString();
+    }
+
+    /// <summary>.NET's <c>\w</c>: letters, non-spacing marks, decimal digits, and connector punctuation.</summary>
+    internal static bool IsWordCharacter(char c) =>
+        CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter
+            or UnicodeCategory.TitlecaseLetter or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter
+            or UnicodeCategory.NonSpacingMark or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.ConnectorPunctuation;
 }
 
 /// <summary><c>URLSearchParams.toString()</c>: the form encoding Bruno sends a form-urlencoded body in.</summary>

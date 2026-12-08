@@ -251,4 +251,13 @@ public sealed class YamlParserTests
         Assert.Equal("0x1F", Assert.IsType<YamlScalar>(root["b"]).AsBrunoString());
         Assert.Equal("1", Assert.IsType<YamlScalar>(root["c"]).AsBrunoString());
     }
+
+    [Theory]
+    [InlineData("k: |+\n  a\n", "a\n")]
+    [InlineData("k: |+\n  a\n\n", "a\n\n")]
+    [InlineData("k: |+\n  a\n  \n", "a\n\n")]
+    [InlineData("k: |+\n  \n", "\n")]
+    [InlineData("k: |\n  a\n", "a\n")]
+    public void A_keeping_block_at_the_end_of_the_file_keeps_only_its_own_line_breaks(string yaml, string expected) =>
+        Assert.Equal(expected, Text(Map(Root(yaml))["k"]));
 }
