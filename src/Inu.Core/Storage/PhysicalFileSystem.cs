@@ -15,5 +15,7 @@ public sealed class PhysicalFileSystem : IFileSystem
 
     public void Move(string source, string destination) => File.Move(source, destination, overwrite: false);
 
+    public void Replace(string source, string destination) => File.Move(source, destination, overwrite: true);
+
     public void DeleteFile(string path) => File.Delete(path);
 }

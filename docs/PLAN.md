@@ -39,7 +39,7 @@ INU is for developers and other technical staff on mixed Windows and Mac fleets.
 | Runtime | .NET 10 (LTS), NativeAOT for release builds of both binaries |
 | GUI | Avalonia 12, compiled bindings only |
 | MVVM | CommunityToolkit.Mvvm (source generators, AOT-friendly) |
-| Editor | AvaloniaEdit + AvaloniaEdit.TextMate (JSON, GraphQL, XML grammars) |
+| Editor | AvaloniaEdit + AvaloniaEdit.TextMate (JSON, GraphQL, XML grammars). *Amended by decision 57:* AvaloniaEdit's built-in JSON highlighting for now; M12 decides on TextMate for GraphQL |
 | CLI routing | System.CommandLine 2.x for subcommands (verify AOT-clean in M2), with a hand-written parser for the curl-style flags of `inu send` |
 | HTTP engine | `HttpClient` over a `SocketsHttpHandler` configured per request |
 | JSON | System.Text.Json: source-generated for app models; `Utf8JsonReader` / `JsonDocument` for arbitrary response bodies |

@@ -21,5 +21,7 @@ public sealed class FullDiskFileSystem : IFileSystem
 
     public void Move(string source, string destination) => _disk.Move(source, destination);
 
+    public void Replace(string source, string destination) => _disk.Replace(source, destination);
+
     public void DeleteFile(string path) => _disk.DeleteFile(path);
 }

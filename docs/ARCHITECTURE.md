@@ -26,13 +26,16 @@ src/
       RedirectRewriter.cs   #     the next hop's request when following a redirect
       SendResult.cs, Exchange.cs, ReceivedResponse.cs, PhaseTimings.cs, SendOutcome.cs, SendOptions.cs
       SensitiveHeaders.cs   #     Authorization, Proxy-Authorization, Cookie: redacted from --json-result
+      MediaTypes.cs         #     JSON media types and curl's NUL-byte binary test, shared by both front ends (decision 57)
       ProxySettings.cs      #     which proxy each hop uses (decision 56): per scheme, no_proxy, -U credentials
       ProxyServer.cs        #     a proxy address parsed as curl parses it; ToString never shows credentials
       NoProxyList.cs        #     curl's no_proxy matching: names, domain suffixes, *, IPs and CIDR
       ProxyConnect.cs, ProxyTunnel.cs  # the CONNECT request for https:// through a proxy, and its record
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50)
+    Settings/               #   SettingsStore: settings.json beside the history database (decision 58)
     History/                #   the shared history store (decisions 48, 49):
       HistoryStore.cs       #     save (bodies, one transaction, retention), list with filters, get one entry
+      HistoryWatcher.cs     #     one held read connection; PRAGMA data_version says when to reload (decision 60)
       HistorySchema.cs      #     the SQLite tables and triggers, schema version 1
       HistoryDetail.cs      #     the per-entry JSON: options, request, every hop (Utf8JsonWriter / JsonDocument)
       HistoryLocation.cs    #     the platform data directory
@@ -53,12 +56,21 @@ src/
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
       ResultJson.cs         #     --json-result, with sensitive header values redacted
       JsonPrettyPrinter.cs  #     TTY indentation and colour that copies every token's bytes
-      MediaTypes.cs         #     JSON media types; curl's NUL-byte binary test
     History/                #   `inu history` (decision 53), and how both commands open the store (CliHistory)
-  Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot).
-    Program.cs, App.axaml   #   startup and application resources
-    Views/MainWindow.axaml  #   the window (one centred version line for now)
-    ViewModels/             #   plain view-models; CommunityToolkit.Mvvm arrives with M4
+  Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
+                            #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
+    Program.cs              #   startup
+    App.axaml               #   theme, AvaloniaEdit's styles, and the light grid-cell templates (decision 62)
+    AppServices.cs          #   everything outside the window: engine, clock, history directory, settings; tests pass their own
+    ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
+      MainWindowViewModel.cs  # tabs, opening history entries, saving each send (the tabs' ISendHost)
+      RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59)
+      HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
+      ResponseViewModel.cs    # status, headers, timing, and the body decoded off the UI thread (decision 61)
+      HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
+      SettingsViewModel.cs    # the settings flyout over SettingsStore
+    Views/                  #   MainWindow (sidebar, tab strip, one kept view per tab), RequestTabView, ResponseView,
+                            #   keyboard shortcuts in MainWindow's code-behind
 tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
@@ -69,7 +81,10 @@ tests/
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency)
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT)
-  Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured)
+  Inu.App.Tests/            # Avalonia.Headless (Skia rendering, so frames can be captured) against Inu.Testing's
+                            #   server and temporary history directories: sending, re-sending history entries on
+                            #   /echo, the sidebar fed by Inu.HistoryProbe in another process, settings, keyboard;
+                            #   DispatcherStallProbe and the stall tests, which run alone (decision 62)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
 artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
@@ -110,7 +125,7 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **Collections:** golden round-trip tests over `fixtures/bruno`; output must equal input byte for byte, including blocks INU doesn't understand.
-- **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels; a dispatcher-stall probe fails any test that blocks the UI thread for 50 ms or more.
+- **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry) under a dispatcher-stall probe and fail if the UI thread is blocked for 50 ms or more (decision 62); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.
 - **Performance:** BenchmarkDotNet for hot paths; a footprint harness that launches both AOT binaries and compares startup time and working set against stored baselines (fails on a regression over 15%).

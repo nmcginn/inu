@@ -1,0 +1,119 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             xmlns:views="using:Inu.App.Views"
+             xmlns:ae="using:AvaloniaEdit"
+             x:Class="Inu.App.Views.RequestTabView"
+             x:DataType="vm:RequestTabViewModel">
+  <Grid RowDefinitions="Auto,Auto,*,4,*" Margin="0,6,0,0">
+    <!-- The request line: method, URL, send. -->
+    <Grid Grid.Row="0" ColumnDefinitions="120,*,Auto" ColumnSpacing="6">
+      <ComboBox x:Name="MethodBox" Grid.Column="0" IsEditable="True" HorizontalAlignment="Stretch"
+                ItemsSource="{x:Static vm:RequestTabViewModel.CommonMethods}"
+                Text="{Binding Method}" FontFamily="{StaticResource MonoFont}" />
+      <TextBox x:Name="UrlBox" Grid.Column="1" Text="{Binding Url}"
+               PlaceholderText="https://api.example.com/items"
+               FontFamily="{StaticResource MonoFont}" />
+      <Panel Grid.Column="2">
+        <Button x:Name="SendButton" Content="Send" Classes="accent" MinWidth="90"
+                HorizontalContentAlignment="Center"
+                Command="{Binding SendCommand}" IsVisible="{Binding IsIdle}"
+                ToolTip.Tip="Send (Ctrl+Enter, or Cmd+Enter on macOS)" />
+        <Button x:Name="CancelButton" Content="Cancel" MinWidth="90"
+                HorizontalContentAlignment="Center"
+                Command="{Binding SendCancelCommand}" IsVisible="{Binding IsSending}"
+                ToolTip.Tip="Cancel (Ctrl+Enter again)" />
+      </Panel>
+    </Grid>
+
+    <StackPanel Grid.Row="1">
+      <Border Classes="warning" IsVisible="{Binding AllowInvalidCertificates}">
+        <TextBlock x:Name="InsecureWarning" Classes="notice"
+                   Text="Invalid TLS certificates are accepted for this request, so anyone between you and the server could read or change it. Turn it off under Options." />
+      </Border>
+      <Border Classes="error" IsVisible="{Binding HasRequestError}">
+        <TextBlock x:Name="RequestError" Classes="notice" Text="{Binding RequestError}" />
+      </Border>
+    </StackPanel>
+
+    <!-- What gets sent: every header is a visible, editable row (PLAN §4.2). -->
+    <TabControl Grid.Row="2" Padding="0,4,0,0">
+      <TabItem Header="Headers" FontSize="14">
+        <DockPanel>
+          <Button DockPanel.Dock="Bottom" Content="Add header" Command="{Binding AddHeaderCommand}" Margin="0,6,0,0" />
+          <!-- Virtualised: only the rows in view are built, so a request with many headers
+               opens as fast as one with a few. -->
+          <ItemsControl x:Name="HeaderRows">
+              <ItemsControl.Template>
+                <ControlTemplate>
+                  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <ItemsPresenter />
+                  </ScrollViewer>
+                </ControlTemplate>
+              </ItemsControl.Template>
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:HeaderRowViewModel">
+                  <Grid ColumnDefinitions="Auto,2*,3*,32,Auto" ColumnSpacing="6" Margin="0,2">
+                    <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this header" MinWidth="0" />
+                    <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}" />
+                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="{Binding Placeholder}" FontFamily="{StaticResource MonoFont}" />
+                    <TextBlock Grid.Column="3" Text="auto" VerticalAlignment="Center" Opacity="0.6" FontSize="12"
+                               IsVisible="{Binding IsAuto}" ToolTip.Tip="{Binding AutoHint}" />
+                    <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this header"
+                            Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveHeaderCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DockPanel>
+      </TabItem>
+      <TabItem x:Name="BodyTab" Header="Body" FontSize="14">
+        <Panel>
+          <ae:TextEditor x:Name="BodyEditor" Document="{Binding Body}" IsVisible="{Binding HasEditableBody}"
+                         SyntaxHighlighting="{Binding BodyHighlighting}"
+                         ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+          <StackPanel IsVisible="{Binding HasKeptBody}" Spacing="6" Margin="0,6">
+            <TextBlock x:Name="KeptBodyText" Classes="notice" Text="{Binding KeptBody.Description, FallbackValue=''}" />
+            <Button Content="Replace with an empty text body" Command="{Binding ReplaceKeptBodyCommand}" />
+          </StackPanel>
+        </Panel>
+      </TabItem>
+      <TabItem Header="Options" FontSize="14">
+        <StackPanel Spacing="8" Margin="0,6">
+          <CheckBox IsChecked="{Binding FollowRedirects}" Content="Follow redirects, recording each hop (curl's -L)" />
+          <CheckBox x:Name="InsecureBox" IsChecked="{Binding AllowInvalidCertificates}" Content="Accept invalid TLS certificates (curl's -k)" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Timeout in seconds (empty for none)" VerticalAlignment="Center" />
+            <NumericUpDown Value="{Binding TimeoutSeconds}" Minimum="0" Increment="1" FormatString="0.###" Width="140" />
+          </StackPanel>
+        </StackPanel>
+      </TabItem>
+    </TabControl>
+
+    <GridSplitter Grid.Row="3" ResizeDirection="Rows" Background="Transparent" />
+
+    <!-- What came back. -->
+    <Panel Grid.Row="4">
+      <TextBlock Text="Send the request to see the response here." Opacity="0.6" Margin="0,8"
+                 IsVisible="{Binding ShowPrompt}" />
+      <StackPanel IsVisible="{Binding IsSending}" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="0,8">
+        <ProgressBar IsIndeterminate="True" Width="120" />
+        <TextBlock Text="Sending…" />
+      </StackPanel>
+      <ContentControl Content="{Binding Response}" IsVisible="{Binding ShowResponse}">
+        <ContentControl.ContentTemplate>
+          <DataTemplate x:DataType="vm:ResponseViewModel">
+            <views:ResponseView />
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
+    </Panel>
+  </Grid>
+</UserControl>

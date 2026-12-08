@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             xmlns:ae="using:AvaloniaEdit"
+             x:Class="Inu.App.Views.ResponseView"
+             x:DataType="vm:ResponseViewModel">
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="14" Margin="0,4">
+      <TextBlock x:Name="StatusText" Text="{Binding StatusText}" FontWeight="SemiBold"
+                 Foreground="{Binding Kind, Converter={StaticResource StatusBrush}}" />
+      <TextBlock x:Name="TimeText" Text="{Binding TimeText}" Opacity="0.8" />
+      <TextBlock x:Name="SizeText" Text="{Binding SizeText}" Opacity="0.8" />
+    </StackPanel>
+    <TextBlock DockPanel.Dock="Top" Classes="notice" Opacity="0.7" FontSize="12"
+               Text="{Binding Origin}" IsVisible="{Binding HasOrigin}" />
+    <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding HasError}">
+      <SelectableTextBlock x:Name="ErrorText" TextWrapping="Wrap" Text="{Binding ErrorMessage}" />
+    </Border>
+    <TabControl Padding="0,4,0,0">
+      <TabItem Header="Body" FontSize="14">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" x:Name="BodyNotice" Classes="notice" Opacity="0.8"
+                     Text="{Binding BodyNotice}" IsVisible="{Binding HasBodyNotice}" />
+          <ae:TextEditor x:Name="ResponseBody" IsReadOnly="True" Document="{Binding Body}"
+                         SyntaxHighlighting="{Binding BodyHighlighting}"
+                         IsVisible="{Binding HasBody}" ShowLineNumbers="True"
+                         FontFamily="{StaticResource MonoFont}" FontSize="13"
+                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+        </DockPanel>
+      </TabItem>
+      <TabItem Header="Headers" FontSize="14">
+        <ScrollViewer>
+          <ItemsControl x:Name="ResponseHeaders" ItemsSource="{Binding Headers}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:HeaderLine">
+                <SelectableTextBlock FontFamily="{StaticResource MonoFont}" TextWrapping="Wrap" Margin="0,1">
+                  <Run Text="{Binding Name}" FontWeight="SemiBold" />
+                  <Run Text=": " />
+                  <Run Text="{Binding Value}" />
+                </SelectableTextBlock>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Timing" FontSize="14">
+        <ScrollViewer>
+          <ItemsControl x:Name="TimingRows" ItemsSource="{Binding Timings}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TimingLine">
+                <Grid ColumnDefinitions="220,*" Margin="0,1">
+                  <TextBlock Text="{Binding Phase}" />
+                  <SelectableTextBlock Grid.Column="1" Text="{Binding Duration}" FontFamily="{StaticResource MonoFont}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

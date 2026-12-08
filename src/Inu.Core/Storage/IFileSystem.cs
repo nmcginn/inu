@@ -26,6 +26,12 @@ public interface IFileSystem
     /// <summary>Renames a file. Fails if <paramref name="destination"/> already exists.</summary>
     void Move(string source, string destination);
 
+    /// <summary>
+    /// Renames a file over <paramref name="destination"/>, replacing any file there in one step
+    /// where the operating system allows, so a reader sees the old file or the new one, never half.
+    /// </summary>
+    void Replace(string source, string destination);
+
     /// <summary>Deletes a file. Does nothing if it doesn't exist.</summary>
     void DeleteFile(string path);
 }
