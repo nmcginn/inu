@@ -199,7 +199,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         Report("20 MB JSON: send, preview, its end", probe);
         Frames.Measured($"20 MB JSON: last byte to preview on screen {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms)");
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
-        Assert.True(preview.TotalMilliseconds < 1_500, $"last byte to preview took {preview.TotalMilliseconds:0} ms");
+        Assert.True(preview < CiBudgets.LastByteToPreview, $"last byte to preview took {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms; {CiBudgets.LastByteToPreview.TotalMilliseconds:0} ms allowed on CI, decision 79)");
         AssertNoStall(probe);
     }
 

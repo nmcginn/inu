@@ -43,10 +43,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: linux-x64, os: ubuntu-latest }
-          - { rid: win-x64, os: windows-latest }
-          - { rid: osx-arm64, os: macos-latest }
-          - { rid: osx-x64, os: macos-15-intel }
+          # What the footprint step doesn't gate where a runner can't measure it steadily (decisions
+          # 73 and 79): on Windows the send that saves to history, which mostly times the runner's
+          # disk; on macOS every timing, because those runners' speed swings between runs.
+          - { rid: linux-x64, os: ubuntu-latest, footprint-args: "" }
+          - { rid: win-x64, os: windows-latest, footprint-args: "--report-only cli.coldSendMs" }
+          - { rid: osx-arm64, os: macos-latest, footprint-args: "--gate-times false" }
+          - { rid: osx-x64, os: macos-15-intel, footprint-args: "--gate-times false" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -86,15 +89,14 @@ jobs:
       - name: Package
         run: scripts/package.sh ${{ matrix.rid }}
 
-      # The GUI needs a display; Linux runners have none, so it gets a virtual one. Timings aren't
-      # gated on macOS, whose runners' speed swings between runs (decision 73).
+      # The GUI needs a display; Linux runners have none, so it gets a virtual one.
       - name: Footprint
         run: >-
           ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
           dotnet run -c Release --project bench/Inu.Footprint --
           --package artifacts/package/${{ matrix.rid }} --rid ${{ matrix.rid }}
           --baseline bench/footprint/${{ matrix.rid }}.json --out artifacts/footprint/${{ matrix.rid }}
-          --gate-times ${{ runner.os != 'macOS' }}
+          ${{ matrix.footprint-args }}
 
       - uses: actions/upload-artifact@v6
         with:
