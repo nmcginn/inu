@@ -14,11 +14,14 @@ export AVALONIA_TELEMETRY_OPTOUT := 1
 
 .PHONY: check restore format build test run run-cli publish-aot package footprint bench clean
 
-## check: everything CI runs (format, warnings-as-errors build, tests). Must pass before a push.
+## check: everything CI runs on Linux (format, warnings-as-errors build, tests). Must pass before a push.
 check: restore
 	dotnet format $(SOLUTION) --verify-no-changes --no-restore
 	dotnet build $(SOLUTION) --no-restore -warnaserror
-	dotnet test $(SOLUTION) --no-build
+	dotnet test $(SOLUTION) --no-build --filter "FullyQualifiedName!~UiStallTests"
+	@# The UI-stall tests in a process of their own, so no other test's garbage is on the heap
+	@# their collections pause for (decisions 62 and 75).
+	dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests"
 
 restore:
 	dotnet restore $(SOLUTION)

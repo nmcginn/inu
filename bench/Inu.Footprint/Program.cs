@@ -87,6 +87,8 @@ if (Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") is { Length: > 0 }
 }
 
 Console.WriteLine(markdown);
+// The JSON too, so a run's exact numbers can be read from its log and committed as a baseline.
+Console.WriteLine(JsonSerializer.Serialize(report, FootprintJson.Default.FootprintReport));
 if (regressions.Count > 0)
 {
     Console.Error.WriteLine($"footprint: {regressions.Count} regression(s) of more than {MetricCatalogue.RegressionTolerance * 100:0}% against {options.Baseline}: {string.Join(", ", regressions)}.");
