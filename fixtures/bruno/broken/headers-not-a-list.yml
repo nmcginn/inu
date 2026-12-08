@@ -1,0 +1,9 @@
+info:
+  name: Headers
+  type: http
+
+http:
+  method: GET
+  url: http://localhost:8080
+  headers:
+    Accept: "*/*"

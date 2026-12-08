@@ -47,7 +47,7 @@ public sealed partial class ResponseViewModel : ObservableObject
     /// The lines the editor gets at once, in a document built off the UI thread; the rest of the
     /// preview, and "Load full", go in by slices. Taking in a document costs time and garbage for
     /// every line: 100,000 lines held CI's Intel macOS runner for 9 to 94 ms plus up to 37 ms of
-    /// layout, and up to 264 ms in the stall test, where 10,000 took 1 or 2 ms (decision 82).
+    /// layout, and up to 264 ms in the stall test, where 10,000 took 1 or 2 ms (decision 87).
     /// </summary>
     internal const int FirstPartLines = 10_000;
 

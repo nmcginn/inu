@@ -20,6 +20,9 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
 
     public bool CanSave => store is not null;
 
+    /// <summary>The collection folders open when INU last saved them (decision 84).</summary>
+    public IReadOnlyList<string> OpenCollections { get; private set; } = [];
+
     /// <summary>The task of the latest save, for tests.</summary>
     internal Task Saving { get; private set; } = Task.CompletedTask;
 
@@ -35,6 +38,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
         try
         {
             KeepFullHistoryBodies = loaded.Settings.KeepFullHistoryBodies;
+            OpenCollections = loaded.Settings.OpenCollections;
         }
         finally
         {
@@ -51,9 +55,26 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
             return;
         }
 
-        var settings = new AppSettings { KeepFullHistoryBodies = value };
-        Saving = SaveAsync(settings);
+        Saving = SaveAsync(Current());
     }
+
+    /// <summary>Saves which collections are open, as they change.</summary>
+    public void SaveOpenCollections(IReadOnlyList<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.SequenceEqual(OpenCollections, StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        OpenCollections = paths;
+        if (store is not null)
+        {
+            Saving = SaveAsync(Current());
+        }
+    }
+
+    private AppSettings Current() => new() { KeepFullHistoryBodies = KeepFullHistoryBodies, OpenCollections = OpenCollections };
 
     private async Task SaveAsync(AppSettings settings)
     {

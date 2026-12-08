@@ -1,0 +1,384 @@
+using Inu.Core.Collections.Yaml;
+
+namespace Inu.Core.Collections.OpenCollection;
+
+/// <summary>
+/// Reads one OpenCollection YAML file (a request, a <c>folder.yml</c>, or <c>opencollection.yml</c>)
+/// into the model, the way Bruno 3 reads it (decision 82): the same defaults, and plain values
+/// turned into text as Bruno turns them. What doesn't fit the shape Bruno writes is a located error.
+/// Every key INU doesn't use is kept, with its text, as an <see cref="UnknownBlock"/>.
+/// </summary>
+internal sealed class OpenCollectionReader
+{
+    private static readonly HashSet<string> RequestKeys = ["info", "http", "graphql", "grpc", "websocket", "runtime", "settings", "examples", "docs", "app"];
+    private static readonly HashSet<string> InfoKeys = ["name", "type", "seq", "tags", "description"];
+    private static readonly HashSet<string> HttpKeys = ["method", "url", "headers", "params", "body", "auth"];
+    private static readonly HashSet<string> SettingsKeys = ["encodeUrl", "timeout", "followRedirects", "maxRedirects", "forwardAuthorizationHeader", "omitHeaders"];
+    private static readonly HashSet<string> RuntimeKeys = ["variables", "scripts", "assertions", "actions"];
+    private static readonly HashSet<string> FolderKeys = ["info", "request", "docs", "settings"];
+    private static readonly HashSet<string> CollectionKeys = ["opencollection", "info", "config", "request", "docs", "bundled", "extensions"];
+    private static readonly HashSet<string> DefaultsKeys = ["headers", "auth", "variables", "scripts", "actions"];
+
+    private readonly string _path;
+    private readonly YamlDocument _document;
+    private readonly List<UnknownBlock> _unknown = [];
+
+    private OpenCollectionReader(string path, YamlDocument document)
+    {
+        _path = path;
+        _document = document;
+    }
+
+    /// <summary>A request file, or where and why it couldn't be read.</summary>
+    public static (CollectionRequest? Request, CollectionFileError? Error) ReadRequest(string path, string text) =>
+        Read(path, text, (reader, root) => reader.Request(root));
+
+    /// <summary>A <c>folder.yml</c>: the folder's name, order, and what it gives the requests in it.</summary>
+    public static (FolderSettings? Folder, CollectionFileError? Error) ReadFolder(string path, string text) =>
+        Read(path, text, (reader, root) => reader.Folder(root));
+
+    /// <summary><c>opencollection.yml</c>: the collection's name, version, defaults, and ignore list.</summary>
+    public static (CollectionSettings? Collection, CollectionFileError? Error) ReadCollection(string path, string text) =>
+        Read(path, text, (reader, root) => reader.CollectionFile(root));
+
+    private static (T? Value, CollectionFileError? Error) Read<T>(string path, string text, Func<OpenCollectionReader, YamlMapping, T> read)
+        where T : class
+    {
+        var parsed = YamlParser.Parse(text);
+        if (parsed.Error is { } yamlError)
+        {
+            return (null, new CollectionFileError(path, yamlError.Line, yamlError.Column, yamlError.Message));
+        }
+
+        var document = parsed.Document!;
+        if (document.Root is not YamlMapping root)
+        {
+            var what = document.Root is YamlScalar { IsNull: true } ? "empty" : "not a set of 'key: value' blocks";
+            return (null, new CollectionFileError(path, document.Root.Start.Line, document.Root.Start.Column, $"This file is {what}, so it isn't a Bruno collection file."));
+        }
+
+        var reader = new OpenCollectionReader(path, document);
+        try
+        {
+            return (read(reader, root), null);
+        }
+        catch (SchemaException e)
+        {
+            return (null, new CollectionFileError(path, e.At.Start.Line, e.At.Start.Column, e.Message));
+        }
+    }
+
+    private CollectionFile File() => new() { Path = _path, Document = _document, UnknownBlocks = [.. _unknown.OrderBy(u => u.Line)] };
+
+    private CollectionRequest Request(YamlMapping root)
+    {
+        KeepUnknown(root, RequestKeys, "");
+        var info = OptionalMapping(root, "info");
+        if (info is not null)
+        {
+            KeepUnknown(info, InfoKeys, "info.");
+        }
+
+        var typeNode = info?["type"];
+        if (typeNode is null || typeNode is YamlScalar { IsNull: true })
+        {
+            throw new SchemaException(root.Find("info")?.Key ?? (YamlNode)root, "This file has no info.type, so it isn't clear what kind of request it is. Bruno writes 'type: http' for an HTTP request.");
+        }
+
+        var type = String(typeNode, "info.type");
+        var kind = type switch
+        {
+            "http" => CollectionRequestKind.Http,
+            "graphql" => CollectionRequestKind.GraphQL,
+            "grpc" => CollectionRequestKind.Grpc,
+            "websocket" => CollectionRequestKind.WebSocket,
+            _ => throw new SchemaException(typeNode, $"'{type}' isn't a request type INU knows. Bruno writes http, graphql, grpc, or websocket here."),
+        };
+
+        var name = OptionalString(info, "name") is { Length: > 0 } named ? named : "Untitled Request";
+        var seq = info?["seq"] is YamlScalar seqScalar && Number(seqScalar) is { } number && number != 0 ? number : 1;
+
+        var blockKey = kind switch
+        {
+            CollectionRequestKind.Http => "http",
+            CollectionRequestKind.GraphQL => "graphql",
+            CollectionRequestKind.Grpc => "grpc",
+            _ => "websocket",
+        };
+        var block = OptionalMapping(root, blockKey);
+        var sendable = kind is CollectionRequestKind.Http or CollectionRequestKind.GraphQL;
+        if (block is not null && sendable)
+        {
+            KeepUnknown(block, HttpKeys, blockKey + ".");
+        }
+
+        var settings = OptionalMapping(root, "settings");
+        if (settings is not null && sendable)
+        {
+            KeepUnknown(settings, SettingsKeys, "settings.");
+        }
+
+        var runtime = OptionalMapping(root, "runtime");
+        if (runtime is not null)
+        {
+            KeepUnknown(runtime, RuntimeKeys, "runtime.");
+        }
+
+        return new CollectionRequest
+        {
+            Name = name,
+            Path = _path,
+            Kind = kind,
+            Seq = seq,
+            Method = OptionalString(block, "method") is { Length: > 0 } method ? method : kind == CollectionRequestKind.GraphQL ? "POST" : "GET",
+            Url = OptionalString(block, "url") ?? "",
+            Headers = sendable ? Headers(block?["headers"], blockKey + ".headers") : [],
+            Params = sendable ? Params(block?["params"], blockKey + ".params") : [],
+            Body = sendable ? Body(block?["body"], kind, blockKey + ".body") : CollectionBody.None,
+            Auth = sendable ? Auth(block?["auth"]) ?? CollectionAuth.None : CollectionAuth.None,
+            Settings = sendable ? Settings(settings) : CollectionRequestSettings.Default,
+            HasScripts = NonEmpty(runtime?["scripts"]),
+            HasVariables = NonEmpty(runtime?["variables"]) || NonEmpty(runtime?["actions"]),
+            HasAssertions = NonEmpty(runtime?["assertions"]),
+            Docs = root["docs"] is YamlScalar { IsNull: false } docs ? docs.AsBrunoString() : null,
+            File = File(),
+        };
+    }
+
+    private FolderSettings Folder(YamlMapping root)
+    {
+        KeepUnknown(root, FolderKeys, "");
+        var info = OptionalMapping(root, "info");
+        double? seq = info?["seq"] is YamlScalar { Style: YamlScalarStyle.Plain } seqScalar && seqScalar.AsNumber() is { } number && double.IsFinite(number) ? number : null;
+        return new FolderSettings(OptionalString(info, "name"), seq, Defaults(OptionalMapping(root, "request"), "request."), File());
+    }
+
+    private CollectionSettings CollectionFile(YamlMapping root)
+    {
+        KeepUnknown(root, CollectionKeys, "");
+        var info = OptionalMapping(root, "info");
+        var name = OptionalString(info, "name") is { Length: > 0 } named ? named : "Untitled Collection";
+        var version = info?["version"] is YamlScalar { IsNull: false } versionScalar ? versionScalar.AsBrunoString() : null;
+        var ignore = new List<string>();
+        if (OptionalMapping(root, "extensions") is { } extensions && OptionalMapping(extensions, "bruno") is { } bruno && bruno["ignore"] is YamlSequence list)
+        {
+            foreach (var item in list.Items)
+            {
+                if (item is YamlScalar { IsNull: false } scalar && scalar.AsBrunoString() is { Length: > 0 } entry)
+                {
+                    ignore.Add(entry);
+                }
+            }
+        }
+
+        return new CollectionSettings(name, version, Defaults(OptionalMapping(root, "request"), "request."), ignore, File());
+    }
+
+    private CollectionDefaults Defaults(YamlMapping? request, string at)
+    {
+        if (request is null)
+        {
+            return CollectionDefaults.None;
+        }
+
+        KeepUnknown(request, DefaultsKeys, at);
+        var auth = Auth(request["auth"]);
+        return new CollectionDefaults(
+            Headers(request["headers"], at + "headers"),
+            auth,
+            NonEmpty(request["scripts"]),
+            NonEmpty(request["variables"]) || NonEmpty(request["actions"]));
+    }
+
+    private static List<CollectionHeader> Headers(YamlNode? node, string at)
+    {
+        var headers = new List<CollectionHeader>();
+        foreach (var entry in Entries(node, at, "a header, with name: and value:"))
+        {
+            headers.Add(new CollectionHeader(OptionalString(entry, "name") ?? "", OptionalString(entry, "value") ?? "", !IsTrue(entry["disabled"])));
+        }
+
+        return headers;
+    }
+
+    private static List<CollectionParam> Params(YamlNode? node, string at)
+    {
+        var parameters = new List<CollectionParam>();
+        foreach (var entry in Entries(node, at, "a parameter, with name:, value:, and type:"))
+        {
+            var kind = OptionalString(entry, "type") == "path" ? CollectionParamKind.Path : CollectionParamKind.Query;
+            parameters.Add(new CollectionParam(OptionalString(entry, "name") ?? "", OptionalString(entry, "value") ?? "", kind, !IsTrue(entry["disabled"])));
+        }
+
+        return parameters;
+    }
+
+    private static CollectionBody Body(YamlNode? node, CollectionRequestKind kind, string at)
+    {
+        if (node is null || node is YamlScalar { IsNull: true })
+        {
+            return CollectionBody.None;
+        }
+
+        if (node is not YamlMapping body)
+        {
+            throw new SchemaException(node, $"{at} should be a block with type: and data:.");
+        }
+
+        if (kind == CollectionRequestKind.GraphQL)
+        {
+            return new CollectionBody(CollectionBodyKind.GraphQL)
+            {
+                GraphQLQuery = OptionalString(body, "query") ?? "",
+                GraphQLVariables = OptionalString(body, "variables") ?? "",
+            };
+        }
+
+        var typeNode = body["type"];
+        var type = typeNode is null ? null : String(typeNode, at + ".type");
+        return type switch
+        {
+            "json" => Raw(CollectionBodyKind.Json),
+            "text" => Raw(CollectionBodyKind.Text),
+            "xml" => Raw(CollectionBodyKind.Xml),
+            "sparql" => Raw(CollectionBodyKind.Sparql),
+            "form-urlencoded" => new CollectionBody(CollectionBodyKind.FormUrlEncoded) { Fields = Fields(body["data"], at + ".data") },
+            "multipart-form" => new CollectionBody(CollectionBodyKind.MultipartForm) { Fields = Fields(body["data"], at + ".data") },
+            "file" => new CollectionBody(CollectionBodyKind.File) { Files = BodyFiles(body["data"], at + ".data") },
+            _ => throw new SchemaException(typeNode ?? body, type is null
+                ? $"{at} has no type:. Bruno writes json, text, xml, sparql, form-urlencoded, multipart-form, or file."
+                : $"'{type}' isn't a body type INU knows. Bruno writes json, text, xml, sparql, form-urlencoded, multipart-form, or file."),
+        };
+
+        CollectionBody Raw(CollectionBodyKind rawKind) => new(rawKind) { Data = OptionalString(body, "data") ?? "" };
+    }
+
+    private static List<CollectionFormField> Fields(YamlNode? node, string at)
+    {
+        var fields = new List<CollectionFormField>();
+        foreach (var entry in Entries(node, at, "a field, with name: and value:"))
+        {
+            // A multipart file field's value is a list of paths; the field is kept, and its value isn't text.
+            var value = entry["value"] is YamlSequence ? "" : OptionalString(entry, "value") ?? "";
+            fields.Add(new CollectionFormField(OptionalString(entry, "name") ?? "", value, !IsTrue(entry["disabled"])));
+        }
+
+        return fields;
+    }
+
+    private static List<CollectionBodyFile> BodyFiles(YamlNode? node, string at)
+    {
+        var files = new List<CollectionBodyFile>();
+        foreach (var entry in Entries(node, at, "a file, with filePath:, contentType:, and selected:"))
+        {
+            files.Add(new CollectionBodyFile(OptionalString(entry, "filePath") ?? "", OptionalString(entry, "contentType") ?? "", IsTrue(entry["selected"])));
+        }
+
+        return files;
+    }
+
+    private static CollectionAuth? Auth(YamlNode? node) => node switch
+    {
+        null => null,
+        YamlScalar { IsNull: true } => null,
+        YamlScalar scalar => scalar.AsBrunoString() == "inherit" ? CollectionAuth.Inherit : CollectionAuth.None,
+        YamlMapping mapping => mapping["type"] is YamlScalar { IsNull: false } type && type.AsBrunoString() is { Length: > 0 } mode ? new CollectionAuth(mode) : CollectionAuth.None,
+        _ => CollectionAuth.None,
+    };
+
+    private static CollectionRequestSettings Settings(YamlMapping? settings)
+    {
+        if (settings is null)
+        {
+            return CollectionRequestSettings.Default;
+        }
+
+        // As @usebruno/common's toBool, toMaxRedirects, and resolveTimeoutSetting read them.
+        var follow = settings["followRedirects"] is YamlScalar followScalar ? ToBool(followScalar, true) : true;
+        int? maxRedirects = settings["maxRedirects"] is YamlScalar maxScalar && maxScalar.AsNumber() is { } max && double.IsFinite(max) && max >= 0 ? (int)Math.Min(Math.Truncate(max), int.MaxValue) : null;
+        int? timeout = settings["timeout"] is YamlScalar timeoutScalar && timeoutScalar.AsNumber() is { } ms && double.IsFinite(ms) && ms > 0 ? (int)Math.Min(Math.Ceiling(ms), int.MaxValue) : null;
+        return new CollectionRequestSettings(follow, maxRedirects, timeout);
+    }
+
+    private static bool ToBool(YamlScalar scalar, bool fallback) =>
+        scalar.AsBoolean() ?? (scalar.Value == "true" || (scalar.Value != "false" && fallback));
+
+    private static bool IsTrue(YamlNode? node) => node is YamlScalar scalar && scalar.AsBoolean() == true;
+
+    private static bool NonEmpty(YamlNode? node) => node switch
+    {
+        YamlSequence sequence => sequence.Items.Count > 0,
+        YamlMapping mapping => mapping.Entries.Count > 0,
+        YamlScalar scalar => !scalar.IsNull && scalar.Value.Length > 0,
+        _ => false,
+    };
+
+    private static double? Number(YamlScalar scalar) =>
+        scalar.AsNumber() ?? (double.TryParse(scalar.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : null);
+
+    /// <summary>The mappings of a list such as <c>headers:</c>; nothing when absent or empty.</summary>
+    private static IEnumerable<YamlMapping> Entries(YamlNode? node, string at, string what)
+    {
+        if (node is null || node is YamlScalar { IsNull: true })
+        {
+            yield break;
+        }
+
+        if (node is not YamlSequence sequence)
+        {
+            throw new SchemaException(node, $"{at} should be a list, each item {what}.");
+        }
+
+        foreach (var item in sequence.Items)
+        {
+            if (item is not YamlMapping mapping)
+            {
+                throw new SchemaException(item, $"Each item of {at} should be {what}.");
+            }
+
+            yield return mapping;
+        }
+    }
+
+    private static YamlMapping? OptionalMapping(YamlMapping? parent, string key) => parent?[key] switch
+    {
+        null => null,
+        YamlScalar { IsNull: true } => null,
+        YamlMapping mapping => mapping,
+        var other => throw new SchemaException(other, $"{key} should be a block of 'key: value' lines."),
+    };
+
+    private static string? OptionalString(YamlMapping? parent, string key) => parent?[key] switch
+    {
+        null => null,
+        var node => String(node, key),
+    };
+
+    private static string? String(YamlNode node, string key) => node is YamlScalar scalar
+        ? scalar.AsBrunoString()
+        : throw new SchemaException(node, $"{key} should be a single value, not a {(node is YamlSequence ? "list" : "block")}.");
+
+    private void KeepUnknown(YamlMapping mapping, HashSet<string> known, string prefix)
+    {
+        foreach (var entry in mapping.Entries)
+        {
+            if (!known.Contains(entry.Key.Value))
+            {
+                var start = entry.Key.Start.Offset;
+                var end = Math.Max(entry.Value.EndOffset, entry.Key.EndOffset);
+                _unknown.Add(new UnknownBlock(prefix + entry.Key.Value, entry.Key.Start.Line, _document.Source[start..end]));
+            }
+        }
+    }
+
+    private sealed class SchemaException(YamlNode at, string message) : Exception(message)
+    {
+        public YamlNode At { get; } = at;
+    }
+}
+
+/// <summary>What a <c>folder.yml</c> says.</summary>
+internal sealed record FolderSettings(string? Name, double? Seq, CollectionDefaults Defaults, CollectionFile File);
+
+/// <summary>What <c>opencollection.yml</c> says.</summary>
+internal sealed record CollectionSettings(string Name, string? Version, CollectionDefaults Defaults, IReadOnlyList<string> Ignore, CollectionFile File);

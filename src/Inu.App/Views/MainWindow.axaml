@@ -8,38 +8,84 @@
         Width="1200" Height="760"
         MinWidth="640" MinHeight="400">
   <Grid ColumnDefinitions="300,4,*">
-    <!-- History: every request either front end sent, newest first. -->
+    <!-- The sidebar: history (every request either front end sent, newest first) and collections. -->
     <DockPanel Grid.Column="0" Margin="8,8,0,8">
-      <TextBlock DockPanel.Dock="Top" Text="History" FontWeight="SemiBold" Margin="4,0,0,6" />
-      <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding History.HasError}">
-        <TextBlock x:Name="HistoryError" Classes="notice" Text="{Binding History.Error}" />
-      </Border>
       <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding HasOpenError}">
-        <TextBlock Classes="notice" Text="{Binding OpenError}" />
+        <TextBlock x:Name="OpenError" Classes="notice" Text="{Binding OpenError}" />
       </Border>
-      <TextBlock DockPanel.Dock="Top" Classes="notice" Margin="4"
-                 IsVisible="{Binding History.IsEmpty}"
-                 Opacity="0.7"
-                 Text="Nothing sent yet. Requests you send here or with inu send appear in this list." />
-      <ListBox x:Name="HistoryList"
-               ItemsSource="{Binding History.Items}"
-               SelectedItem="{Binding History.SelectedItem}">
-        <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:HistoryItemViewModel">
-            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ToolTip.Tip="{Binding ToolTip}">
-              <TextBlock Grid.Column="0" Text="{Binding Method}" FontWeight="SemiBold" Margin="0,0,6,0" />
-              <TextBlock Grid.Column="1" Text="{Binding Url}" TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="2" Text="{Binding StatusText}" Margin="6,0,0,0"
-                         Foreground="{Binding Kind, Converter={StaticResource StatusBrush}}" />
-              <TextBlock Grid.Row="1" Grid.ColumnSpan="3" FontSize="11" Opacity="0.65">
-                <Run Text="{Binding WhenText}" />
-                <Run Text=" · " />
-                <Run Text="{Binding SourceText}" />
-              </TextBlock>
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+      <TabControl x:Name="Sidebar" Padding="0,4,0,0">
+        <TabItem x:Name="HistoryTab" Header="History" FontSize="14">
+          <DockPanel>
+            <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding History.HasError}">
+              <TextBlock x:Name="HistoryError" Classes="notice" Text="{Binding History.Error}" />
+            </Border>
+            <TextBlock DockPanel.Dock="Top" Classes="notice" Margin="4"
+                       IsVisible="{Binding History.IsEmpty}"
+                       Opacity="0.7"
+                       Text="Nothing sent yet. Requests you send here or with inu send appear in this list." />
+            <ListBox x:Name="HistoryList"
+                     ItemsSource="{Binding History.Items}"
+                     SelectedItem="{Binding History.SelectedItem}">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:HistoryItemViewModel">
+                  <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ToolTip.Tip="{Binding ToolTip}">
+                    <TextBlock Grid.Column="0" Text="{Binding Method}" FontWeight="SemiBold" Margin="0,0,6,0" />
+                    <TextBlock Grid.Column="1" Text="{Binding Url}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" Text="{Binding StatusText}" Margin="6,0,0,0"
+                               Foreground="{Binding Kind, Converter={StaticResource StatusBrush}}" />
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" FontSize="11" Opacity="0.65">
+                      <Run Text="{Binding WhenText}" />
+                      <Run Text=" · " />
+                      <Run Text="{Binding SourceText}" />
+                    </TextBlock>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </TabItem>
+        <!-- Bruno collections (decision 85): a flat, virtualised list of the rows expanded into view. -->
+        <TabItem x:Name="CollectionsTab" Header="Collections" FontSize="14">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+              <Button x:Name="OpenCollectionButton" Content="Open collection…" Command="{Binding Collections.PickCommand}"
+                      IsVisible="{Binding Collections.CanPick}"
+                      ToolTip.Tip="Open the folder of a Bruno collection, the one with opencollection.yml (Ctrl+O)" />
+              <Button x:Name="CloseCollectionButton" Content="Close" Command="{Binding Collections.CloseCommand}"
+                      IsEnabled="{Binding Collections.HasSelection}"
+                      ToolTip.Tip="Close the selected row's collection. Its files are left as they are." />
+              <TextBlock Text="Opening…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding Collections.IsOpening}" />
+            </StackPanel>
+            <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding Collections.HasError}">
+              <TextBlock x:Name="CollectionsError" Classes="notice" Text="{Binding Collections.Error}" />
+            </Border>
+            <TextBlock DockPanel.Dock="Top" Classes="notice" Margin="4" Opacity="0.7"
+                       IsVisible="{Binding Collections.IsEmpty}"
+                       Text="No collections open. Open a Bruno collection's folder to browse and send its requests. INU reads Bruno's YAML collections." />
+            <ListBox x:Name="CollectionList"
+                     ItemsSource="{Binding Collections.Rows}"
+                     SelectedItem="{Binding Collections.SelectedRow}">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="8,4" />
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:CollectionRowViewModel">
+                  <!-- Few elements per row: expanding a folder of 1,500 requests realises a screenful of these. -->
+                  <StackPanel Margin="{Binding Indent}" ToolTip.Tip="{Binding ToolTip}">
+                    <TextBlock TextTrimming="CharacterEllipsis" FontWeight="{Binding NameWeight}">
+                      <Run Text="{Binding Prefix}" FontFamily="{StaticResource MonoFont}" FontSize="11" FontWeight="SemiBold" />
+                      <Run Text="{Binding Name}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding Error}" IsVisible="{Binding IsBroken}" FontSize="11" Foreground="#D13438" TextWrapping="Wrap" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </TabItem>
+      </TabControl>
     </DockPanel>
 
     <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent" />

@@ -12,4 +12,9 @@
     <!-- Writes history from a separate process, as the CLI would. -->
     <ProjectReference Include="..\Inu.HistoryProbe\Inu.HistoryProbe.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Bruno fixture collections (fixtures/bruno/README.md), next to the test binaries. -->
+    <None Include="..\..\fixtures\bruno\**\*" LinkBase="fixtures\bruno" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

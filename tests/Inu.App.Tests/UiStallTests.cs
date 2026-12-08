@@ -281,6 +281,153 @@ public sealed class UiStallTests(ServerFixture fixture)
         AssertNoStall(probe);
     }
 
+    /// <summary>
+    /// M8's acceptance: a collection of 2,000 requests (1,500 of them in one folder) opens, its big
+    /// folder expands and scrolls to the end, and a request opens in a tab, with no stall.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task A_collection_of_2000_requests_opens_expands_scrolls_and_opens_a_request_without_blocking_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warmed = await CollectionWindowAsync())
+        {
+            await CollectionStepsAsync(warmed, warm, probe: null);
+        }
+
+        await using var shown = await CollectionWindowAsync();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var opened = await CollectionStepsAsync(shown, large, probe);
+        probe.Dispose();
+
+        Assert.Equal(2_000, shown.Vm.Collections.Open.Single().RequestCount);
+        Report("2,000-request collection: open, expand 1,500, scroll, open one", probe);
+        Frames.Measured($"2,000-request collection read and listed in {opened.TotalMilliseconds:0} ms");
+
+        // What an open collection holds: every file's text and parsed nodes, kept for saving (M9).
+        // Measured once the probe has stopped, since a forced collection blocks the UI thread.
+        shown.Vm.Collections.CloseCommand.Execute(shown.Vm.Collections.Rows[0]);
+        await SettleAsync();
+        var before = GC.GetTotalMemory(forceFullCollection: true);
+        await shown.Vm.Collections.OpenAsync(large, save: false);
+        await SettleAsync();
+        var after = GC.GetTotalMemory(forceFullCollection: true);
+        Frames.Measured($"2,000-request collection held open: {(after - before) / (1024.0 * 1024):0.0} MB of managed heap");
+        Assert.Equal("request 1500", shown.Vm.SelectedTab!.RequestName);
+        Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    private sealed record CollectionWindow(MainWindowViewModel Vm, MainWindow Window) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            Window.Close();
+            await Vm.DisposeAsync();
+        }
+    }
+
+    private static async Task<CollectionWindow> CollectionWindowAsync()
+    {
+        var vm = new MainWindowViewModel(Services());
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
+        window.Show();
+        await vm.StartAsync();
+        window.Named<TabControl>("Sidebar").SelectedItem = window.Named<TabItem>("CollectionsTab");
+        await SettleAsync();
+        return new CollectionWindow(vm, window);
+    }
+
+    /// <summary>Opens the collection, expands its bulk folder, scrolls to its last request, and opens it. Returns how long opening took.</summary>
+    private static async Task<TimeSpan> CollectionStepsAsync(CollectionWindow shown, string directory, DispatcherStallProbe? probe)
+    {
+        var (vm, window) = shown;
+        var list = window.Named<ListBox>("CollectionList");
+        probe?.Mark("open");
+        var clock = Stopwatch.StartNew();
+        await vm.Collections.OpenAsync(directory, save: false);
+        var opened = clock.Elapsed;
+        await SettleAsync();
+        probe?.Mark("expand");
+        var bulk = vm.Collections.Rows.Single(r => r.Name == "bulk");
+        vm.Collections.SelectedRow = bulk;
+        vm.Collections.Toggle(bulk);
+        await SettleAsync();
+        probe?.Mark("scroll to the end");
+        var last = vm.Collections.Rows.Last(r => r.IsRequest && r.Item.Parent?.Name == "bulk");
+        vm.Collections.SelectedRow = last;
+        list.ScrollIntoView(last);
+        await SettleAsync();
+        probe?.Mark("open the last request");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(last);
+        await SettleAsync();
+        probe?.Mark("collapse");
+        vm.Collections.Toggle(bulk);
+        await SettleAsync();
+        probe?.Mark("done");
+        return opened;
+    }
+
+    /// <summary>A collection on disk: <paramref name="bulk"/> requests in one folder, and <paramref name="folders"/> more of <paramref name="perFolder"/> each.</summary>
+    private static async Task<string> WriteCollectionAsync(int bulk, int folders, int perFolder)
+    {
+        var directory = NewDirectory();
+        Directory.CreateDirectory(Path.Combine(directory, "bulk"));
+        await File.WriteAllTextAsync(Path.Combine(directory, "opencollection.yml"), "opencollection: 1.0.0\n\ninfo:\n  name: Large\n", Token);
+        await File.WriteAllTextAsync(Path.Combine(directory, "bulk", "folder.yml"), "info:\n  name: bulk\n  type: folder\n  seq: 1\n", Token);
+        for (var i = 1; i <= bulk; i++)
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "bulk", $"request-{i:0000}.yml"), RequestFile($"request {i}", i), Token);
+        }
+
+        for (var f = 1; f <= folders; f++)
+        {
+            var folder = Path.Combine(directory, $"folder-{f:00}");
+            Directory.CreateDirectory(folder);
+            for (var i = 1; i <= perFolder; i++)
+            {
+                await File.WriteAllTextAsync(Path.Combine(folder, $"r-{i:000}.yml"), RequestFile($"folder {f} request {i}", i), Token);
+            }
+        }
+
+        return directory;
+    }
+
+    private static string RequestFile(string name, int seq) => $$$"""
+        info:
+          name: {{{name}}}
+          type: http
+          seq: {{{seq}}}
+
+        http:
+          method: POST
+          url: "{{baseUrl}}/items/{{{seq}}}?expand=owner"
+          headers:
+            - name: Content-Type
+              value: application/json
+            - name: X-Request-Id
+              value: "{{{seq}}}"
+          body:
+            type: json
+            data: |-
+              {
+                "name": "item {{{seq}}}",
+                "tags": ["a", "b", "c"]
+              }
+          auth: inherit
+
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+
+        """;
+
     private void RouteLargeBodies()
     {
         fixture.Server.RouteBytes("/stall-20mb", ResponsePaneTests.BodyPresenterLargeJson(20 * 1024 * 1024), ("Content-Type", "application/json"));

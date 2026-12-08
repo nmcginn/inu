@@ -1,0 +1,14 @@
+info:
+  name: Users
+  type: folder
+  seq: 1
+
+request:
+  headers:
+    - name: X-Team
+      value: payments
+    - name: X-Client
+      value: users-folder
+  auth:
+    type: bearer
+    token: "{{token}}"
