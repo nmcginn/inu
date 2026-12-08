@@ -12,45 +12,28 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M3 are merged; M14 (proxy support) is in review. `inu send` goes through an HTTP proxy as curl does: `-x`, `--noproxy`, `-U`, and curl's proxy variables, with `CONNECT` tunnels for https:// (decision 56).
-- Next up: M4, the GUI's first slice.
-- Open PRs waiting on review: M14 proxy support.
-- For the maintainer: Q1 below asks how the GUI should pick its proxy. It doesn't block M4, which can ship sending directly.
-- For the maintainer, not blocking: the empty AOT window idles at about 115 MB RSS on linux-x64 under Xvfb, against a 120 MB budget (decision 23). Linux isn't a target, so M6's Windows and macOS numbers are the real test, but it is worth knowing now.
+- Current: M0 to M3 and M14 are merged; M4, the GUI's first slice, is in review. INU now opens to a request editor, a response pane, and a live history sidebar that shows requests from `inu send` within a second; any entry opens in a tab and re-sends byte for byte (decisions 57 to 62).
+- Next up: M5, large and awkward responses in the GUI.
+- Open PRs waiting on review: M4.
+- Answered by the maintainer: how the GUI chooses a proxy (decision 63, task M18), and that the CLI reads the keep-full-bodies setting (decision 64, task M17). No questions are open.
+- For the maintainer, not blocking: with M4 the AOT window idles at 129 to 138 MB RSS on linux-x64 under Xvfb (master: 111 to 122 MB), against the 120 MB budget; about 46 MB of either is Mesa's software OpenGL, which a real GPU driver replaces. Linux isn't a target, so M6's Windows and macOS numbers are the real test; decision 23 names the Fluent theme as the first thing to try if they miss.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
 ## Open questions for the maintainer
 
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
 
-- **Q1. How should the GUI choose a proxy?** M14 left this for the GUI work, and M4 is next. Options: **(A)** read the same variables the CLI reads (`https_proxy`, `no_proxy`, …), plus a proxy field in settings that overrides them, so the same request goes the same way from either front end; **(B)** follow the operating system's proxy settings (WinHTTP/WinINet on Windows, System Configuration on macOS, including PAC files), as browsers do and curl doesn't; **(C)** a settings field only. *Recommendation: A now, B later if asked for.* A keeps CLAUDE.md's "the same request means the same thing in both", and needs no platform code. B is what corporate laptops are usually configured with, and the operating systems evaluate PAC files themselves (`WinHttpGetProxyForUrl`, CFNetwork), but it is platform code the nightly Linux machine can't run, so M6's runners would be its only test. A GUI started from the Dock or Start menu doesn't see shell variables, which is the case for the settings field in A. *Blocks:* the GUI's proxy support only; M4 can ship sending directly without it.
+None right now.
 
 ---
 
 ## Open
 
-### M4: GUI first slice
-
-- [ ] **A desktop window for sending requests and browsing history, including requests sent from the CLI.**
-  *Needs:* M3.
-  - The request editor: method, URL, a headers grid, and a body editor (AvaloniaEdit with the JSON grammar).
-  - The response pane: status, headers, timing, and body.
-  - A history sidebar fed by the store, polling `data_version`.
-  - Opening a history entry into a tab, ready to edit and re-send.
-  - Ctrl/Cmd+Enter sends.
-  - A setting to keep history bodies over 8 MB whole, the GUI's half of decision 55. The CLI reads it too, and `INU_HISTORY_FULL_BODIES` overrides it for a run (proposed in decision 55; confirm with the maintainer when this starts).
-
-  *Acceptance:*
-  - A headless test shows that a row written by a separate process appears in the history view-model within 1.5 s.
-  - Re-sending a history entry produces a request identical to the original on the echo fixture.
-  - The UI thread is never blocked for 50 ms or more during a slowly trickling response (checked with a dispatcher-stall probe).
-  - `make run` launches the app.
-
 ### M5: Large and awkward responses (GUI)
 
 - [ ] **20 MB responses don't freeze or bloat the app.**
   *Needs:* M4.
-  Spill-to-disk buffering, background pretty-printing, the size-based highlighting cutoff, a truncated preview with a "load full" action, a hex preview with save-to-file for binary bodies, and charset handling. The same body pipeline is used for history entries that have bodies stored as files.
+  Spill-to-disk buffering, background pretty-printing, the size-based highlighting cutoff, a truncated preview with a "load full" action, a hex preview with save-to-file for binary bodies, and charset handling. The same body pipeline is used for history entries that have bodies stored as files. M4 already shows a 2 MB preview, calls a body with a NUL byte binary, and cuts lines over 4,000 characters in the view (decision 61); this task builds the rest on that. The request body editor still lays out a pasted multi-megabyte single line in one pass, which M4 didn't address; this task covers it too.
 
   *Acceptance:*
   - A generated 20 MB single-line JSON shows a preview with no UI-thread stall over 50 ms.
@@ -153,7 +136,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 ### M12: GraphQL (GUI)
 
 - [ ] **Write GraphQL with schema-aware completion and validation.**
-  *Needs:* M10, plus the AOT check on `HotChocolate.Language`. If that check fails, record the alternative in DECISIONS before building.
+  *Needs:* M10, plus the AOT check on `HotChocolate.Language`. If that check fails, record the alternative in DECISIONS before building. The query editor needs GraphQL highlighting, which AvaloniaEdit doesn't ship: choose between `AvaloniaEdit.TextMate` (about 7 MB and 10 MB of idle memory, decision 57) and a small hand-written definition, and record why.
 
   *Acceptance:*
   - Against the in-process Hot Chocolate fixture, completion suggestions are asserted at fixed cursor positions: root fields, nested fields, arguments, enum values, and fragment spreads.
@@ -170,10 +153,37 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   - Fixture tests for each format cover headers, bodies, auth, and variables.
   - Anything that can't be converted is listed in an import report instead of being silently dropped.
 
+### M17: The CLI honours the GUI's keep-full-bodies setting
+
+- [ ] **`inu send` keeps bodies over 8 MB whole when the GUI's setting says so.**
+  *Needs:* M4. *Decided (decision 64):* the CLI reads `settings.json`, and `INU_HISTORY_FULL_BODIES`, when set and not empty, overrides it for a run.
+  `SettingsStore` (decision 58) is already in Core; the CLI reads it where it reads `INU_HISTORY_FULL_BODIES` today.
+
+  *Acceptance:*
+  - With the setting on, a send saves a body over the cut-off whole; with it off, cut.
+  - `INU_HISTORY_FULL_BODIES=0` keeps the cut with the setting on, and `INU_HISTORY_FULL_BODIES=1` keeps bodies whole with it off; empty or unset defers to the file.
+  - A missing or damaged settings file never fails a send or changes its output; a damaged one gives at most one warning line.
+  - The cold-send cost of reading the file is measured against PLAN §4.9 and recorded.
+
+### M18: Proxy support in the GUI
+
+- [ ] **The GUI sends through the same proxy the CLI would, or the one set in its settings.**
+  *Needs:* M4, M14. *Decided (decision 63):* the CLI's proxy variables with the CLI's precedence and `no_proxy` matching, overridden by a proxy field in settings, as `-x` overrides them.
+  - Moves the CLI's proxy resolution (`ProxyEnvironment`, decision 56) into Core, so both front ends share one implementation; updates `docs/ARCHITECTURE.md`.
+  - A proxy field in the settings flyout, saved in `settings.json`; empty means "use the environment".
+
+  *Acceptance:*
+  - With `https_proxy` or `http_proxy` in the GUI's environment, a send goes through `LoopbackProxy`, and an address in `no_proxy` goes direct, exactly as `inu send` does with the same environment (the same cases run against both front ends).
+  - The settings field overrides the environment, and a request sent through it records the proxy in history as the CLI's do.
+  - A history entry sent through a proxy from the CLI is re-sent through the proxy the GUI resolves now, not the one recorded.
+  - A 407 or a refused `CONNECT` shows the same message the CLI prints, naming the proxy and never its password.
+  - The response pane's timing table shows the tunnel phase when there is one.
+
 ---
 
 ## Done
 
+- M4 GUI first slice: request editor with every header a row (Host and Content-Length following the request), response pane, live history sidebar over `PRAGMA data_version`, history entries reopened and re-sent byte for byte, Ctrl/Cmd+Enter, the keep-full-bodies setting in `settings.json`, the dispatcher-stall probe (57–62).
 - M14 Proxy support: absolute form for http://, `CONNECT` tunnels for https://, `-x`/`--noproxy`/`-U` and curl's proxy variables with curl's precedence and `no_proxy` matching, 407s reported naming the proxy, `TunnelFailed`, proxies and tunnels in `-v`/`-i`/`--json-result`/history, `LoopbackProxy` (56).
 - M3 History store: SQLite WAL shared by both front ends (Microsoft.Data.Sqlite 10.0.15, AOT-clean), content-addressed bodies with the 256 KB and 8 MB rules, retention caps, requests kept exactly as sent (secret headers included, by the maintainer's decision), `INU_HISTORY_FULL_BODIES`, `IFileSystem` and its IL-checked rule, every `inu send` saved after printing, `inu history` with filters and `--json`, `bench/Inu.Bench` (48–55).
 - M0 Bootstrap: SDK 10.0.115 pinned, `make check`/`format`/`run`/`run-cli`/`publish-aot`, architecture tests over IL metadata, `inu --version`, an empty Avalonia 12 window, CI on (21–25).
@@ -198,6 +208,7 @@ The loop never starts these on its own. The maintainer moves one into **Open** t
 - Copy as cURL, and code generation
 - curl's `--json <data>` in `inu send` (a JSON body with `Content-Type` and `Accept: application/json`; refused by name until then, decision 37)
 - Code signing for release artifacts: an Apple Developer ID and a Windows signing certificate, added to CI (decision 44)
+- Following the operating system's proxy settings and PAC files in the GUI (the option decision 63 passed over)
 - Proxies beyond plain HTTP: SOCKS (`socks5://`, `--socks5`), HTTPS proxies (`https://`, with `--proxy-insecure` and `--proxy-cacert`), `-p/--proxytunnel`, `--proxy-header`, and proxy auth other than Basic. Each is refused by name until then (decision 56).
 - Extracting response values into variables (`{{login.body.token}}`)
 - A collection runner for CI (`inu run` over a folder, with assertions)

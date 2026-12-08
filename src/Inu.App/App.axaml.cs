@@ -15,7 +15,13 @@ public sealed partial class App : Application
         // Headless tests run without a desktop lifetime and create their own windows.
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow { DataContext = new MainWindowViewModel() };
+            var viewModel = new MainWindowViewModel(AppServices.ForThisMachine());
+            var window = new MainWindow { DataContext = viewModel };
+
+            // Settings and history load after the window is up, so neither delays it (PLAN §4.9).
+            window.Opened += async (_, _) => await viewModel.StartAsync();
+            desktop.ShutdownRequested += async (_, _) => await viewModel.DisposeAsync();
+            desktop.MainWindow = window;
         }
 
         base.OnFrameworkInitializationCompleted();

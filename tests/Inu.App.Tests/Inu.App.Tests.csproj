@@ -7,5 +7,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Inu.App\Inu.App.csproj" />
+    <!-- The loopback Kestrel server and its /echo endpoint (decision 15). -->
+    <ProjectReference Include="..\Inu.Testing\Inu.Testing.csproj" />
+    <!-- Writes history from a separate process, as the CLI would. -->
+    <ProjectReference Include="..\Inu.HistoryProbe\Inu.HistoryProbe.csproj" />
   </ItemGroup>
 </Project>

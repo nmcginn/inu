@@ -31,6 +31,9 @@ public sealed class HistoryStore
         _options = options;
     }
 
+    /// <summary>The directory holding the database and its body files.</summary>
+    public string Directory => _options.Directory;
+
     public string DatabasePath => Path.Join(_options.Directory, HistoryLocation.DatabaseFileName);
 
     private string BodiesDirectory => Path.Join(_options.Directory, HistoryLocation.BodiesDirectoryName);
@@ -99,6 +102,9 @@ public sealed class HistoryStore
             }
         }
     }
+
+    /// <summary>A watcher that says when this store has changed, for a front end that keeps a list on screen (decision 11).</summary>
+    public HistoryWatcher Watch() => new(this);
 
     /// <summary>Entries matching <paramref name="filter"/>, oldest first. A store that doesn't exist yet is empty.</summary>
     public async Task<HistoryListResult> ListAsync(HistoryFilter filter, CancellationToken cancellationToken)
@@ -549,7 +555,7 @@ public sealed class HistoryStore
     }
 
     /// <summary>A connection for reading, or <c>null</c> when there is no history yet.</summary>
-    private async Task<SqliteConnection?> OpenForReadAsync(CancellationToken cancellationToken)
+    internal async Task<SqliteConnection?> OpenForReadAsync(CancellationToken cancellationToken)
     {
         if (!_options.FileSystem.FileExists(DatabasePath))
         {
@@ -622,7 +628,7 @@ public sealed class HistoryStore
 
     private static string RandomHex(int bytes) => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(bytes));
 
-    private static bool IsStoreFailure(Exception e) =>
+    internal static bool IsStoreFailure(Exception e) =>
         e is SqliteException or IOException or UnauthorizedAccessException or NewerStoreException || IsSqliteMissing(e);
 
     /// <summary>
@@ -648,7 +654,7 @@ public sealed class HistoryStore
         return false;
     }
 
-    private string Describe(Exception e) => e switch
+    internal string Describe(Exception e) => e switch
     {
         NewerStoreException => "it was written by a newer version of INU. Update inu, or move the directory aside to start a new history.",
         SqliteException { SqliteErrorCode: 5 or 6 } =>

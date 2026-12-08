@@ -1,7 +1,7 @@
-namespace Inu.Cli.Send;
+namespace Inu.Core.Http;
 
-/// <summary>What a <c>Content-Type</c> value says about a body, by its media type and charset only.</summary>
-internal static class MediaTypes
+/// <summary>What a <c>Content-Type</c> value says about a body, by its media type and charset only. Shared so both front ends judge a body the same way.</summary>
+public static class MediaTypes
 {
     /// <summary>
     /// <c>application/json</c>, <c>text/json</c>, or any <c>+json</c> type, in UTF-8 or with no
