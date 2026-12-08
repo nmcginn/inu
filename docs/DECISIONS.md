@@ -278,7 +278,7 @@ Most of that cost is CPU: loading the native library and opening the database. E
 
 ### 55. Keeping bodies over 8 MB whole: an environment variable now, a GUI setting with M4
 
-*Decided by the maintainer* in review of PR #6 (open question Q2, options A and B). PLAN §4.4 cuts history bodies at 8 MB "unless the user opts into keeping them in full". The CLI reads `INU_HISTORY_FULL_BODIES`, set to anything but empty or `0` (as `INU_NO_HISTORY` is read), and saves such bodies whole; it changes only what history keeps, never what is sent or printed. M4 adds the same switch as a GUI setting. Proposed for M4, not yet confirmed: the CLI reads that setting too, and the environment variable overrides it for a run. Whole bodies still count toward the 1 GB cap, so a few large ones push older entries out sooner.
+*Decided by the maintainer* in review of PR #6 (open question Q2, options A and B). PLAN §4.4 cuts history bodies at 8 MB "unless the user opts into keeping them in full". The CLI reads `INU_HISTORY_FULL_BODIES`, set to anything but empty or `0` (as `INU_NO_HISTORY` is read), and saves such bodies whole; it changes only what history keeps, never what is sent or printed. M4 adds the same switch as a GUI setting. Proposed for M4, not yet confirmed: the CLI reads that setting too, and the environment variable overrides it for a run. *Confirmed in decision 64.* Whole bodies still count toward the 1 GB cap, so a few large ones push older entries out sooner.
 
 ### 56. Sending through an HTTP proxy, the way curl does
 
@@ -303,7 +303,7 @@ Most of that cost is CPU: loading the native library and opening the database. E
 
 ### 58. Settings live in `settings.json` beside the history database
 
-*M4.* The GUI's settings are one JSON object in INU's data directory (PLAN §4.4's, the one history uses), read with `JsonDocument` and written with `Utf8JsonWriter` by `Inu.Core.Settings.SettingsStore`, through `IFileSystem` (decision 50). The first setting is decision 55's: `keepFullHistoryBodies`, off by default, applied to the next send. Saving keeps every property the running version doesn't know, so an older INU never drops a newer one's settings, and writes a temporary file that replaces the old one in one step (`IFileSystem.Replace`, added for this). A missing file is the defaults; a damaged one is the defaults plus a message naming the file, and is replaced only when the user changes a setting. Whether the CLI reads this file too is open question Q2; until it is answered, only `INU_HISTORY_FULL_BODIES` affects the CLI.
+*M4.* The GUI's settings are one JSON object in INU's data directory (PLAN §4.4's, the one history uses), read with `JsonDocument` and written with `Utf8JsonWriter` by `Inu.Core.Settings.SettingsStore`, through `IFileSystem` (decision 50). The first setting is decision 55's: `keepFullHistoryBodies`, off by default, applied to the next send. Saving keeps every property the running version doesn't know, so an older INU never drops a newer one's settings, and writes a temporary file that replaces the old one in one step (`IFileSystem.Replace`, added for this). A missing file is the defaults; a damaged one is the defaults plus a message naming the file, and is replaced only when the user changes a setting. The CLI reads it too (decision 64, task M17); until that lands, only `INU_HISTORY_FULL_BODIES` affects the CLI.
 
 ### 59. Every header is a row; Host and Content-Length follow the request until typed over
 
@@ -313,7 +313,7 @@ Most of that cost is CPU: loading the native library and opening the database. E
 - **Auto rows.** `Host` follows the URL's authority and `Content-Length` the body's size, so neither goes stale as the URL or body is edited. Typing a value turns the row into an ordinary one, sent as typed (a wrong `Content-Length` is then refused by the engine with its reason). An auto `Content-Length` isn't sent without a body, as curl sends none. Auto rows are what the GUI reports as its default headers (`SendOptions.DefaultHeaderNames`, decision 46).
 - **Opening a history entry** gives back the request exactly as specified, before any redirect: every header in order, with its case, duplicates, and separator (decision 38's `X:1`), the method and URL as typed, the body, and the options (`-L`, `-X`'s redirect rule, timeout, `-k`, decoding, the redirect cap, default header names). The first `Host` matching the URL and the first `Content-Length` matching the body become auto rows; unchanged, they send the same value. Sent again unchanged, the echo fixture receives the same bytes as the original.
 - **Bodies the editor can't hold unchanged** are kept as bytes and sent exactly: anything not valid UTF-8 or containing a NUL byte, and anything over 2 MB. One that history cut at 8 MB, or whose file is gone, can't be sent until it is replaced; INU says why instead of sending something different (decision 49's rule for `ToRequestSpec`).
-- **The GUI sends directly**, with no proxy, until Q1 is answered; an entry sent through a proxy from the CLI goes direct when re-sent from the GUI. New tabs use decision 29's redirect rewrites (curl's `-L` without `-X`).
+- **The GUI sends directly**, with no proxy, until M18 builds decision 63; an entry sent through a proxy from the CLI goes direct when re-sent from the GUI. New tabs use decision 29's redirect rewrites (curl's `-L` without `-X`).
 
 ### 60. The history sidebar: one held connection, `data_version` once a second, the latest 1,000 entries
 
@@ -333,3 +333,11 @@ What it found, and what was changed (Debug build, JIT, on the nightly container)
 - **Header rows** used Fluent's `TextBox`, about 2 ms each to lay out, two per row. The headers grid uses a lighter text box and button (`CellTextBox`, `CellButton` in `App.axaml`), about 5 times cheaper, and is virtualised. Its rows are handed over after the tab's first layout, because on that first pass the list doesn't know its viewport and builds every row: about 100 ms for 20 headers before, under 40 after.
 - **Opening an entry** built the tab's editor and its response pane in one pass (60 to 80 ms). The response now follows a frame later.
 - **Long lines** in the response: decision 61.
+
+### 63. The GUI chooses its proxy as the CLI does, with a settings field that overrides the environment
+
+*Decided by the maintainer* (open question Q1, option A), after M4. The GUI reads the proxy variables `inu send` reads (`http_proxy`, `https_proxy` and `HTTPS_PROXY`, `all_proxy` and `ALL_PROXY`, `no_proxy` and `NO_PROXY`) with the same precedence and matching (decision 56), so the same request goes the same way from either front end. A proxy field in `settings.json` (decision 58) overrides them, as `-x` overrides them for the CLI; it exists because a GUI started from the Dock or Start menu never sees shell variables. Following the operating system's proxy settings and PAC files (option B) is not planned; it is in Ideas, for when someone asks. Task M18 builds this, moving the CLI's proxy resolution into Core so both front ends share it.
+
+### 64. The CLI reads the GUI's keep-full-bodies setting; the environment variable overrides it
+
+*Decided by the maintainer* (open question Q2, option A), confirming decision 55's proposal. `inu send` reads `keepFullHistoryBodies` from `settings.json` (decision 58). `INU_HISTORY_FULL_BODIES`, when set and not empty, overrides it for that run in both directions: `0` keeps the 8 MB cut even with the setting on, and any other value keeps bodies whole even with it off. The GUI doesn't read the variable. Task M17 builds this and measures the cost of reading the file against PLAN §4.9.

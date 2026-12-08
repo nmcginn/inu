@@ -364,7 +364,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
             AllowInvalidCertificates = AllowInvalidCertificates,
             TimeoutMs = timeoutMs,
             DefaultHeaderNames = defaults,
-            // The GUI sends directly until the proxy question (Q1) is answered.
+            // The GUI sends directly until M18 builds decision 63's proxy support.
             Proxy = null,
         };
         error = null;
