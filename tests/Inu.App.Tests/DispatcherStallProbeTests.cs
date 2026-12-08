@@ -27,11 +27,15 @@ public sealed class DispatcherStallProbeTests
 
         // Deliberately blocking: this is the stall the probe exists to catch.
 #pragma warning disable CA1849
+        var blockThread = Environment.CurrentManagedThreadId;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         Thread.Sleep(Block);
+        var slept = sw.Elapsed.TotalMilliseconds;
 #pragma warning restore CA1849
         await AppTestKit.WaitUntilAsync(() => probe.Samples > 10, because: "the probe to sample after the block");
         probe.Dispose();
 
+        Assert.True(probe.WorstStall.TotalMilliseconds >= BarMs, $"EXPERIMENT worst {probe.WorstStall.TotalMilliseconds} slept {slept:0.0} on thread {blockThread} uithread-check {Avalonia.Threading.Dispatcher.UIThread.CheckAccess()}\n" + string.Join("\n", probe.ExperimentJobs.Take(40)));
         Assert.InRange(probe.WorstStall.TotalMilliseconds, BarMs, Block.TotalMilliseconds + 5_000);
     }
 

@@ -1,4 +1,4 @@
-# TEMPORARY: the stall probe on Windows, plain sleep against a high-resolution timer (decision 89). Removed before merge.
+# TEMPORARY: why the probe misses a block on Windows with a high-resolution timer (decision 89). Removed before merge.
 name: stall-experiment
 on:
   push:
@@ -15,7 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        plain: ['1', '0']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -30,12 +29,14 @@ jobs:
       - name: Stall tests and probe self-tests, 8 times
         env:
           INU_TEST_FRAMES: ${{ github.workspace }}/frames
-          INU_PROBE_PLAIN_SLEEP: ${{ matrix.plain }}
         run: |
-          for i in $(seq 1 8); do
-            echo "=== round $i"
-            mkdir -p frames && echo "=== round $i" >> frames/measurements.txt
-            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests|FullyQualifiedName~DispatcherStallProbeTests" 2>&1 | grep -E -A3 "Passed!|Failed!|^\s+Failed |Error Message" || true
+          for i in $(seq 1 20); do
+            echo "=== alone $i"
+            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~deliberate_block" 2>&1 | grep -E -A50 "Passed!|Failed!|^\s+Failed |Error Message" || true
+          done
+          for i in $(seq 1 6); do
+            echo "=== with the stall tests $i"
+            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests|FullyQualifiedName~DispatcherStallProbeTests" 2>&1 | grep -E -A50 "Passed!|Failed!|^\s+Failed |Error Message" || true
           done
           echo "=== measurements"
           cat frames/measurements.txt

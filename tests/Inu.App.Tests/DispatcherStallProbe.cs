@@ -27,6 +27,8 @@ public sealed class DispatcherStallProbe : IDisposable
     private volatile bool _stopping;
     private long _worstTicks;
     private int _samples;
+    // EXPERIMENT: every job's post and run times, and which thread ran it.
+    public System.Collections.Concurrent.ConcurrentQueue<string> ExperimentJobs { get; } = new();
     private int _outstanding;
 
     /// <summary>When the probe's own thread last ran, and the longest it went without running while a job was out.</summary>
@@ -91,6 +93,7 @@ public sealed class DispatcherStallProbe : IDisposable
                     {
                         var late = _clock.ElapsedTicks - posted;
                         var lateMs = late * 1000.0 / Stopwatch.Frequency;
+                        ExperimentJobs.Enqueue($"posted {posted * 1000.0 / Stopwatch.Frequency:0.0} ran {_clock.Elapsed.TotalMilliseconds:0.0} late {lateMs:0.0} thread {Environment.CurrentManagedThreadId} n {Volatile.Read(ref _samples) + 1}");
                         if (Interlocked.Increment(ref _samples) <= WarmUpSamples)
                         {
                             Volatile.Write(ref _outstanding, 0);
