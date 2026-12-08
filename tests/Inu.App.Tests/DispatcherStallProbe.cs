@@ -116,7 +116,7 @@ public sealed class DispatcherStallProbe : IDisposable
 
                         if (lateMs > 15)
                         {
-                            StallEvents.Log.Stall(lateMs);
+                            StallEvents.Log.Stall(lateMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
                             // How much of the stall the garbage collector spent with every thread paused: a
                             // stall that is mostly GC pause is the heap's doing, not the UI thread's work.
                             var gcPauseMs = (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds;

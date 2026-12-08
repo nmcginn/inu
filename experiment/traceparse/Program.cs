@@ -14,7 +14,7 @@ foreach (var ev in log.Events)
     if (ev.ProviderName == "Inu-StallExperiment")
     {
         if (ev.EventName.Contains("Mark")) marks.Add((ev.TimeStampRelativeMSec, (string)ev.PayloadValue(0), ev.ThreadID));
-        else stalls.Add((ev.TimeStampRelativeMSec, (double)ev.PayloadValue(0)));
+        else stalls.Add((ev.TimeStampRelativeMSec, double.Parse((string)ev.PayloadValue(0), System.Globalization.CultureInfo.InvariantCulture)));
     }
     else if (ev.ProviderName == "Microsoft-DotNETCore-SampleProfiler")
     {
@@ -29,9 +29,10 @@ foreach (var ev in log.Events)
     }
 }
 if (Environment.GetEnvironmentVariable("DUMP") is { } d) { foreach (var f in samples.Where(s => s.Frames.Any(x => x.Contains(d))).Take(1).SelectMany(s => s.Frames)) Console.WriteLine(f); }
+if (Environment.GetEnvironmentVariable("NAMES") is not null) { foreach (var g in log.Events.Where(e => e.ProviderName == "Inu-StallExperiment").GroupBy(e => e.EventName)) Console.WriteLine($"{g.Key}: {g.Count()}"); }
 if (marks.Count == 0) { Console.WriteLine("no marks"); return; }
-var ui = marks.First(m => m.What == "present again" || m.What == "send").Tid;
-var t0 = marks.First(m => m.What == "new window").T;
+var ui = (marks.FirstOrDefault(m => m.What == "present again" || m.What == "send").Tid is var u and > 0) ? u : marks[0].Tid;
+var t0 = marks.FirstOrDefault(m => m.What == "new window").T;
 Console.WriteLine($"ui thread {ui}, {samples.Count(s => s.Tid == ui)} ui samples, {marks.Count} marks, {stalls.Count} stalls");
 foreach (var st in stalls.Where(s => s.Ms >= minStall))
 {

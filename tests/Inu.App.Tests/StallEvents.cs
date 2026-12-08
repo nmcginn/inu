@@ -12,5 +12,5 @@ internal sealed class StallEvents : EventSource
     public void Mark(string what) => WriteEvent(1, what);
 
     [Event(2)]
-    public void Stall(double stallMs) => WriteEvent(2, stallMs);
+    public void Stall(string stallMs) => WriteEvent(2, stallMs);
 }
