@@ -107,7 +107,102 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         Assert.True(clock.ElapsedMilliseconds < 1000, $"inu took {clock.ElapsedMilliseconds} ms to exit after SIGINT.");
     }
 
+    [Fact]
+    public async Task Two_built_inu_processes_sending_at_once_while_a_third_lists_lose_no_history_and_print_no_busy_error()
+    {
+        const int SendsEach = 12;
+        var home = TempDirectory.CreateEmpty();
+        fixture.Server.RouteBytes("/built/history", "ok"u8.ToArray());
+
+        async Task<List<string>> SendLoopAsync(string tag)
+        {
+            var problems = new List<string>();
+            for (var i = 0; i < SendsEach; i++)
+            {
+                var (exitCode, stdout, stderr) = await RunInuWithHomeAsync(home, "send", fixture.Server.Url($"/built/history?{tag}={i}"));
+                if (exitCode != 0 || Encoding.UTF8.GetString(stdout) != "ok" || stderr.Length > 0)
+                {
+                    problems.Add($"{tag} {i}: exit {exitCode}, stderr {Encoding.UTF8.GetString(stderr)}");
+                }
+            }
+
+            return problems;
+        }
+
+        async Task<List<string>> ListLoopAsync(Task writers)
+        {
+            var problems = new List<string>();
+            while (!writers.IsCompleted)
+            {
+                var (exitCode, _, stderr) = await RunInuWithHomeAsync(home, "history", "--all");
+                if (exitCode != 0 || stderr.Length > 0)
+                {
+                    problems.Add($"history: exit {exitCode}, stderr {Encoding.UTF8.GetString(stderr)}");
+                }
+            }
+
+            return problems;
+        }
+
+        var writers = Task.WhenAll(SendLoopAsync("a"), SendLoopAsync("b"));
+        var reader = ListLoopAsync(writers);
+        var problems = (await writers).SelectMany(p => p).Concat(await reader).ToList();
+
+        Assert.Empty(problems);
+        var (_, listed, _) = await RunInuWithHomeAsync(home, "history", "--all");
+        var urls = Encoding.UTF8.GetString(listed).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t')[^1]).ToHashSet();
+        Assert.Equal(2 * SendsEach, urls.Count);
+        Assert.Contains(fixture.Server.Url($"/built/history?b={SendsEach - 1}"), urls);
+    }
+
+    [Fact]
+    public async Task A_missing_SQLite_library_costs_a_warning_not_the_response()
+    {
+        // A copy of inu without the native library beside it (and without the deps file that
+        // would point at the test's own copy): what a half-copied install looks like.
+        var install = TempDirectory.CreateEmpty();
+        foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory)
+            .Where(f => Path.GetFileName(f) is "inu.dll" or "inu.runtimeconfig.json" or "Inu.Core.dll"
+                || Path.GetFileName(f).StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal)
+                || Path.GetFileName(f).StartsWith("SQLitePCLRaw", StringComparison.Ordinal)))
+        {
+            File.Copy(file, Path.Join(install, Path.GetFileName(file)));
+        }
+
+        fixture.Server.RouteBytes("/built/nolib", "still here"u8.ToArray());
+        var start = StartInfo("send", fixture.Server.Url("/built/nolib"));
+        start.ArgumentList[1] = Path.Join(install, "inu.dll");
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var process = Process.Start(start)!;
+        process.StandardInput.Close();
+        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+        await process.WaitForExitAsync(timeout.Token);
+
+        Assert.Equal(0, process.ExitCode);
+        Assert.Equal("still here", await stdout);
+        var warning = await stderr;
+        Assert.StartsWith("inu: warning: this request wasn't saved to history: ", warning, StringComparison.Ordinal);
+        Assert.Contains("(e_sqlite3) couldn't be loaded. The installation looks incomplete; reinstalling INU should fix it.", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("   at ", warning, StringComparison.Ordinal);
+    }
+
     private static Task<(int ExitCode, byte[] Stdout, byte[] Stderr)> RunInuAsync(params string[] args) => RunInuAsync([], args);
+
+    private static async Task<(int ExitCode, byte[] Stdout, byte[] Stderr)> RunInuWithHomeAsync(string home, params string[] args)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var process = Process.Start(StartInfoWithHome(home, args))!;
+        process.StandardInput.Close();
+        using var stdout = new MemoryStream();
+        using var stderr = new MemoryStream();
+        await Task.WhenAll(
+            process.StandardOutput.BaseStream.CopyToAsync(stdout, timeout.Token),
+            process.StandardError.BaseStream.CopyToAsync(stderr, timeout.Token),
+            process.WaitForExitAsync(timeout.Token));
+        return (process.ExitCode, stdout.ToArray(), stderr.ToArray());
+    }
 
     private static async Task<(int ExitCode, byte[] Stdout, byte[] Stderr)> RunInuAsync(byte[] stdin, params string[] args)
     {
@@ -124,7 +219,14 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         return (process.ExitCode, stdout.ToArray(), stderr.ToArray());
     }
 
-    private static ProcessStartInfo StartInfo(params string[] args)
+    private static ProcessStartInfo StartInfo(params string[] args) => StartInfoWithHome(TempDirectory.CreateEmpty(), args);
+
+    /// <summary>
+    /// The built inu with its data directory pointed at <paramref name="home"/> on every platform
+    /// (XDG_DATA_HOME on Linux, HOME on macOS, LOCALAPPDATA on Windows), so its history lands
+    /// in a test directory and never in the real one.
+    /// </summary>
+    internal static ProcessStartInfo StartInfoWithHome(string home, params string[] args)
     {
         var inuDll = Path.Combine(AppContext.BaseDirectory, "inu.dll");
         Assert.True(File.Exists(inuDll), $"Expected the built CLI at {inuDll}.");
@@ -141,6 +243,10 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
             RedirectStandardError = true,
             UseShellExecute = false,
         };
+        start.Environment["XDG_DATA_HOME"] = home;
+        start.Environment["HOME"] = home;
+        start.Environment["LOCALAPPDATA"] = home;
+        start.Environment.Remove("INU_NO_HISTORY");
         start.ArgumentList.Add("exec");
         start.ArgumentList.Add(inuDll);
         foreach (var arg in args)

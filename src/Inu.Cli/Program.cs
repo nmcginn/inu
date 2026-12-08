@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Inu.Cli;
+using Inu.Core.History;
 
 // The only place the CLI touches the real console, environment, and signals. Everything else
 // takes them through CliHost so tests can run it in-process (docs/ARCHITECTURE.md).
@@ -32,6 +33,7 @@ var host = new CliHost
     StdoutSupportsColor = stdoutIsTerminal && (!OperatingSystem.IsWindows() || WindowsConsole.TryEnableVirtualTerminal()),
     GetEnvironmentVariable = Environment.GetEnvironmentVariable,
     WorkingDirectory = Environment.CurrentDirectory,
+    HistoryDirectory = HistoryLocation.DefaultDirectory(HistoryLocation.CurrentPlatform, Environment.GetEnvironmentVariable),
 };
 
 return await CliApp.RunAsync(args, host, cancel.Token);

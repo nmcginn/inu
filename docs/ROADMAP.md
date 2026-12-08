@@ -12,10 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0, M1, and M2 are built; M2 (`inu send`) is in review. `inu send` works end to end against any server; nothing is saved to history yet.
-- Next up: M3, the shared history store.
-- Open PRs waiting on review: M2 `inu send`.
-- For the maintainer: every question from M2's review is answered and recorded (decisions 35–47). PR #5 carries the code for the answers that changed behaviour (`--json-result`, verbatim `-H`, `-X` across redirects, the user's headers surviving a redirect, quiet stderr) and the Avalonia telemetry opt-out. No questions are open.
+- Current: M0 to M3 are built; M3 (the history store and `inu history`) is in review. Every `inu send` is saved to a SQLite store shared by both front ends, and `inu history` lists it.
+- Next up: M14, proxy support.
+- Open PRs waiting on review: M3 history store.
+- For the maintainer: Q1 and Q2 from PR #6's review are answered and recorded. History keeps secret headers as sent (decision 51; `CLAUDE.md` and PLAN amended), and `INU_HISTORY_FULL_BODIES` keeps bodies over 8 MB whole, with a GUI setting to follow in M4 (decision 55). No questions are open.
 - Proxy support (M14) is scheduled right after M3, per the maintainer; move it earlier if it is needed sooner.
 - For the maintainer, not blocking: the empty AOT window idles at about 115 MB RSS on linux-x64 under Xvfb, against a 120 MB budget (decision 23). Linux isn't a target, so M6's Windows and macOS numbers are the real test, but it is worth knowing now.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
@@ -30,33 +30,13 @@ None open.
 
 ## Open
 
-### M3: Shared history store
-
-- [ ] **Every `inu send` is saved, and `inu history` lists the saved entries.**
-  *Needs:* M2.
-  - A SQLite WAL store in Core. Verify Microsoft.Data.Sqlite works under NativeAOT (use the 10.0.x line that tracks .NET 10; 11.0.0 is current at setup) and record the decision. Add it (and its native dependencies) to `CoreAllowedPackages` (decision 24).
-  - The filesystem abstraction Core uses for body files, and the architecture rule that goes with it: Core touches `System.IO.File`, `Directory`, `FileInfo`, `DirectoryInfo`, and `FileStream` only inside that abstraction's implementation. M0 left this rule for M3 because the abstraction's shape is M3's to design.
-  - Body files stored beside the database, keyed by content hash, with the 256 KB and 8 MB thresholds from PLAN §4.4.
-  - Sensitive headers moved into the secret store, behind an interface, with an in-memory fake for tests.
-  - Retention caps (10,000 entries, 1 GB by default).
-  - `inu history`, with filters and `--json`.
-  - *Decided (decision 47):* `inu send` prints `→ saved as <id>` to stderr only with `-v`; `--json-result` fills `historyId`.
-  - `bench/Inu.Bench` with the first benchmark, and its Makefile target.
-
-  *Acceptance:*
-  - The multi-process concurrency test passes: two writers plus a reader, with no lost rows and no user-visible busy errors.
-  - No secret header value appears in the database or in body files, asserted by scanning everything written.
-  - An unwritable store (permissions, full disk simulated) still completes the request, prints the body, and warns on stderr.
-  - `INU_NO_HISTORY=1` and `--no-save` each skip recording.
-  - The history write adds ≤ 10 ms to `inu send` (benchmark).
-
 ### M14: Proxy support
 
 - [ ] **Send through an HTTP proxy, the way curl does.**
   *Needs:* M2. *Scheduled by the maintainer (decision 35):* proxies are needed early, so this sits right after M3.
   - The engine: for an `http://` URL, send the request to the proxy with an absolute-form request target (`GET http://host/path HTTP/1.1`); for `https://`, open a `CONNECT host:port` tunnel, then do TLS to the origin through it. Each is recorded and timed like any other phase, and `-v` shows the `CONNECT` exchange.
   - The CLI, as curl does it: `-x/--proxy <[scheme://][user:password@]host[:port]>`, `--noproxy <hosts>`, `-U/--proxy-user <user:password>`, and the environment variables curl reads: `http_proxy` (lowercase only, as curl, because `HTTP_PROXY` can be set by a CGI request), `https_proxy`/`HTTPS_PROXY`, `ALL_PROXY`/`all_proxy`, and `no_proxy`/`NO_PROXY`. Precedence as in curl: `-x` over the environment, and `--noproxy` over `no_proxy`.
-  - Proxy credentials go in `Proxy-Authorization`, treated as a secret everywhere (redacted in `--json-result`, never in history, shown only by `-v`).
+  - Proxy credentials go in `Proxy-Authorization`: redacted in `--json-result`, and never in stderr or error messages without `-v`; history keeps the header as sent, like any other (decision 51).
   - SOCKS proxies (`socks4://`, `socks5://`, `--socks5`) are refused by name until scheduled.
   - Out of scope here: the GUI's proxy settings, and whether the GUI should follow the operating system's proxy configuration (as browsers do, and curl doesn't). Raise that as a question when the GUI work reaches it.
 
@@ -76,6 +56,7 @@ None open.
   - A history sidebar fed by the store, polling `data_version`.
   - Opening a history entry into a tab, ready to edit and re-send.
   - Ctrl/Cmd+Enter sends.
+  - A setting to keep history bodies over 8 MB whole, the GUI's half of decision 55. The CLI reads it too, and `INU_HISTORY_FULL_BODIES` overrides it for a run (proposed in decision 55; confirm with the maintainer when this starts).
 
   *Acceptance:*
   - A headless test shows that a row written by a separate process appears in the history view-model within 1.5 s.
@@ -172,7 +153,7 @@ None open.
   *Acceptance:*
   - Tests cover scope precedence, undefined variables (with the warning), cycles (reported, never looped), and nested references.
   - `inu run` and the GUI send identical requests for the same file and environment.
-  - Secret values never appear in any written collection file or in the history database.
+  - Secret values never appear in any written collection file. History keeps the requests they resolve into as sent (decision 51).
 
 ### M11: Auth
 
@@ -185,7 +166,7 @@ None open.
   *Acceptance:*
   - The echo fixture verifies the auth header and API-key placement.
   - A fake token endpoint verifies token fetch, caching, and refresh on expiry.
-  - Tokens are treated as secrets under the M3 and M10 rules.
+  - Tokens are never written to collection files and are redacted from `--json-result` (decision 51, and M10's rules).
 
 ### M12: GraphQL (GUI)
 
@@ -211,6 +192,7 @@ None open.
 
 ## Done
 
+- M3 History store: SQLite WAL shared by both front ends (Microsoft.Data.Sqlite 10.0.15, AOT-clean), content-addressed bodies with the 256 KB and 8 MB rules, retention caps, requests kept exactly as sent (secret headers included, by the maintainer's decision), `INU_HISTORY_FULL_BODIES`, `IFileSystem` and its IL-checked rule, every `inu send` saved after printing, `inu history` with filters and `--json`, `bench/Inu.Bench` (48–55).
 - M0 Bootstrap: SDK 10.0.115 pinned, `make check`/`format`/`run`/`run-cli`/`publish-aot`, architecture tests over IL metadata, `inu --version`, an empty Avalonia 12 window, CI on (21–25).
 - M2 `inu send`: hand-routed commands, the curl-subset parser and curl's default headers, PLAN §4.3's output rules (pretty JSON on a TTY, the binary guard, quiet stderr with `-i`/`-v` on request, `--json-result`), `-H` lines sent as typed, `-X` and the user's headers kept across redirects as in curl, exit codes 0/1/2/3/130, curl options outside the subset refused by name, `fixtures/curl` (31–40, 45–46).
 - M1 Request engine: Core's own HTTP/1.1 engine over sockets and `SslStream` (header case, order, and duplicates exact; nothing added), hand-parsed URLs, curl-style redirects, gzip/deflate/br, full timing, timeouts and cancellation as values; shared `Inu.Testing` Kestrel and raw-socket fixtures; architecture tests fixed for `inu`/`INU` (27–30).

@@ -1,6 +1,7 @@
 using System.Text;
 using Inu.Cli;
 using Inu.Core.Http;
+using Inu.Core.Storage;
 using Inu.Testing;
 
 namespace Inu.Cli.Tests;
@@ -46,6 +47,19 @@ internal sealed record Cli
 
     public IHostResolver Resolver { get; init; } = FakeHostResolver.Loopback();
 
+    /// <summary>
+    /// Where history goes. A fresh empty directory for each run when not set, so no test ever
+    /// writes to the real data directory; set it to share one history across runs.
+    /// </summary>
+    public string? HistoryDirectory { get; init; }
+
+    /// <summary>Set to <c>true</c> to run with no history directory at all, as when HOME is unset.</summary>
+    public bool NoHistoryDirectory { get; init; }
+
+    public IFileSystem FileSystem { get; init; } = new PhysicalFileSystem();
+
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
     public Task<CliRun> RunAsync(params string[] args) => RunAsync(TestContext.Current.CancellationToken, args);
 
     public async Task<CliRun> RunAsync(CancellationToken cancellationToken, params string[] args)
@@ -63,6 +77,9 @@ internal sealed record Cli
             GetEnvironmentVariable = name => Environment.GetValueOrDefault(name),
             WorkingDirectory = WorkingDirectory ?? TempDirectory.CreateEmpty(),
             Resolver = Resolver,
+            HistoryDirectory = NoHistoryDirectory ? null : HistoryDirectory ?? TempDirectory.CreateEmpty(),
+            FileSystem = FileSystem,
+            Time = Time,
         };
         var exitCode = await CliApp.RunAsync(args, host, cancellationToken);
         return new CliRun(exitCode, stdout.ToArray(), stderr.ToArray());

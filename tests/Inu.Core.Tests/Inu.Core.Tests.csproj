@@ -2,5 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Inu.Core\Inu.Core.csproj" />
     <ProjectReference Include="..\Inu.Testing\Inu.Testing.csproj" />
+    <!-- Run as separate processes by the history concurrency test. -->
+    <ProjectReference Include="..\Inu.HistoryProbe\Inu.HistoryProbe.csproj" />
   </ItemGroup>
 </Project>

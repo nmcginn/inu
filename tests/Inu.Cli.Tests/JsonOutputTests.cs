@@ -25,7 +25,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
         var root = json.RootElement;
         Assert.Equal("completed", root.GetProperty("outcome").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("error").ValueKind);
-        Assert.Equal(JsonValueKind.Null, root.GetProperty("historyId").ValueKind);
+        Assert.Matches("^[0-9a-f]{8}$", root.GetProperty("historyId").GetString());
         Assert.Equal(200, root.GetProperty("statusCode").GetInt32());
         Assert.True(root.GetProperty("totalMs").GetDouble() > 0);
 

@@ -10,10 +10,13 @@ public sealed class BoundaryRulesTests
     private const string Cli = "inu";
     private const string App = "INU";
 
-    // Third-party (non-framework) assemblies each module may reference. Empty for now:
-    // adding one is a decision with a size and startup cost recorded in docs/DECISIONS.md,
-    // and this list is where that decision becomes visible in review.
-    private static readonly string[] CoreAllowedPackages = [];
+    // Third-party (non-framework) assemblies each module may reference. Adding one is a
+    // decision with a size and startup cost recorded in docs/DECISIONS.md, and this list is
+    // where that decision becomes visible in review.
+    private static readonly string[] CoreAllowedPackages =
+    [
+        "Microsoft.Data.Sqlite", // the history store (decision 48)
+    ];
     private static readonly string[] CliAllowedPackages = [Core];
 
     // UI and terminal assemblies. Core uses none; the CLI none of the UI ones.
@@ -111,6 +114,44 @@ public sealed class BoundaryRulesTests
         var core = AssemblyMetadata.Load(Core);
 
         AssertNone(core.AssemblyReferences.Where(a => a is Cli or App), $"{Core} references a front end");
+    }
+
+    // Core reaches the disk only through IFileSystem, whose real implementation is the one type
+    // allowed to use these (decision 50). The SQLite database is the exception: SQLite opens its
+    // own files, given a path.
+    private const string FileSystemImplementation = "Inu.Core.Storage.PhysicalFileSystem";
+
+    private static readonly string[] FileSystemTypes =
+    [
+        "System.IO.File",
+        "System.IO.Directory",
+        "System.IO.FileInfo",
+        "System.IO.DirectoryInfo",
+        "System.IO.FileSystemInfo",
+        "System.IO.FileStream",
+        "System.IO.RandomAccess",
+    ];
+
+    [Fact]
+    public void Core_touches_the_filesystem_only_inside_its_file_system_abstraction()
+    {
+        var core = AssemblyMetadata.Load(Core);
+
+        AssertNone(
+            core.TypeUsages
+                .Where(u => FileSystemTypes.Contains(u.Used) && u.User != FileSystemImplementation)
+                .Select(u => $"{u.User} uses {u.Used}"),
+            $"{Core} uses the filesystem directly; go through IFileSystem so tests can substitute it");
+    }
+
+    [Fact]
+    public void Cores_file_system_abstraction_is_where_the_filesystem_is_used()
+    {
+        // The rule above passes vacuously if the implementation moves or stops using the disk.
+        var core = AssemblyMetadata.Load(Core);
+
+        Assert.Contains(new TypeUsage(FileSystemImplementation, "System.IO.File"), core.TypeUsages);
+        Assert.Contains(new TypeUsage(FileSystemImplementation, "System.IO.Directory"), core.TypeUsages);
     }
 
     private static bool IsUiAssembly(string assembly) =>

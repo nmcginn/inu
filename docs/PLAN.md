@@ -115,7 +115,7 @@ Multipart (`-F`) and cookies (`-b`/`-c`) come later; see Ideas in the roadmap. A
 
 **History:** every `inu send` is recorded by default, and the entry's id goes to stderr (`→ saved as 7f3a2c`).
 - Pass `--no-save` to skip recording, or set `INU_NO_HISTORY=1` for scripts and CI.
-- Sensitive header values (`Authorization`, `Cookie`, `Proxy-Authorization`, and any header the user marks sensitive) go to the OS secret store, keyed by entry id. They are never written into the history database in plain text.
+- History keeps each request exactly as sent, sensitive header values (`Authorization`, `Cookie`, `Proxy-Authorization`) included, so every entry can be re-sent as it was. The database stays on the user's machine, and most auth is short-lived tokens. Output that travels further, such as `--json-result`, still redacts those three. *Amended by the maintainer (decision 51):* the plan first sent these values to the OS secret store instead.
 
 #### Other commands
 
@@ -139,7 +139,7 @@ The CLI and the GUI ship as separate executables.
 
 - **Location:** one SQLite database in WAL mode in the platform data directory: `%LOCALAPPDATA%\INU` on Windows, `~/Library/Application Support/INU` on macOS.
 - **Concurrent access:** the CLI and the GUI may both have it open at the same time. Writers use a busy timeout and short transactions.
-- **Large bodies:** bodies over 256 KB are stored as files beside the database, referenced by content hash. Bodies over 8 MB are stored truncated unless the user opts into keeping them in full.
+- **Large bodies:** bodies over 256 KB are stored as files beside the database, referenced by content hash. Bodies over 8 MB are stored truncated unless the user opts into keeping them in full: `INU_HISTORY_FULL_BODIES=1` for the CLI, and a GUI setting from M4 (decision 55).
 - **Live updates:** the GUI checks `PRAGMA data_version` about once a second while it's visible. That's cheap, and it works on both platforms, unlike file watchers. A request sent from the CLI appears in an open GUI within about a second.
 - **Retention:** history is capped by entry count and total size (defaults: 10,000 entries, 1 GB). The oldest entries are pruned first.
 - **Writes never block requests:** if the store is unwritable (disk full, permissions, a locked database past the timeout), the request still completes and prints. The CLI warns on stderr that the entry wasn't saved.
@@ -159,7 +159,7 @@ The CLI and the GUI ship as separate executables.
 - **Resolution order:** request variables, then folder, then collection, then environment, then global.
 - **Undefined variables:** highlighted before sending, and sending warns about them.
 - **Cycles:** detected and reported, never looped.
-- **Secret variables:** stored in the OS secret store (Keychain on macOS, DPAPI on Windows). They are never written into `.bru` files or the history database.
+- **Secret variables:** stored in the OS secret store (Keychain on macOS, DPAPI on Windows). They are never written into `.bru` files. A request they resolve into is saved to history as sent, like any other (decision 51).
 
 ### 4.7 Collections (Bruno compatibility)
 
@@ -251,7 +251,7 @@ fixtures/
 |---|---|
 | System.CommandLine or Microsoft.Data.Sqlite isn't AOT-clean | M2 / M3 (both have fallbacks: a hand-rolled parser, or file-per-entry storage with an index) |
 | SQLite WAL misbehaves when the history directory is on a network or redirected home folder | M3. If so, document a local-only data directory requirement. |
-| CLI startup overhead from the history write and secret store misses budget on old machines | M3 benchmark, M6 hardware run |
+| CLI startup overhead from the history write misses budget on old machines | M3 benchmark, M6 hardware run |
 | macOS quarantines an unsigned `inu` CLI | M6. This is tied to the code-signing question. |
 | AvaloniaEdit and TextMate choke on huge documents even after pretty-printing | M5 |
 | Real GUI footprint on old hardware doesn't beat Bruno by enough to matter | M6 go/no-go |
