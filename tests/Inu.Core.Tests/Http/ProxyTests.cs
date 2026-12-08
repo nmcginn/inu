@@ -473,7 +473,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         stopwatch.Stop();
 
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
-        Assert.True(stopwatch.ElapsedMilliseconds < 100, $"Took {stopwatch.ElapsedMilliseconds} ms to return after cancelling.");
+        Assert.True(stopwatch.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(stopwatch.ElapsedMilliseconds));
     }
 
     [Fact]

@@ -55,6 +55,7 @@ In this order, when they conflict:
   - **History:** the CLI writing while the GUI reads; two CLIs writing at once; an unwritable or full history directory.
 - No test needs live credentials, the internet, or the maintainer's hardware. Servers are in-process Kestrel on loopback; external responses are fixtures; the secret store is an in-memory fake.
 - Assert on bytes where bytes are the contract: the echo fixture returns the raw request as received, so header case, order, and bodies are compared exactly.
+- Time limits in tests come from `CiBudgets` in `tests/Inu.Testing` (decision 80), never a bare millisecond literal: they allow five times the real budget, because CI's runners are small and shared, and the tests are there to catch major regressions. The footprint harness holds the AOT app to PLAN's actual figures.
 - Never weaken, skip, or delete a test to get to green. If a test is genuinely wrong, change it deliberately and say so in the PR.
 
 ## Conventions

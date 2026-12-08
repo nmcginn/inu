@@ -1,4 +1,5 @@
 using Avalonia.Headless.XUnit;
+using Inu.Testing;
 
 namespace Inu.App.Tests;
 
@@ -10,20 +11,28 @@ namespace Inu.App.Tests;
 [Collection(nameof(UiStallTests))]
 public sealed class DispatcherStallProbeTests
 {
+    /// <summary>
+    /// Longer than the stall tests' bar, so these show the probe catching a stall the bar would fail
+    /// on, and a runner's own hiccups (60 to 70 ms seen on an idle UI thread) can't pass for one.
+    /// </summary>
+    private static readonly TimeSpan Block = CiBudgets.UiStall + TimeSpan.FromMilliseconds(100);
+
+    private static readonly double BarMs = CiBudgets.UiStall.TotalMilliseconds;
+
     [AvaloniaFact]
-    public async Task The_probe_reports_a_deliberate_120_ms_block_of_the_UI_thread()
+    public async Task The_probe_reports_a_deliberate_block_of_the_UI_thread_longer_than_the_bar()
     {
         using var probe = new DispatcherStallProbe();
         await AppTestKit.WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start sampling");
 
         // Deliberately blocking: this is the stall the probe exists to catch.
 #pragma warning disable CA1849
-        Thread.Sleep(120);
+        Thread.Sleep(Block);
 #pragma warning restore CA1849
         await AppTestKit.WaitUntilAsync(() => probe.Samples > 10, because: "the probe to sample after the block");
         probe.Dispose();
 
-        Assert.InRange(probe.WorstStall.TotalMilliseconds, 100, 1_000);
+        Assert.InRange(probe.WorstStall.TotalMilliseconds, BarMs, Block.TotalMilliseconds + 5_000);
     }
 
     [AvaloniaFact]
@@ -34,7 +43,7 @@ public sealed class DispatcherStallProbeTests
         await AppTestKit.WaitUntilAsync(() => (samples = probe.Samples) > 50, because: "50 samples");
         probe.Dispose();
 
-        Assert.True(probe.WorstStall.TotalMilliseconds < 50, $"worst {probe.WorstStall.TotalMilliseconds} ms over {samples} samples");
+        Assert.True(probe.WorstStall.TotalMilliseconds < BarMs, $"worst {probe.WorstStall.TotalMilliseconds} ms over {samples} samples");
     }
 
     [AvaloniaFact]
@@ -44,15 +53,16 @@ public sealed class DispatcherStallProbeTests
         await AppTestKit.WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start sampling");
 
 #pragma warning disable CA1849
-        Thread.Sleep(70);
+        Thread.Sleep(Block);
         await AppTestKit.WaitUntilAsync(() => probe.Samples > 15, because: "the probe to sample between the blocks");
-        Thread.Sleep(70);
+        Thread.Sleep(Block);
 #pragma warning restore CA1849
         await AppTestKit.WaitUntilAsync(() => probe.Samples > 25, because: "the probe to sample after the blocks");
         probe.Dispose();
 
-        Assert.Equal(2, probe.StallsOver(50));
-        Assert.Equal(0, probe.StallsOver(200));
+        Assert.Equal(2, probe.StallsOver(BarMs));
+        // Two blocks measured as one would be at least twice as long as either.
+        Assert.Equal(0, probe.StallsOver(2 * Block.TotalMilliseconds));
     }
 
     [AvaloniaFact]
@@ -62,12 +72,12 @@ public sealed class DispatcherStallProbeTests
         // lands in its first samples; tests wait those out before doing anything.
         using var probe = new DispatcherStallProbe();
 #pragma warning disable CA1849
-        Thread.Sleep(80);
+        Thread.Sleep(Block);
 #pragma warning restore CA1849
         await AppTestKit.WaitUntilAsync(() => probe.Samples > 50, because: "50 samples");
         probe.Dispose();
 
-        Assert.True(probe.WorstStall.TotalMilliseconds < 50, $"worst {probe.WorstStall.TotalMilliseconds} ms");
-        Assert.Equal(0, probe.StallsOver(50));
+        Assert.True(probe.WorstStall.TotalMilliseconds < BarMs, $"worst {probe.WorstStall.TotalMilliseconds} ms");
+        Assert.Equal(0, probe.StallsOver(BarMs));
     }
 }

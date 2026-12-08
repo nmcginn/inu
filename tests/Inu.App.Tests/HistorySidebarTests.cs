@@ -3,6 +3,7 @@ using Avalonia.Headless.XUnit;
 using Inu.App.ViewModels;
 using Inu.Core.History;
 using Inu.Core.Http;
+using Inu.Testing;
 using static Inu.App.Tests.AppTestKit;
 
 namespace Inu.App.Tests;
@@ -23,10 +24,10 @@ public sealed class HistorySidebarTests(ServerFixture fixture)
         await probe.WaitForExitAsync(Token);
         var exited = Stopwatch.StartNew();
         Assert.Equal(0, probe.ExitCode);
-        await WaitUntilAsync(() => vm.History.Items.Any(i => i.Url.Contains("from-another-process", StringComparison.Ordinal)), timeoutMs: 5_000, because: "the probe's row");
+        await WaitUntilAsync(() => vm.History.Items.Any(i => i.Url.Contains("from-another-process", StringComparison.Ordinal)), because: "the probe's row");
         var seenAfter = exited.Elapsed;
 
-        Assert.True(seenAfter < CiBudgets.CliRequestInGui, $"the row appeared {seenAfter.TotalMilliseconds:0} ms after the writing process exited (PLAN §4.9: 1,500 ms; {CiBudgets.CliRequestInGui.TotalMilliseconds:0} ms allowed on CI, decision 79)");
+        Assert.True(seenAfter < CiBudgets.CliRequestInGui, $"the row appeared {seenAfter.TotalMilliseconds:0} ms after the writing process exited (PLAN §4.9: 1,500 ms; {CiBudgets.CliRequestInGui.TotalMilliseconds:0} ms allowed in tests, decision 80)");
         var item = Assert.Single(vm.History.Items);
         Assert.Equal("CLI", item.SourceText);
         Assert.Equal("POST", item.Method);
@@ -47,7 +48,7 @@ public sealed class HistorySidebarTests(ServerFixture fixture)
 
         await tab.SendAsync();
         // The regular poll is five minutes away: only the send's own wake-up can show it.
-        await WaitUntilAsync(() => vm.History.Items.Count == 2, timeoutMs: 2_000, because: "INU's own send");
+        await WaitUntilAsync(() => vm.History.Items.Count == 2, because: "INU's own send");
 
         Assert.Equal(fixture.Server.Url("/echo"), vm.History.Items[0].Url);
         Assert.Equal("GUI", vm.History.Items[0].SourceText);
@@ -71,7 +72,7 @@ public sealed class HistorySidebarTests(ServerFixture fixture)
         Assert.Empty(vm.History.Items);
 
         vm.History.SetActive(true);
-        await WaitUntilAsync(() => vm.History.Items.Count == 1, timeoutMs: 1_000, because: "the row saved while minimised");
+        await WaitUntilAsync(() => vm.History.Items.Count == 1, because: "the row saved while minimised");
     }
 
     [AvaloniaFact]
