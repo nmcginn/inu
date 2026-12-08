@@ -45,4 +45,10 @@ public sealed record SendOptions
     /// de-chunking, as curl prints without <c>--compressed</c>.
     /// </summary>
     public bool DecodeContent { get; init; } = true;
+
+    /// <summary>
+    /// The proxies to send through, chosen per hop (decision 56). <c>null</c>, the default, connects
+    /// every hop directly and does no proxy work at all.
+    /// </summary>
+    public ProxySettings? Proxy { get; init; }
 }

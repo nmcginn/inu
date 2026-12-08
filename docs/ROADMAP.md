@@ -12,11 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M3 are built; M3 (the history store and `inu history`) is in review. Every `inu send` is saved to a SQLite store shared by both front ends, and `inu history` lists it.
-- Next up: M14, proxy support.
-- Open PRs waiting on review: M3 history store.
-- For the maintainer: Q1 and Q2 from PR #6's review are answered and recorded. History keeps secret headers as sent (decision 51; `CLAUDE.md` and PLAN amended), and `INU_HISTORY_FULL_BODIES` keeps bodies over 8 MB whole, with a GUI setting to follow in M4 (decision 55). No questions are open.
-- Proxy support (M14) is scheduled right after M3, per the maintainer; move it earlier if it is needed sooner.
+- Current: M0 to M3 are merged; M14 (proxy support) is in review. `inu send` goes through an HTTP proxy as curl does: `-x`, `--noproxy`, `-U`, and curl's proxy variables, with `CONNECT` tunnels for https:// (decision 56).
+- Next up: M4, the GUI's first slice.
+- Open PRs waiting on review: M14 proxy support.
+- For the maintainer: Q1 below asks how the GUI should pick its proxy. It doesn't block M4, which can ship sending directly.
 - For the maintainer, not blocking: the empty AOT window idles at about 115 MB RSS on linux-x64 under Xvfb, against a 120 MB budget (decision 23). Linux isn't a target, so M6's Windows and macOS numbers are the real test, but it is worth knowing now.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
@@ -24,28 +23,11 @@ Update this at the end of every session.
 
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
 
-None open.
+- **Q1. How should the GUI choose a proxy?** M14 left this for the GUI work, and M4 is next. Options: **(A)** read the same variables the CLI reads (`https_proxy`, `no_proxy`, …), plus a proxy field in settings that overrides them, so the same request goes the same way from either front end; **(B)** follow the operating system's proxy settings (WinHTTP/WinINet on Windows, System Configuration on macOS, including PAC files), as browsers do and curl doesn't; **(C)** a settings field only. *Recommendation: A now, B later if asked for.* A keeps CLAUDE.md's "the same request means the same thing in both", and needs no platform code. B is what corporate laptops are usually configured with, and the operating systems evaluate PAC files themselves (`WinHttpGetProxyForUrl`, CFNetwork), but it is platform code the nightly Linux machine can't run, so M6's runners would be its only test. A GUI started from the Dock or Start menu doesn't see shell variables, which is the case for the settings field in A. *Blocks:* the GUI's proxy support only; M4 can ship sending directly without it.
 
 ---
 
 ## Open
-
-### M14: Proxy support
-
-- [ ] **Send through an HTTP proxy, the way curl does.**
-  *Needs:* M2. *Scheduled by the maintainer (decision 35):* proxies are needed early, so this sits right after M3.
-  - The engine: for an `http://` URL, send the request to the proxy with an absolute-form request target (`GET http://host/path HTTP/1.1`); for `https://`, open a `CONNECT host:port` tunnel, then do TLS to the origin through it. Each is recorded and timed like any other phase, and `-v` shows the `CONNECT` exchange.
-  - The CLI, as curl does it: `-x/--proxy <[scheme://][user:password@]host[:port]>`, `--noproxy <hosts>`, `-U/--proxy-user <user:password>`, and the environment variables curl reads: `http_proxy` (lowercase only, as curl, because `HTTP_PROXY` can be set by a CGI request), `https_proxy`/`HTTPS_PROXY`, `ALL_PROXY`/`all_proxy`, and `no_proxy`/`NO_PROXY`. Precedence as in curl: `-x` over the environment, and `--noproxy` over `no_proxy`.
-  - Proxy credentials go in `Proxy-Authorization`: redacted in `--json-result`, and never in stderr or error messages without `-v`; history keeps the header as sent, like any other (decision 51).
-  - SOCKS proxies (`socks4://`, `socks5://`, `--socks5`) are refused by name until scheduled.
-  - Out of scope here: the GUI's proxy settings, and whether the GUI should follow the operating system's proxy configuration (as browsers do, and curl doesn't). Raise that as a question when the GUI work reaches it.
-
-  *Acceptance:*
-  - Against an in-process proxy fixture on loopback: an `http://` request arrives at the proxy in absolute form with its headers byte-identical to a direct send; an `https://` request tunnels with `CONNECT` and reaches the HTTPS fixture; a `407` from the proxy is reported as the response, with a message that names the proxy, and is never retried silently.
-  - `no_proxy` and `--noproxy` matching follows curl: exact host, domain suffix, `*`, IP literals, and ports.
-  - The precedence between `-x`, each environment variable, and `--noproxy` is covered case by case.
-  - No proxy password appears in `--json-result`, stderr (without `-v`), or error messages.
-  - `make publish-aot` stays warning-free, and a direct send costs no more than before (no proxy lookup work when none is configured).
 
 ### M4: GUI first slice
 
@@ -192,6 +174,7 @@ None open.
 
 ## Done
 
+- M14 Proxy support: absolute form for http://, `CONNECT` tunnels for https://, `-x`/`--noproxy`/`-U` and curl's proxy variables with curl's precedence and `no_proxy` matching, 407s reported naming the proxy, `TunnelFailed`, proxies and tunnels in `-v`/`-i`/`--json-result`/history, `LoopbackProxy` (56).
 - M3 History store: SQLite WAL shared by both front ends (Microsoft.Data.Sqlite 10.0.15, AOT-clean), content-addressed bodies with the 256 KB and 8 MB rules, retention caps, requests kept exactly as sent (secret headers included, by the maintainer's decision), `INU_HISTORY_FULL_BODIES`, `IFileSystem` and its IL-checked rule, every `inu send` saved after printing, `inu history` with filters and `--json`, `bench/Inu.Bench` (48–55).
 - M0 Bootstrap: SDK 10.0.115 pinned, `make check`/`format`/`run`/`run-cli`/`publish-aot`, architecture tests over IL metadata, `inu --version`, an empty Avalonia 12 window, CI on (21–25).
 - M2 `inu send`: hand-routed commands, the curl-subset parser and curl's default headers, PLAN §4.3's output rules (pretty JSON on a TTY, the binary guard, quiet stderr with `-i`/`-v` on request, `--json-result`), `-H` lines sent as typed, `-X` and the user's headers kept across redirects as in curl, exit codes 0/1/2/3/130, curl options outside the subset refused by name, `fixtures/curl` (31–40, 45–46).
@@ -215,6 +198,7 @@ The loop never starts these on its own. The maintainer moves one into **Open** t
 - Copy as cURL, and code generation
 - curl's `--json <data>` in `inu send` (a JSON body with `Content-Type` and `Accept: application/json`; refused by name until then, decision 37)
 - Code signing for release artifacts: an Apple Developer ID and a Windows signing certificate, added to CI (decision 44)
+- Proxies beyond plain HTTP: SOCKS (`socks5://`, `--socks5`), HTTPS proxies (`https://`, with `--proxy-insecure` and `--proxy-cacert`), `-p/--proxytunnel`, `--proxy-header`, and proxy auth other than Basic. Each is refused by name until then (decision 56).
 - Extracting response values into variables (`{{login.body.token}}`)
 - A collection runner for CI (`inu run` over a folder, with assertions)
 - A TUI front end over the same Core (Terminal.Gui v2)

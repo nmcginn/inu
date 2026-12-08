@@ -52,7 +52,7 @@ internal static class RequestBuilder
             }
         }
 
-        return TryBuild(args, new Inputs(host.WorkingDirectory, stdin), out var built, out var error)
+        return TryBuild(args, new Inputs(host.WorkingDirectory, stdin, host.GetEnvironmentVariable), out var built, out var error)
             ? new BuildOutcome(built, null, Cancelled: false)
             : BuildOutcome.Failed(error);
     }
@@ -81,8 +81,8 @@ internal static class RequestBuilder
         return done.Task;
     }
 
-    /// <summary>Where <c>@file</c> paths resolve, and stdin, already read if <c>@-</c> was used.</summary>
-    private sealed record Inputs(string WorkingDirectory, ReadOnlyMemory<byte> Stdin);
+    /// <summary>Where <c>@file</c> paths resolve, stdin (already read if <c>@-</c> was used), and the environment, for proxies.</summary>
+    private sealed record Inputs(string WorkingDirectory, ReadOnlyMemory<byte> Stdin, Func<string, string?> Environment);
 
     private static bool TryBuild(
         SendArguments args,
@@ -175,6 +175,19 @@ internal static class RequestBuilder
             AddDefault("Content-Type", FormContentType);
         }
 
+        if (args.ProxyUser is { } proxyUser && !proxyUser.Contains(':', StringComparison.Ordinal))
+        {
+            error = SendArguments.ProxyUserWithoutPassword;
+            return false;
+        }
+
+        var proxy = ProxyEnvironment.Build(args, inputs.Environment);
+        if (proxy is null && args.ProxyUser is not null)
+        {
+            // Credentials for a proxy that isn't there would otherwise vanish without a word.
+            notes.Add("-U gives a proxy's credentials, but no proxy is set (with -x, or http_proxy, https_proxy, or ALL_PROXY), so they aren't used.");
+        }
+
         var method = args.Method ?? (hasData ? "POST" : "GET");
         var options = new SendOptions
         {
@@ -185,6 +198,7 @@ internal static class RequestBuilder
             TimeoutMs = args.TimeoutMs,
             AllowInvalidCertificates = args.Insecure,
             DecodeContent = args.Compressed,
+            Proxy = proxy,
         };
 
         if (LooksLikeMangledJson(headers, body))

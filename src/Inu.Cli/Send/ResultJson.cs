@@ -66,6 +66,47 @@ internal static class ResultJson
 
         json.WriteString("remoteAddress", exchange.RemoteAddress);
 
+        // The proxy by address and the setting it came from; its credentials only ever appear as a
+        // redacted Proxy-Authorization header (decision 56).
+        if (exchange.Proxy is { } proxy)
+        {
+            json.WriteStartObject("proxy");
+            json.WriteString("authority", proxy.Authority);
+            json.WriteString("settingName", proxy.SettingName);
+            json.WriteEndObject();
+        }
+        else
+        {
+            json.WriteNull("proxy");
+        }
+
+        if (exchange.Tunnel is { } tunnel)
+        {
+            json.WriteStartObject("tunnel");
+            json.WriteString("target", tunnel.Target);
+            WriteHeaders(json, "headers", tunnel.Headers, redact: true);
+            if (tunnel.Response is { } answer)
+            {
+                json.WriteStartObject("response");
+                json.WriteString("httpVersion", answer.HttpVersion);
+                json.WriteNumber("statusCode", answer.StatusCode);
+                json.WriteString("reasonPhrase", answer.ReasonPhrase);
+                WriteHeaders(json, "headers", answer.Headers, redact: false);
+                json.WriteNumber("bodySizeBytes", answer.Body.Length);
+                json.WriteEndObject();
+            }
+            else
+            {
+                json.WriteNull("response");
+            }
+
+            json.WriteEndObject();
+        }
+        else
+        {
+            json.WriteNull("tunnel");
+        }
+
         if (exchange.Response is { } response)
         {
             json.WriteStartObject("response");
@@ -93,6 +134,7 @@ internal static class ResultJson
         json.WriteStartObject("timing");
         WriteMs(json, "dnsMs", t.Dns);
         WriteMs(json, "connectMs", t.Connect);
+        WriteMs(json, "tunnelMs", t.Tunnel);
         WriteMs(json, "tlsMs", t.Tls);
         WriteMs(json, "sendMs", t.Send);
         WriteMs(json, "waitMs", t.Wait);
@@ -152,6 +194,7 @@ internal static class ResultJson
         SendOutcome.ConnectionLost => "connectionLost",
         SendOutcome.ProtocolError => "protocolError",
         SendOutcome.RedirectStopped => "redirectStopped",
+        SendOutcome.TunnelFailed => "tunnelFailed",
         _ => throw new InvalidOperationException($"Unhandled outcome {outcome}."),
     };
 

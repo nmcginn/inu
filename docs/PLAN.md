@@ -93,6 +93,7 @@ inu send -u admin:hunter2 -L -i https://internal.example/report
 | `-m/--max-time` | Timeout |
 | `--compressed` | Request a compressed response |
 | `-f/--fail` | Exit non-zero on 4xx/5xx |
+| `-x/--proxy`, `--noproxy`, `-U/--proxy-user` | HTTP proxy, hosts that bypass it, and its credentials; `http_proxy`, `https_proxy`, `ALL_PROXY`, and `no_proxy` are read as curl reads them (M14, decision 56) |
 
 Multipart (`-F`) and cookies (`-b`/`-c`) come later; see Ideas in the roadmap. Any other curl flag is a usage error that names the flag and suggests the nearest supported one.
 

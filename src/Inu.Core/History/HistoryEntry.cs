@@ -47,7 +47,20 @@ public sealed record StoredBody(ReadOnlyMemory<byte> Bytes, long OriginalSizeByt
 }
 
 /// <summary>One hop as stored. The exact request-head bytes aren't kept: the request's headers rebuild them.</summary>
-public sealed record StoredExchange(StoredRequest Request, StoredResponse? Response, PhaseTimings Timings, string? RemoteAddress);
+public sealed record StoredExchange(StoredRequest Request, StoredResponse? Response, PhaseTimings Timings, string? RemoteAddress)
+{
+    /// <summary>The proxy the hop went through, or <c>null</c> when it connected directly (decision 56).</summary>
+    public StoredProxy? Proxy { get; init; }
+
+    /// <summary>The <c>CONNECT</c> exchange for an <c>https://</c> hop through a proxy; otherwise <c>null</c>.</summary>
+    public StoredTunnel? Tunnel { get; init; }
+}
+
+/// <summary>Which proxy a hop used: its <c>host:port</c> and the setting it came from. Its credentials are in the headers sent.</summary>
+public sealed record StoredProxy(string Authority, string SettingName);
+
+/// <summary>A <c>CONNECT</c> as stored: its target and headers as sent, and the proxy's answer.</summary>
+public sealed record StoredTunnel(string Target, IReadOnlyList<HttpHeader> Headers, StoredResponse? Response);
 
 /// <summary>A response as stored: status, header lines exactly as received, and the body (decoded when it was decoded).</summary>
 public sealed record StoredResponse

@@ -51,6 +51,18 @@ internal sealed class SendArguments
 
     public bool Compressed { get; set; }
 
+    /// <summary><c>-x</c>: the proxy for every URL; empty turns proxies off, environment included.</summary>
+    public string? Proxy { get; set; }
+
+    /// <summary>How <c>-x</c> was spelled, so messages name the option the user typed.</summary>
+    public string? ProxySpelling { get; set; }
+
+    /// <summary><c>--noproxy</c>: replaces <c>no_proxy</c>; empty clears it.</summary>
+    public string? NoProxy { get; set; }
+
+    /// <summary><c>-U user:password</c>: the proxy's credentials. A secret, never echoed.</summary>
+    public string? ProxyUser { get; set; }
+
     public bool Fail { get; set; }
 
     public bool Raw { get; set; }
@@ -168,6 +180,12 @@ internal sealed class SendArguments
                     return false;
                 }
 
+                if (result.ProxyUser is { } proxyUser && !proxyUser.Contains(':', StringComparison.Ordinal))
+                {
+                    error = ProxyUserWithoutPassword;
+                    return false;
+                }
+
                 error = $"inu send takes one URL, but got two: '{result.Url}' and '{arg}'. Quote an argument that contains spaces, or send them one at a time.";
                 return false;
             }
@@ -239,6 +257,16 @@ internal sealed class SendArguments
                 break;
             case SendOption.MaxTime:
                 return TrySetTimeout(spelled, value!, out error);
+            case SendOption.Proxy:
+                Proxy = value;
+                ProxySpelling = spelled;
+                break;
+            case SendOption.NoProxy:
+                NoProxy = value;
+                break;
+            case SendOption.ProxyUser:
+                ProxyUser = value;
+                break;
             case SendOption.Compressed:
                 Compressed = true;
                 break;
@@ -287,8 +315,15 @@ internal sealed class SendArguments
     public const string UserWithoutPassword =
         "-u needs the user and password together as one argument, user:password. inu doesn't prompt for a password.";
 
+    /// <summary>Shared with <see cref="RequestBuilder"/>. Never echoes what was typed.</summary>
+    public const string ProxyUserWithoutPassword =
+        "-U needs the proxy user and password together as one argument, user:password. inu doesn't prompt for a password.";
+
     private static string MissingValue(SendOptionSpec spec, string spelled) => spec.Id switch
     {
+        SendOption.Proxy => $"{spelled} needs a proxy, such as {spelled} http://proxy.example.com:3128, or {spelled} \"\" to use none.",
+        SendOption.NoProxy => $"{spelled} needs a list of hosts, such as {spelled} localhost,.internal.example.com, or {spelled} \"\" for none.",
+        SendOption.ProxyUser => $"{spelled} needs a user and password, such as {spelled} alice:secret.",
         SendOption.Request => $"{spelled} needs a method, such as {spelled} POST.",
         SendOption.Header => $"{spelled} needs a header, such as {spelled} 'Accept: application/json'.",
         SendOption.User => $"{spelled} needs a user and password, such as {spelled} admin:secret.",

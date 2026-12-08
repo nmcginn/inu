@@ -15,9 +15,12 @@ internal static class RequestWriter
     /// <summary>The request head, plus how to frame the body after it.</summary>
     internal sealed record Prepared(byte[] Head, ReadOnlyMemory<byte> Body, bool ChunkedBody);
 
+    /// <param name="absoluteForm">Write the request line with the whole URL (<c>GET http://host/path HTTP/1.1</c>),
+    /// as a request to an HTTP proxy is written (RFC 9112 §3.2.2). The headers are the same either way.</param>
     public static bool TryPrepare(
         RequestSpec spec,
         RequestUrl url,
+        bool absoluteForm,
         [NotNullWhen(true)] out Prepared? prepared,
         [NotNullWhen(false)] out string? error)
     {
@@ -60,7 +63,7 @@ internal static class RequestWriter
         }
 
         var head = new StringBuilder(256);
-        head.Append(spec.Method).Append(' ').Append(url.RequestTarget).Append(" HTTP/1.1\r\n");
+        head.Append(spec.Method).Append(' ').Append(absoluteForm ? url.WireUrl : url.RequestTarget).Append(" HTTP/1.1\r\n");
         foreach (var header in spec.Headers)
         {
             head.Append(header.Name).Append(header.Separator).Append(header.Value).Append("\r\n");

@@ -148,6 +148,18 @@ internal static class SendCommand
             Text.Warning(host, decodingNote);
         }
 
+        // A 407 to an http:// request through a proxy is the proxy's answer, not the server's, and
+        // the body on stdout would otherwise pass for the server's (decision 56).
+        if (result.Succeeded && result.Exchanges[^1] is { Proxy: { } proxy, Response.StatusCode: 407 } last)
+        {
+            Text.Warning(
+                host,
+                $"the proxy {proxy.Authority} (from {proxy.SettingName}) answered {Trace.StatusLine(last.Response!)}, so the request didn't reach the server. "
+                + (proxy.Authorization is null
+                    ? "It wants credentials. " + ProxyCredentialsHint
+                    : "It didn't accept the credentials given. Check them; " + ProxyCredentialsHint));
+        }
+
         if (args.JsonResult)
         {
             // One line for a pipe (a log or jq); indented for a person at a terminal, unless --raw.
@@ -174,7 +186,9 @@ internal static class SendCommand
         if (args.Fail && response.StatusCode >= 400)
         {
             // curl's -f prints no body for an error status, so neither does inu.
-            Text.Error(host, $"the server answered {Trace.StatusLine(response)}, and -f treats a 4xx or 5xx as a failure. The body wasn't written.");
+            // A proxy's 407 is the proxy's answer; the warning above already named it.
+            var who = result.Exchanges[^1].Proxy is { } via && response.StatusCode == 407 ? $"the proxy {via.Authority}" : "the server";
+            Text.Error(host, $"{who} answered {Trace.StatusLine(response)}, and -f treats a 4xx or 5xx as a failure. The body wasn't written.");
             return ExitCodes.HttpError;
         }
 
@@ -259,9 +273,13 @@ internal static class SendCommand
         return result.Outcome switch
         {
             SendOutcome.TimedOut => message + " (-m sets the limit in seconds.)",
+            SendOutcome.TunnelFailed when result.Exchanges[^1].Tunnel?.Response?.StatusCode == 407 => message + " " + ProxyCredentialsHint,
             _ => message,
         };
     }
+
+    private const string ProxyCredentialsHint =
+        "-U user:password sets the proxy's credentials, or put them in its address: http://user:password@host:port.";
 
     private static void TryWriteError(CliHost host, string message)
     {
@@ -300,6 +318,20 @@ internal static class SendCommand
           -L, --location               Follow redirects, up to 50.
           -k, --insecure               Accept an invalid TLS certificate.
           -m, --max-time <seconds>     Give up after this long.
+
+        Proxy:
+          -x, --proxy <[http://][user:password@]host[:port]>
+                                       Send through this HTTP proxy (port 1080 if none is
+                                       given, as in curl). https:// URLs go through a CONNECT
+                                       tunnel. Overrides the environment; -x "" uses none.
+              --noproxy <hosts>        Hosts to reach directly, comma-separated: a name also
+                                       covers its subdomains, an IP may have a /prefix, and
+                                       * means all. Replaces no_proxy.
+          -U, --proxy-user <user:password>
+                                       The proxy's credentials (Basic auth).
+        Without -x, inu reads the variables curl reads: http_proxy (lowercase only),
+        https_proxy or HTTPS_PROXY, ALL_PROXY or all_proxy, and no_proxy or NO_PROXY.
+        SOCKS and https:// proxies aren't supported yet.
 
         Output:
           -i, --include                Print each status line and the response headers to stderr.

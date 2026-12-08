@@ -278,6 +278,11 @@ public sealed class HistoryStore
             {
                 Add(response.Body);
             }
+
+            if (exchange.Tunnel?.Response is { } answer)
+            {
+                Add(answer.Body);
+            }
         }
 
         return bodies;

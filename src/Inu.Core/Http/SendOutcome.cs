@@ -38,4 +38,11 @@ public enum SendOutcome
     /// was reached, or a Location pointed somewhere INU can't follow. The last redirect is the response.
     /// </summary>
     RedirectStopped,
+
+    /// <summary>
+    /// A proxy answered the <c>CONNECT</c> for an <c>https://</c> hop with something other than 2xx
+    /// (a 407 asking for credentials, a 403, a 502), so nothing reached the server. The proxy's
+    /// answer is in <see cref="Exchange.Tunnel"/>; the hop has no <see cref="Exchange.Response"/>.
+    /// </summary>
+    TunnelFailed,
 }
