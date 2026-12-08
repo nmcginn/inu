@@ -176,6 +176,52 @@ public sealed class RequestWireTests(ServerFixture fixture)
     }
 
     [Fact]
+    public async Task A_header_typed_with_no_space_or_several_after_its_colon_goes_out_exactly_as_typed()
+    {
+        await using var server = RawServer.Responding(NoContent);
+        var request = new RequestSpec(
+            "GET",
+            server.Url("/"),
+            [
+                new HttpHeader("X-Tight", "1") { Separator = ":" },
+                new HttpHeader("X-Wide", "2") { Separator = ":  \t" },
+                new HttpHeader("X-Empty", "") { Separator = ":" },
+                new HttpHeader("X-Usual", "3"),
+            ]);
+
+        var result = await Send.Async(request);
+
+        Assert.True(result.Succeeded, result.ErrorMessage);
+        Assert.Equal("GET / HTTP/1.1\r\nX-Tight:1\r\nX-Wide:  \t2\r\nX-Empty:\r\nX-Usual: 3\r\n\r\n", server.SingleHead);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(";")]
+    [InlineData(" :")]
+    [InlineData(": x")]
+    [InlineData(":\r\nInjected: yes\r\nX:")]
+    public async Task A_separator_other_than_a_colon_and_spaces_or_tabs_is_refused_before_anything_is_sent(string separator)
+    {
+        var request = new RequestSpec("GET", Server.Url("/echo"), [new HttpHeader("X-Bad", "v") { Separator = separator }]);
+
+        var result = await Send.Async(request);
+
+        Assert.Equal(SendOutcome.InvalidRequest, result.Outcome);
+        Assert.Contains("X-Bad header's separator must be a colon followed only by spaces or tabs", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.All(result.Exchanges, exchange => Assert.True(exchange.RequestHead.IsEmpty));
+    }
+
+    [Fact]
+    public void Headers_that_write_the_same_bytes_are_equal_however_the_separator_was_given()
+    {
+        Assert.Equal(new HttpHeader("X", "1"), new HttpHeader("X", "1") { Separator = ": " });
+        Assert.NotEqual(new HttpHeader("X", "1"), new HttpHeader("X", "1") { Separator = ":" });
+        Assert.Equal("X:1", (new HttpHeader("X", "1") { Separator = ":" }).ToString());
+        Assert.Equal(": ", default(HttpHeader).Separator);
+    }
+
+    [Fact]
     public async Task A_chunked_request_body_is_framed_as_chunks()
     {
         var result = await Send.Async(Send.Request("PUT", Server.Url("/echo"), "hello"u8.ToArray(), ("Host", Host), ("Transfer-Encoding", "chunked")));

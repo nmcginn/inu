@@ -1,0 +1,26 @@
+{
+  "description": "bash's $'…' quoting puts a real newline and tab into the argument; a double-quoted header carries escaped quotes.",
+  "shell": "bash",
+  "commandLine": "inu send --data-raw $'line1\\n\\tline2' -H \"X-Quote: \\\"q\\\"\" http://localhost:8080/",
+  "argv": [
+    "send",
+    "--data-raw",
+    "line1\n\tline2",
+    "-H",
+    "X-Quote: \"q\"",
+    "http://localhost:8080/"
+  ],
+  "expect": {
+    "method": "POST",
+    "url": "http://localhost:8080/",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "X-Quote: \"q\"",
+      "Content-Length: 12",
+      "Content-Type: application/x-www-form-urlencoded"
+    ],
+    "body": "line1\n\tline2"
+  }
+}

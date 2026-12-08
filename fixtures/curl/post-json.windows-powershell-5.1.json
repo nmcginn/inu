@@ -1,0 +1,32 @@
+{
+  "description": "The same command in Windows PowerShell 5.1, which strips the double quotes inside a single-quoted argument when it builds a native command line. inu receives {name:shiba} and sends exactly that, with a warning that the body isn't the JSON its Content-Type claims.",
+  "shell": "windows-powershell-5.1",
+  "commandLine": "inu send -X POST https://api.example.com/items -H 'Content-Type: application/json' -d '{\"name\":\"shiba\"}'",
+  "argv": [
+    "send",
+    "-X",
+    "POST",
+    "https://api.example.com/items",
+    "-H",
+    "Content-Type: application/json",
+    "-d",
+    "{name:shiba}"
+  ],
+  "expect": {
+    "method": "POST",
+    "url": "https://api.example.com/items",
+    "headers": [
+      "Host: api.example.com",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Content-Type: application/json",
+      "Content-Length: 12"
+    ],
+    "body": "{name:shiba}",
+    "keepMethodOnRedirect": true,
+    "warnings": [
+      "isn't valid JSON",
+      "Windows PowerShell 5.1"
+    ]
+  }
+}

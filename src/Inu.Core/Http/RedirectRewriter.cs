@@ -9,7 +9,11 @@ namespace Inu.Core.Http;
 /// </summary>
 internal static class RedirectRewriter
 {
-    private static readonly string[] BodyHeaders = ["Content-Length", "Content-Type", "Transfer-Encoding", "Content-Encoding"];
+    /// <summary>Headers that frame a body: without the body they would misframe the request, so they always go with it.</summary>
+    private static readonly string[] FramingHeaders = ["Content-Length", "Transfer-Encoding"];
+
+    /// <summary>Headers that describe a body: they go with it only when the front end added them (decision 46).</summary>
+    private static readonly string[] DescriptiveBodyHeaders = ["Content-Type", "Content-Encoding"];
 
     /// <summary>Credentials that belong to one origin and must not be handed to another.</summary>
     private static readonly string[] OriginBoundHeaders = ["Authorization", "Cookie", "Proxy-Authorization"];
@@ -21,6 +25,7 @@ internal static class RedirectRewriter
         RequestSpec request,
         RequestUrl url,
         ReceivedResponse response,
+        SendOptions options,
         [NotNullWhen(true)] out RequestSpec? next,
         [NotNullWhen(true)] out RequestUrl? nextUrl,
         [NotNullWhen(false)] out string? error)
@@ -39,7 +44,16 @@ internal static class RedirectRewriter
 
         var method = request.Method;
         var dropBody = false;
-        if (response.StatusCode == 303 && method != "HEAD")
+        if (options.KeepMethodOnRedirect)
+        {
+            // curl's -X with -L: the method word stays. Where curl switches to GET (a 301 or 302
+            // after a request that carried a body, and any 303) it stops sending the body.
+            var carriedBody = !request.Body.IsEmpty
+                || request.Headers.Any(h => h.Name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
+                    || h.Name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase));
+            dropBody = response.StatusCode == 303 || (response.StatusCode is 301 or 302 && carriedBody);
+        }
+        else if (response.StatusCode == 303 && method != "HEAD")
         {
             (method, dropBody) = ("GET", true);
         }
@@ -52,7 +66,13 @@ internal static class RedirectRewriter
         var headers = new List<HttpHeader>(request.Headers.Count);
         foreach (var header in request.Headers)
         {
-            if (dropBody && BodyHeaders.Any(h => h.Equals(header.Name, StringComparison.OrdinalIgnoreCase)))
+            // Like curl: the user's own headers survive a dropped body, the front end's defaults
+            // don't. Framing headers never survive it, because without the body they would make the
+            // server wait for bytes that never come (curl would send a user's Content-Length anyway).
+            if (dropBody
+                && (FramingHeaders.Any(h => h.Equals(header.Name, StringComparison.OrdinalIgnoreCase))
+                    || (DescriptiveBodyHeaders.Any(h => h.Equals(header.Name, StringComparison.OrdinalIgnoreCase))
+                        && options.DefaultHeaderNames.Contains(header.Name))))
             {
                 continue;
             }

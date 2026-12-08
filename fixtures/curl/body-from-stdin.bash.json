@@ -1,0 +1,26 @@
+{
+  "description": "--data-binary @- reads the body from stdin, exactly.",
+  "shell": "bash",
+  "commandLine": "printf 'from\\nstdin' | inu send --data-binary @- -H 'Content-Type: text/plain' http://localhost:8080/",
+  "argv": [
+    "send",
+    "--data-binary",
+    "@-",
+    "-H",
+    "Content-Type: text/plain",
+    "http://localhost:8080/"
+  ],
+  "stdin": "from\nstdin",
+  "expect": {
+    "method": "POST",
+    "url": "http://localhost:8080/",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Content-Type: text/plain",
+      "Content-Length: 10"
+    ],
+    "body": "from\nstdin"
+  }
+}

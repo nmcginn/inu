@@ -67,7 +67,7 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
                     + $"The last one pointed to '{response.HeaderValues("Location").First()}'.");
             }
 
-            if (!RedirectRewriter.TryRewrite(request, url, response, out var next, out var nextUrl, out var redirectError))
+            if (!RedirectRewriter.TryRewrite(request, url, response, options, out var next, out var nextUrl, out var redirectError))
             {
                 return new SendResult(SendOutcome.RedirectStopped, exchanges, redirectError);
             }

@@ -1,0 +1,18 @@
+{
+  "description": "A Unicode host goes out as its IDN form in Host; the URL is kept as typed for the engine to encode (decision 28).",
+  "shell": "bash",
+  "commandLine": "inu send 'http://例え.テスト/パス?q=値'",
+  "argv": [
+    "send",
+    "http://例え.テスト/パス?q=値"
+  ],
+  "expect": {
+    "method": "GET",
+    "url": "http://例え.テスト/パス?q=値",
+    "headers": [
+      "Host: xn--r8jz45g.xn--zckzah",
+      "User-Agent: inu/{version}",
+      "Accept: */*"
+    ]
+  }
+}

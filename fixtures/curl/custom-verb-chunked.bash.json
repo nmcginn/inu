@@ -1,0 +1,28 @@
+{
+  "description": "Any method token is allowed, and a user-chosen Transfer-Encoding: chunked replaces Content-Length.",
+  "shell": "bash",
+  "commandLine": "inu send -X PURGE -H 'Transfer-Encoding: chunked' --data-binary 'abc' http://localhost:8080/cache",
+  "argv": [
+    "send",
+    "-X",
+    "PURGE",
+    "-H",
+    "Transfer-Encoding: chunked",
+    "--data-binary",
+    "abc",
+    "http://localhost:8080/cache"
+  ],
+  "expect": {
+    "method": "PURGE",
+    "url": "http://localhost:8080/cache",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Transfer-Encoding: chunked",
+      "Content-Type: application/x-www-form-urlencoded"
+    ],
+    "body": "abc",
+    "keepMethodOnRedirect": true
+  }
+}

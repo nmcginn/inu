@@ -1,0 +1,36 @@
+{
+  "description": "curl's -H forms, each sent exactly as typed: a default's name replaces it (in the -H position), 'Name:' removes it, 'Name;' becomes 'Name:' with nothing after it, spacing after the colon is kept, and duplicates keep their order and case.",
+  "shell": "bash",
+  "commandLine": "inu send -H 'User-Agent: shiba/1' -H 'Accept:' -H 'X-Empty;' -H 'X-Tight:1' -H 'X-Wide:   2  ' -H 'x-dup: 1' -H 'X-Dup: 2' http://localhost:8080/",
+  "argv": [
+    "send",
+    "-H",
+    "User-Agent: shiba/1",
+    "-H",
+    "Accept:",
+    "-H",
+    "X-Empty;",
+    "-H",
+    "X-Tight:1",
+    "-H",
+    "X-Wide:   2  ",
+    "-H",
+    "x-dup: 1",
+    "-H",
+    "X-Dup: 2",
+    "http://localhost:8080/"
+  ],
+  "expect": {
+    "method": "GET",
+    "url": "http://localhost:8080/",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: shiba/1",
+      "X-Empty:",
+      "X-Tight:1",
+      "X-Wide:   2  ",
+      "x-dup: 1",
+      "X-Dup: 2"
+    ]
+  }
+}

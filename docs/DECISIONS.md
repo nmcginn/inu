@@ -60,7 +60,7 @@ No webview means a low footprint and no JavaScript. The package IDs are `Avaloni
 
 ### 14. Bruno compatibility instead of a custom format
 
-Collections stay in git and can be shared with an existing tool, so INU reads and writes Bruno's format, round-trips it byte for byte, and never adds INU-specific extensions. Which of Bruno's two formats comes first is an open question in the roadmap (blocks M8). *Setup default.*
+Collections stay in git and can be shared with an existing tool, so INU reads and writes Bruno's format, round-trips it byte for byte, and never adds INU-specific extensions. Which of Bruno's two formats comes first is an open question in the roadmap (blocks M8). *Setup default.* *Answered in decision 43:* OpenCollection YAML first, `.bru` second.
 
 ### 15. An in-process Kestrel fixture for engine and CLI tests
 
@@ -76,7 +76,7 @@ Use Avalonia's virtualizing list controls instead. *Setup default.*
 
 ### 18. Unsigned releases until code signing is resolved
 
-M6 produces unsigned artifacts. Whether signing certificates exist is an open question in the roadmap. *Setup default.*
+M6 produces unsigned artifacts. Whether signing certificates exist is an open question in the roadmap. *Setup default.* *Answered in decision 44:* unsigned for now; signing is later polish.
 
 ### 19. This repository is the project's home, under the name INU
 
@@ -106,7 +106,7 @@ Fluent (`Avalonia.Themes.Fluent` 12.2.1) is the stock theme, the closest to nati
 
 ### 25. What the CLI does before `inu send` exists
 
-`inu --version` prints `inu <version>\n` to stdout and exits 0. `--help`/`-h` print usage to stdout and exit 0. No arguments prints usage to stderr and exits 1, and any other argument, including one after `--version`, is refused by name with exit 1 (PLAN §4.3's usage-error code). Output is UTF-8 without a BOM and uses `\n` on every platform. The version is `Version` in `Directory.Build.props`, **0.1.0**, without the commit hash so builds are reproducible.
+`inu --version` prints `inu <version>\n` to stdout and exits 0. `--help`/`-h` print usage to stdout and exit 0. No arguments prints usage to stderr and exits 1, and any other argument, including one after `--version`, is refused by name with exit 1 (PLAN §4.3's usage-error code). Output is UTF-8 without a BOM and uses `\n` on every platform. The version is `Version` in `Directory.Build.props`, **0.1.0**, without the commit hash so builds are reproducible. *Amended in M2:* `send` is now a command (decision 31), and an unknown command one letter off, or with its letters swapped, gets "Did you mean 'send'?".
 
 ### 26. The GUI executable is `INU`, and `inu` goes in a `bin/` subfolder
 
@@ -120,7 +120,7 @@ Fluent (`Avalonia.Themes.Fluent` 12.2.1) is the stock theme, the closest to nati
 - **Body framing is checked, not fixed.** A non-empty body needs a matching `Content-Length` or `Transfer-Encoding: chunked`; otherwise the send is refused (`InvalidRequest`) with the header to add, because the server would read those bytes as another request. `Host` is not required: a request without it is sent as written.
 - **Encodings.** Header values go out as UTF-8. Response header bytes are read as UTF-8 when valid, otherwise Latin-1, which keeps one character per byte.
 - **HTTP/1.1 only, one connection per hop, no pooling.** HTTP/2 has no header case to preserve. Every hop pays DNS and connect again, which is also what makes those phases measurable on every send.
-- **No proxy support yet.** The handler would have honoured `HTTP(S)_PROXY`; this engine connects directly. See the open question in the roadmap.
+- **No proxy support yet.** The handler would have honoured `HTTP(S)_PROXY`; this engine connects directly. Proxy support is scheduled as M14 (decision 35).
 - **Every timing phase is measured:** DNS (null for an IP literal), connect, TLS (null for `http://`), send, wait (time to first byte), download, total, all from the injected `TimeProvider`. None is unavailable or estimated.
 - **Bodies are held in memory**, up to 2 GB (a larger one is refused as a protocol error), and decoded with the BCL's gzip, zlib/raw deflate, and Brotli streams, capped at the same 2 GB. M5's spill-to-disk buffer replaces this.
 
@@ -132,10 +132,102 @@ Measured on linux-x64 with a throwaway NativeAOT harness over Core (the CLI does
 
 ### 29. Following redirects works like curl's `-L`, and every rewrite is recorded
 
-*M1.* Off by default. When on, the cap is 50 (curl's `--max-redirs` default), the timeout covers all hops together, and each hop is an `Exchange` holding the request actually sent. Rewrites: 303 turns any method but HEAD into GET, and 301 and 302 turn POST into GET; either way the body and its `Content-Length`, `Content-Type`, `Transfer-Encoding`, and `Content-Encoding` headers are dropped. 307 and 308 repeat the method and body. On a change of origin (scheme, host, or port), `Authorization`, `Cookie`, and `Proxy-Authorization` are dropped and a `Host` header is rewritten to the new authority; on the same origin a custom `Host` is kept. A `Location` resolves with `System.Uri` (RFC 3986 resolution, which is correct for a server-supplied reference). Reaching the cap, or a `Location` INU can't follow, ends with `RedirectStopped` and the last redirect as the response.
+*M1.* Off by default. When on, the cap is 50 (curl's `--max-redirs` default), the timeout covers all hops together, and each hop is an `Exchange` holding the request actually sent. Rewrites: 303 turns any method but HEAD into GET, and 301 and 302 turn POST into GET; either way the body and its `Content-Length`, `Content-Type`, `Transfer-Encoding`, and `Content-Encoding` headers are dropped. 307 and 308 repeat the method and body. On a change of origin (scheme, host, or port), `Authorization`, `Cookie`, and `Proxy-Authorization` are dropped and a `Host` header is rewritten to the new authority; on the same origin a custom `Host` is kept. A `Location` resolves with `System.Uri` (RFC 3986 resolution, which is correct for a server-supplied reference). Reaching the cap, or a `Location` INU can't follow, ends with `RedirectStopped` and the last redirect as the response. *Amended by decision 39:* with `SendOptions.KeepMethodOnRedirect` (the CLI's `-X`), the method is kept on every hop as curl's `-L` keeps it. *Amended by decision 46:* when the body is dropped, the user's own `Content-Type` and `Content-Encoding` stay; only the front end's defaults and the framing headers go.
 
 ### 30. Shared test fixtures live in `tests/Inu.Testing`, and the architecture tests keep the two front ends apart
 
 *M1.* `Inu.Testing` is a plain library (not a test project; `tests/Directory.Build.props` only makes `*.Tests` projects into xunit executables) that any test project can reference: `LoopbackServer` (in-process Kestrel on loopback, HTTP, HTTPS with a fresh self-signed certificate, and `[::1]` where the OS has IPv6, with `/echo` returning the raw request bytes captured by connection middleware below Kestrel's parser), `RawServer` (a TCP listener for scripted, malformed, or truncated responses, and for requests Kestrel would reject, such as one without `Host`), and `FakeHostResolver`. It uses the shared ASP.NET Core framework, so it adds no package. The `[::1]` end-to-end test skips, saying why, on a machine that can't bind IPv6 loopback (the nightly container can't; GitHub's runners can).
 
 The architecture tests failed on a clean build of `master` after decision 26: `inu.dll` and `INU.dll` differ only in case, and MSBuild dedupes copy-local files case-insensitively, so `inu.dll` silently never reached the test folder. M0's last CI run hit a GitHub `startup_failure`, so CI never saw it. The test project now builds both front ends without referencing them and copies each into its own folder under `modules/`, where `AssemblyMetadata` finds it by exact name.
+
+### 31. Commands are routed by hand, not with System.CommandLine
+
+*M2.* System.CommandLine 3.0.0 is AOT-clean: a NativeAOT spike routing `inu send` published with zero warnings. It still costs more than it gives. Against the same routing written by hand, it added 1.5 MB to the binary (3.1 MB against 1.6 MB), about 2.8 ms to every start (5.6 ms against 2.8 ms, mean of 200 runs on linux-x64), and 6.6 MB of peak RSS. Its defaults also fight curl's argv: it claims `-h` and `--help` at every level, and it expands `@file` arguments as response files, which would turn `--data-binary @body.json` into the file's tokens unless turned off. `inu` has one command now and four planned (`send`, `history`, `open`, `save`, `run`), and `send`'s flags need curl's own parser anyway, so `CliApp` matches the command name and hands the rest of argv to that command. Nothing was added to `CliAllowedPackages`. Revisit if the command set grows to the point where hand-written help and routing get hard to keep consistent.
+
+### 32. `inu send`'s output rules and exit codes
+
+*M2*, filling in what PLAN §4.3 left open (confirmed in review, except the default status line; see decision 40):
+
+- **stderr by default** carries the final status line exactly as received (`HTTP/1.1 200 OK`), and nothing else unless there is a warning or an error. `-i` replaces it with every hop's status line and headers; `-v` replaces that with the request head exactly as written to the connection (`>`), the response head (`<`), body sizes, and each hop's timing (`*`). Output is ASCII-only in inu's own words so a Windows console on a legacy code page shows it intact.
+- **On a terminal**, a body whose `Content-Type` is JSON (`*/json` or `+json`, UTF-8 or no charset) and which is exactly one valid, UTF-8 JSON value is indented by two spaces. Every token's bytes are copied as received, so escapes and number spellings never change, and keys, strings, and `null` are coloured as jq colours them. `NO_COLOR`, `TERM=dumb`, or a Windows console that refuses virtual-terminal mode turns colour off. Anything else prints as received.
+- **The binary guard** is curl's: a body containing a NUL byte isn't printed to a terminal without `-o <file>`, `-o -`, or `--force`. It exits **1**, since the fix is a change to the command. When the body is encoded and `--compressed` wasn't given, the message says so.
+- **`--compressed`** sends `Accept-Encoding: deflate, gzip, br` and decodes. Without it, a body is printed exactly as it came over the wire even if the server compressed it anyway, as curl does.
+- **`-f`** on a 4xx or 5xx writes no body (not to stdout, not to `-o`), says so on stderr, and exits **3**.
+- **Exit codes:** `Completed` is 0; `InvalidRequest` (the engine refused the request as written), a usage error, an unreadable `@file`, an unwritable `-o` or stdout is **1**; DNS, connect, TLS, timeout, a dropped or malformed response, and a redirect chain cut short (`RedirectStopped`, curl's exit 47) are **2**; `-f` with 4xx/5xx is **3**; Ctrl+C is **130**, with nothing printed. A reader closing the pipe early (`| head`) ends quietly with 0: .NET's Unix console stream treats EPIPE as success.
+- **Ctrl+C:** `Program` registers SIGINT (`PosixSignalRegistration`, which is Ctrl+C on Windows too). The first cancels the request and inu exits once the engine returns; a second falls through to the default handler and ends the process. Stdin for `@-` is read asynchronously under the same token before anything is sent, so Ctrl+C also works while inu waits on a terminal nobody has typed into.
+- **`--no-save`** is accepted and does nothing until M3.
+
+*Amended by decision 40:* stderr is quiet by default; the status line is printed only with `-i` or `-v`.
+
+### 33. How curl's request options become a request
+
+*M2.* The aim is the request curl would send for the same argv, with every header visible in the `RequestSpec` (decision 27).
+
+- **Default headers, in curl's order:** `Host`, then `Authorization` from `-u`, `User-Agent: inu/<version>`, `Accept: */*`, and `Accept-Encoding` with `--compressed`; then every `-H` in order; then `Content-Length` and curl's `Content-Type: application/x-www-form-urlencoded` when there is a data option. A `-H` naming a default replaces it, in the `-H` position, as curl does.
+- **`-H` forms:** `Name: value` sends it; `Name:` removes it (a default, or an earlier `-H`); `Name;` sends it with an empty value; `@file` reads one header per line. A header with no colon is refused, without echoing it. The value starts after the colon and any spaces or tabs, and the engine writes `Name: value`. curl sends the user's text verbatim, so `-H 'X:1'` reaches the wire as `X:1` from curl and `X: 1` from inu; the usual `Name: value` spelling is byte-identical.
+- **Bodies:** `-d` is literal or `@file` with every CR and LF removed; `--data-binary` is literal or `@file` exactly; `--data-raw` is always literal; `@-` reads stdin. Repeats are joined with `&`. A data option makes the method POST unless `-X` says otherwise. A user-given `Transfer-Encoding: chunked` replaces `Content-Length`.
+- **`-u user`** without a password is refused (inu doesn't prompt).
+- **A URL without `://`** goes over `http://`, as in curl, with a warning naming the URL used (decision 28).
+- **Parsing:** short switches bundle (`-fL`), a short option's value may be attached (`-XPOST`), and long options never take `=value` (curl doesn't); `--request=POST` is refused with the right spelling. `-o` given twice is refused; for other options the last one wins, as in curl.
+- **Not curl:** with `-L`, a redirect rewrites the method by decision 29's rules even after an explicit `-X POST`; curl would keep sending the `-X` verb (without the body) to every hop. The `-v` trace shows each hop's request.
+- **A JSON `Content-Type` with a body that isn't valid JSON** is sent as written, with a warning that names Windows PowerShell 5.1's habit of stripping double quotes from native arguments, the commonest cause.
+- **Unsupported options:** 160 spellings of curl options outside the subset map to a hint naming what to use instead (`SendOptionTable.Unsupported`); none suggests `-k`. Anything else gets the closest supported long option within two edits, or a case hint for a short option, or a pointer to `inu send --help`.
+- **Where the parser lives:** in `Inu.Cli`, as `CLAUDE.md` places it. M13's GUI paste-a-curl needs it too and can't reference the CLI; see the roadmap's open question.
+
+*Amended:* `-H` lines are now sent exactly as typed (decision 38); an explicit `-X` survives redirects (decision 39); `--json` is curl's, refused, and inu's switch is `--json-result` (decision 37); the parser moves to Core in M13 (decision 41).
+
+### 34. The `--json` object
+
+*M2.* One object, on one line when stdout isn't a terminal and indented when it is, written with `Utf8JsonWriter` (no reflection). Top level: `outcome` (`completed`, `invalidRequest`, `dnsFailed`, `connectFailed`, `tlsFailed`, `timedOut`, `cancelled`, `connectionLost`, `protocolError`, `redirectStopped`), `error`, `historyId` (`null` until M3), `statusCode` (the final response's, or `null`), `totalMs` (all hops), and `exchanges`, one per hop: `request` (`method`, `url`, `headers` as `{name, value}`, `bodySizeBytes`), `remoteAddress`, `response` (`httpVersion`, `statusCode`, `reasonPhrase`, `headers`, `trailers` if any, `encodedSizeBytes`, `decodedSizeBytes`, `decoding`, `decodingNote`) or `null`, and `timing` (`dnsMs`, `connectMs`, `tlsMs`, `sendMs`, `waitMs`, `downloadMs`, `totalMs`, milliseconds to three places, `null` for a phase that didn't happen). The value of a sensitive request header (`Authorization`, `Proxy-Authorization`, `Cookie`) is replaced by `"redacted": true`. No body is included; `-o` still writes it. It is printed for failures too, and the exit code is unchanged by it. *Amended by decision 37:* the switch is `--json-result`.
+
+### 35. Proxy support is scheduled, and `inu send` doesn't warn about proxy variables meanwhile
+
+*Decided by the maintainer* in review of PR #5 (open question Q1). Proxies will be needed early, so "Upstream HTTP proxy settings" moved from Ideas into the roadmap as M14, placed right after M3. Until it lands, `inu send` connects directly and says nothing when `http_proxy`, `https_proxy`, or `ALL_PROXY` is set. Amends decision 27's "no proxy support yet".
+
+### 36. curl's output-only flags stay refused
+
+*Decided by the maintainer* (Q2). `-s`, `-S`, `-g`, `--http1.1`, and the other flags that would change nothing in inu are refused by name like any other unsupported option, with a hint to remove them (decision 33). They are not accepted as no-ops.
+
+### 37. `--json` is curl's; inu's JSON summary is `--json-result`
+
+*Decided by the maintainer* (Q3), with the principle behind it: **on the CLI, be consistent with curl wherever possible.** PLAN §4.3 called the summary switch `--json`, but curl 7.82's `--json <data>` sends a JSON body, so inu's switch is renamed `--json-result` (same object, decision 34) and `--json` is refused by name as an unsupported curl option, with a hint to use `-d` plus the two headers, and a pointer to `--json-result`. Implementing curl's `--json <data>` is under Ideas. `inu history` (M3) has no curl counterpart, so its `--json` keeps PLAN's name; M3 may revisit that.
+
+### 38. `-H` lines go on the wire exactly as typed
+
+*Decided by the maintainer* (Q4), amending decision 33. `HttpHeader` carries a `Separator`, the colon and any spaces or tabs after it, `": "` by default, and `RequestWriter` writes `Name`, `Separator`, `Value`, refusing a separator that isn't a colon followed only by spaces or tabs (so it can't split a line). The CLI keeps what was typed: `-H 'X:1'` goes out as `X:1`, `-H 'X:   2  '` keeps every space, and `-H 'X;'` goes out as `X:`, all as curl sends them. Response headers are unchanged: they are still parsed into a name and a trimmed value.
+
+### 39. An explicit `-X` survives redirects, as in curl
+
+*Decided by the maintainer* (Q5), amending decisions 29 and 33. `SendOptions.KeepMethodOnRedirect`, which the CLI sets whenever `-X` is given, makes every hop under `-L` use that method. The body (and its `Content-Length`, `Content-Type`, `Transfer-Encoding`, and `Content-Encoding`) is dropped exactly where curl's `-L` switches to GET: after a 301 or 302 when the request carried a body, and after any 303; 307 and 308 repeat everything. This follows curl's `lib/http.c` (`follow_switch_get`, `http_switch_to_get`) as read on master during this change: with `-L` (`CURLFOLLOW_ALL`) the custom method word is kept, and only the newer follow mode behind curl's `--follow` drops it. Without `-X`, decision 29's rewrite applies unchanged. `--follow` is refused with a hint to use `-L`.
+
+### 40. stderr is quiet by default, like curl's
+
+*Decided by the maintainer* (Q6), amending decision 32. A successful `inu send` without `-i` or `-v` writes nothing to stderr, whatever the status; PLAN §4.3's "stderr gets status" now means "status, with `-i` or `-v`". Warnings, errors, and `-f`'s message still go there. The rest of decision 32 stands, unchallenged in review: the binary guard and an unwritable output exit 1, a stopped redirect chain exits 2, and a reader closing the pipe early ends quietly with 0.
+
+### 41. The curl parser moves into Core when M13 starts
+
+*Decided by the maintainer* (Q7). M2 built the curl-subset parser in `Inu.Cli`, as `CLAUDE.md` places it. M13's paste-a-curl moves `SendArguments`, `RequestBuilder`, and `SendOptionTable` into `Inu.Core`, puts `@file` and `@-` reads behind an injected abstraction, and updates `CLAUDE.md` and the architecture tests to match.
+
+### 42. On a Windows console, `inu` writes UTF-8 and restores the code page afterwards
+
+*Decided by the maintainer* (Q8). When stdout is a Windows console, `inu` sets the console's output code page to UTF-8 (65001) while it runs and restores the original on exit, so non-ASCII JSON isn't mojibake on code pages 437 or 1252. Built and verified in M6 on the Windows runner, alongside the virtual-terminal and Ctrl+C checks M2 couldn't run on Linux.
+
+### 43. Bruno: OpenCollection YAML first, `.bru` second, behind one interface
+
+*Decided by the maintainer* (Q9). M8 and M9 read and write Bruno's OpenCollection YAML through a collection-format interface; `.bru` follows as its own task (M15) behind the same interface. Byte-identical round-tripping still means hand-written lossless readers and writers, not a general YAML library. Amends decision 14.
+
+### 44. Releases stay unsigned; code signing is later polish
+
+*Decided by the maintainer* (Q10). M6 ships unsigned artifacts with the documented workarounds (decision 18). Code signing (an Apple Developer ID and a Windows certificate) is under Ideas as a later polish step.
+
+### 45. Builds opt out of Avalonia's build-time telemetry
+
+*Decided by the maintainer* (Q11). `Avalonia.BuildServices`, which every Avalonia package pulls in, runs a collector during GUI builds that posts build telemetry to `av-build-tel-api-v1.avaloniaui.net`; it never runs in the shipped app. `AVALONIA_TELEMETRY_OPTOUT=1` is exported by the `Makefile`, set in CI's environment, and persisted by the session-start hook. Checked locally: a GUI build without it wrote a new event file under `~/.local/share/AvaloniaUI/BuildServices`, and the same build with it wrote none. Avalonia 12's package README says the opt-out is honoured for builds with no Avalonia licence (this repository has none) or a paid one, and ignored when every licence found is a Community or trial licence; adding such a licence key would turn telemetry back on.
+
+### 46. A redirect that drops the body keeps the user's own headers, as curl does
+
+*Decided by the maintainer* in review of PR #5, amending decision 29. When a redirect drops the body (decision 29's rewrites, or decision 39's), the front end's own body headers go with it and the user's stay: `SendOptions.DefaultHeaderNames` names the headers the front end added (the CLI passes every curl-style default it put in the request), and only `Content-Type` and `Content-Encoding` from that set are dropped. So `inu send -d '{}' -H 'Content-Type: application/json' -L` keeps that `Content-Type` on the GET after a 302, as curl does. One deliberate difference: `Content-Length` and `Transfer-Encoding` are always dropped with the body, even when the user gave them, because without the body they would misframe the request. curl sends a user's `Content-Length` anyway and the server waits for bytes that never come; inu's engine would refuse that hop outright.
+
+### 47. History's "saved as" line appears only with `-v`
+
+*Decided by the maintainer*, for M3. PLAN §4.3 printed the history id on every `inu send` (`→ saved as 7f3a2c`); with stderr quiet by default (decision 40), it is printed only with `-v`. Bare `inu open` opens the latest entry, and `inu history` lists the rest, so the id is rarely needed by hand. `--json-result`'s `historyId` carries it for scripts.

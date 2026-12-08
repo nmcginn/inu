@@ -7,6 +7,8 @@ ARGS ?=
 
 export DOTNET_CLI_TELEMETRY_OPTOUT := 1
 export DOTNET_NOLOGO := 1
+# Avalonia's build task sends build telemetry unless this is set (decision 45).
+export AVALONIA_TELEMETRY_OPTOUT := 1
 
 .PHONY: check restore format build test run run-cli publish-aot clean
 

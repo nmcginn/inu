@@ -1,0 +1,25 @@
+{
+  "description": "-H @file reads one header per line, ignoring blank lines and CRLF endings.",
+  "shell": "bash",
+  "commandLine": "inu send -H @headers.txt http://localhost:8080/",
+  "argv": [
+    "send",
+    "-H",
+    "@headers.txt",
+    "http://localhost:8080/"
+  ],
+  "files": {
+    "headers.txt": "X-One: 1\r\n\r\nx-two: 2\n"
+  },
+  "expect": {
+    "method": "GET",
+    "url": "http://localhost:8080/",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "X-One: 1",
+      "x-two: 2"
+    ]
+  }
+}

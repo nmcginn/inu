@@ -1,0 +1,18 @@
+{
+  "description": "An IPv6 literal with an explicit port keeps its brackets and port in Host.",
+  "shell": "bash",
+  "commandLine": "inu send 'http://[::1]:8080/x'",
+  "argv": [
+    "send",
+    "http://[::1]:8080/x"
+  ],
+  "expect": {
+    "method": "GET",
+    "url": "http://[::1]:8080/x",
+    "headers": [
+      "Host: [::1]:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*"
+    ]
+  }
+}

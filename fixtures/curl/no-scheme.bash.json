@@ -1,0 +1,21 @@
+{
+  "description": "Like curl, a URL without a scheme is sent over http://, and inu says so on stderr.",
+  "shell": "bash",
+  "commandLine": "inu send localhost:8080/health",
+  "argv": [
+    "send",
+    "localhost:8080/health"
+  ],
+  "expect": {
+    "method": "GET",
+    "url": "http://localhost:8080/health",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*"
+    ],
+    "warnings": [
+      "no scheme given, so sending to http://localhost:8080/health"
+    ]
+  }
+}

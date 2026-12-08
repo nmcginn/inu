@@ -1,0 +1,171 @@
+using System.Buffers;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Inu.Core.Http;
+
+namespace Inu.Cli.Send;
+
+/// <summary>
+/// <c>--json-result</c>: one JSON object describing the send (decisions 34 and 37). Written by hand with
+/// <see cref="Utf8JsonWriter"/>, so no reflection and nothing to trim. The values of sensitive
+/// request headers are left out and marked <c>"redacted": true</c>; only <c>-v</c> prints them.
+/// </summary>
+internal static class ResultJson
+{
+    /// <summary>PLAN §4.3's sensitive headers. M3 adds headers the user marks sensitive.</summary>
+    public static readonly IReadOnlySet<string> SensitiveHeaders =
+        new HashSet<string>(["Authorization", "Proxy-Authorization", "Cookie"], StringComparer.OrdinalIgnoreCase);
+
+    private static readonly JsonWriterOptions WriterOptions = new()
+    {
+        // Header values and URLs stay readable: this is stdout, not HTML.
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>The object on one line, ending in a newline.</summary>
+    public static byte[] Write(SendResult result)
+    {
+        var buffer = new ArrayBufferWriter<byte>(1024);
+        using (var json = new Utf8JsonWriter(buffer, WriterOptions))
+        {
+            json.WriteStartObject();
+            json.WriteString("outcome", OutcomeName(result.Outcome));
+            json.WriteString("error", result.ErrorMessage);
+            json.WriteNull("historyId");
+            if (result.Response is { } final)
+            {
+                json.WriteNumber("statusCode", final.StatusCode);
+            }
+            else
+            {
+                json.WriteNull("statusCode");
+            }
+
+            json.WriteNumber("totalMs", Ms(result.Exchanges.Aggregate(TimeSpan.Zero, (sum, e) => sum + e.Timings.Total)));
+
+            json.WriteStartArray("exchanges");
+            foreach (var exchange in result.Exchanges)
+            {
+                WriteExchange(json, exchange);
+            }
+
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+
+        buffer.Write("\n"u8);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void WriteExchange(Utf8JsonWriter json, Exchange exchange)
+    {
+        json.WriteStartObject();
+
+        json.WriteStartObject("request");
+        json.WriteString("method", exchange.Request.Method);
+        json.WriteString("url", exchange.Request.Url);
+        WriteHeaders(json, "headers", exchange.Request.Headers, redact: true);
+        json.WriteNumber("bodySizeBytes", exchange.Request.Body.Length);
+        json.WriteEndObject();
+
+        json.WriteString("remoteAddress", exchange.RemoteAddress);
+
+        if (exchange.Response is { } response)
+        {
+            json.WriteStartObject("response");
+            json.WriteString("httpVersion", response.HttpVersion);
+            json.WriteNumber("statusCode", response.StatusCode);
+            json.WriteString("reasonPhrase", response.ReasonPhrase);
+            WriteHeaders(json, "headers", response.Headers, redact: false);
+            if (response.Trailers.Count > 0)
+            {
+                WriteHeaders(json, "trailers", response.Trailers, redact: false);
+            }
+
+            json.WriteNumber("encodedSizeBytes", response.EncodedSizeBytes);
+            json.WriteNumber("decodedSizeBytes", response.DecodedSizeBytes);
+            json.WriteString("decoding", DecodingName(response.Decoding));
+            json.WriteString("decodingNote", response.DecodingNote);
+            json.WriteEndObject();
+        }
+        else
+        {
+            json.WriteNull("response");
+        }
+
+        var t = exchange.Timings;
+        json.WriteStartObject("timing");
+        WriteMs(json, "dnsMs", t.Dns);
+        WriteMs(json, "connectMs", t.Connect);
+        WriteMs(json, "tlsMs", t.Tls);
+        WriteMs(json, "sendMs", t.Send);
+        WriteMs(json, "waitMs", t.Wait);
+        WriteMs(json, "downloadMs", t.Download);
+        WriteMs(json, "totalMs", t.Total);
+        json.WriteEndObject();
+
+        json.WriteEndObject();
+    }
+
+    private static void WriteHeaders(Utf8JsonWriter json, string property, IReadOnlyList<HttpHeader> headers, bool redact)
+    {
+        json.WriteStartArray(property);
+        foreach (var header in headers)
+        {
+            json.WriteStartObject();
+            json.WriteString("name", header.Name);
+            if (redact && SensitiveHeaders.Contains(header.Name))
+            {
+                json.WriteBoolean("redacted", true);
+            }
+            else
+            {
+                json.WriteString("value", header.Value);
+            }
+
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+    }
+
+    private static void WriteMs(Utf8JsonWriter json, string property, TimeSpan? value)
+    {
+        if (value is { } v)
+        {
+            json.WriteNumber(property, Ms(v));
+        }
+        else
+        {
+            json.WriteNull(property);
+        }
+    }
+
+    private static double Ms(TimeSpan value) => Math.Round(value.TotalMilliseconds, 3);
+
+    // Spelled out rather than derived from the enum names, so renaming a Core member can't change the format.
+    private static string OutcomeName(SendOutcome outcome) => outcome switch
+    {
+        SendOutcome.Completed => "completed",
+        SendOutcome.InvalidRequest => "invalidRequest",
+        SendOutcome.DnsFailed => "dnsFailed",
+        SendOutcome.ConnectFailed => "connectFailed",
+        SendOutcome.TlsFailed => "tlsFailed",
+        SendOutcome.TimedOut => "timedOut",
+        SendOutcome.Cancelled => "cancelled",
+        SendOutcome.ConnectionLost => "connectionLost",
+        SendOutcome.ProtocolError => "protocolError",
+        SendOutcome.RedirectStopped => "redirectStopped",
+        _ => throw new InvalidOperationException($"Unhandled outcome {outcome}."),
+    };
+
+    private static string DecodingName(ContentDecoding decoding) => decoding switch
+    {
+        ContentDecoding.NotEncoded => "notEncoded",
+        ContentDecoding.Decoded => "decoded",
+        ContentDecoding.Skipped => "skipped",
+        ContentDecoding.Unsupported => "unsupported",
+        ContentDecoding.Failed => "failed",
+        _ => throw new InvalidOperationException($"Unhandled decoding {decoding}."),
+    };
+}

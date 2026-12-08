@@ -1,0 +1,31 @@
+{
+  "description": "-d @file drops the file's CR and LF bytes; --data-binary @file sends it exactly; --data-raw never reads a file.",
+  "shell": "bash",
+  "commandLine": "inu send -d @form.txt --data-binary @exact.txt --data-raw @literal http://localhost:8080/upload",
+  "argv": [
+    "send",
+    "-d",
+    "@form.txt",
+    "--data-binary",
+    "@exact.txt",
+    "--data-raw",
+    "@literal",
+    "http://localhost:8080/upload"
+  ],
+  "files": {
+    "form.txt": "a=1\r\nb=2\n",
+    "exact.txt": "line1\r\nline2\n"
+  },
+  "expect": {
+    "method": "POST",
+    "url": "http://localhost:8080/upload",
+    "headers": [
+      "Host: localhost:8080",
+      "User-Agent: inu/{version}",
+      "Accept: */*",
+      "Content-Length: 29",
+      "Content-Type: application/x-www-form-urlencoded"
+    ],
+    "body": "a=1b=2&line1\r\nline2\n&@literal"
+  }
+}

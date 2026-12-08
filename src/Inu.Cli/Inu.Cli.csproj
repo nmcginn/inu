@@ -5,7 +5,13 @@
     <AssemblyName>inu</AssemblyName>
     <RootNamespace>Inu.Cli</RootNamespace>
     <PublishAot>true</PublishAot>
+    <!-- LibraryImport's generated marshalling for WindowsConsole (turning on ANSI colour) is unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Inu.Cli.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Inu.Core\Inu.Core.csproj" />
