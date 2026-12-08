@@ -146,7 +146,7 @@ The architecture tests failed on a clean build of `master` after decision 26: `i
 
 ### 32. `inu send`'s output rules and exit codes
 
-*M2*, filling in what PLAN §4.3 left open:
+*M2*, filling in what PLAN §4.3 left open. The maintainer is asked to confirm these in the roadmap's open questions (Q6):
 
 - **stderr by default** carries the final status line exactly as received (`HTTP/1.1 200 OK`), and nothing else unless there is a warning or an error. `-i` replaces it with every hop's status line and headers; `-v` replaces that with the request head exactly as written to the connection (`>`), the response head (`<`), body sizes, and each hop's timing (`*`). Output is ASCII-only in inu's own words so a Windows console on a legacy code page shows it intact.
 - **On a terminal**, a body whose `Content-Type` is JSON (`*/json` or `+json`, UTF-8 or no charset) and which is exactly one valid, UTF-8 JSON value is indented by two spaces. Every token's bytes are copied as received, so escapes and number spellings never change, and keys, strings, and `null` are coloured as jq colours them. `NO_COLOR`, `TERM=dumb`, or a Windows console that refuses virtual-terminal mode turns colour off. Anything else prints as received.
@@ -159,7 +159,7 @@ The architecture tests failed on a clean build of `master` after decision 26: `i
 
 ### 33. How curl's request options become a request
 
-*M2.* The aim is the request curl would send for the same argv, with every header visible in the `RequestSpec` (decision 27).
+*M2.* The aim is the request curl would send for the same argv, with every header visible in the `RequestSpec` (decision 27). Open questions Q2–Q5 in the roadmap may revise the output-only flags, `--json`, verbatim `-H` lines, and `-X` with `-L`.
 
 - **Default headers, in curl's order:** `Host`, then `Authorization` from `-u`, `User-Agent: inu/<version>`, `Accept: */*`, and `Accept-Encoding` with `--compressed`; then every `-H` in order; then `Content-Length` and curl's `Content-Type: application/x-www-form-urlencoded` when there is a data option. A `-H` naming a default replaces it, in the `-H` position, as curl does.
 - **`-H` forms:** `Name: value` sends it; `Name:` removes it (a default, or an earlier `-H`); `Name;` sends it with an empty value; `@file` reads one header per line. A header with no colon is refused, without echoing it. The value starts after the colon and any spaces or tabs, and the engine writes `Name: value`. curl sends the user's text verbatim, so `-H 'X:1'` reaches the wire as `X:1` from curl and `X: 1` from inu; the usual `Name: value` spelling is byte-identical.
