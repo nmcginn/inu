@@ -12,9 +12,9 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M5 and M14 are merged; M19 and M6 are in review. CI now tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Current: M0 to M5, M14, and M19 are merged; M6 is in review. CI now tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
 - Next up: M7, `inu open`, which launches the GUI from the install layout M6 built; then M8.
-- Open PRs waiting on review: M19 (#13), and M6 (#14), which is stacked on #13, so #13 merges first.
+- Open PRs waiting on review: M6 (#14).
 - Two questions are open (Q1, Q2). Neither blocks a scheduled task.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. Any CI run's **Artifacts** section has `inu-win-x64`, `inu-osx-arm64`, and `inu-osx-x64`; the README says how to open them unsigned.
 - For the maintainer, not blocking: the idle GUI is over the 120 MB budget on Apple silicon (122.8 and 126.2 MB on CI's runner, against 70 MB on Intel macOS and 80 MB on Windows) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL). Decision 23 names the Fluent theme as the first thing to try; the go/no-go run on a real Mac will say whether the runner's number holds.
