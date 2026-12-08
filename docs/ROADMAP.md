@@ -12,15 +12,15 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M6, M14, and M19 are merged; M7 (`inu open`) is in review. CI tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M8, opening Bruno collections in the GUI.
-- Open PRs waiting on review: M7.
+- Current: M0 to M7, M14, and M19 are merged. CI tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M20, the 1,000-entry sidebar's UI-thread stall on Intel macOS, then M8, opening Bruno collections in the GUI.
+- Open PRs waiting on review: the 20 MB preview's stall on Intel macOS (decision 82).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
 - No questions are open. The maintainer answered M6's and M19's (decisions 76 to 79).
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. Any CI run's **Artifacts** section has `inu-win-x64`, `inu-osx-arm64`, and `inu-osx-x64`; the README says how to open them unsigned.
 - For the maintainer, not blocking: the idle GUI is over the 120 MB budget on Apple silicon (122.8 and 126.2 MB on CI's runner, against 70 MB on Intel macOS and 80 MB on Windows) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL). Decision 23 names the Fluent theme as the first thing to try; the go/no-go run on a real Mac will say whether the runner's number holds.
 - For the maintainer, not blocking: on Windows, saving to history costs about 41 ms of `inu send`'s 61 ms on CI's runner (8 to 11 ms on Linux); decision 54 expected fsync to cost more on real disks. Within the 75 ms budget there, but with little room on an older laptop. A Ctrl+C mid-save waits for it (decision 77).
-- For the maintainer, not blocking: the UI-stall tests now fail CI on every platform, at twice the 50 ms bar on CI's slow runners (decisions 76 and 79); their timelines say how much of each stall was a garbage-collection pause, for whoever shortens those pauses next.
+- For the maintainer, not blocking: the UI-stall tests fail CI on every platform, at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). The 20 MB preview went over that bar on Intel macOS because of INU's own work, now fixed (decision 82); the 1,000-entry sidebar still can (M20).
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
 ## Open questions for the maintainer
@@ -32,6 +32,17 @@ None right now.
 ---
 
 ## Open
+
+### M20: The history sidebar under the 50 ms bar on Intel macOS
+
+- [ ] **Filling the sidebar with 1,000 entries never holds the UI thread for 50 ms, on CI's Intel macOS runner too.**
+  *Needs:* nothing.
+  On `macos-15-intel`, `Loading_a_full_sidebar_of_1000_entries_…` stalls once per run for 35 to 199 ms, and once for 282 ms, which failed it (decision 82). There was no collection and the probe's own thread kept running, so it is INU's work; the same step measures 13 to 18 ms on the Linux container. The test now marks starting and the list arriving, so a CI run's timeline says which step it is. Measure on the runner before changing anything, as decision 82 did.
+
+  *Acceptance:*
+  - The step that stalls is named, with numbers from the Intel macOS runner.
+  - The stall suite passes 8 runs in a row there, and the sidebar's worst stall is reported for each.
+  - Nothing about the sidebar's behaviour changes: newest first, the selection kept across reloads, a CLI send listed within PLAN §4.9's time.
 
 ### M8: Bruno collections (read)
 
