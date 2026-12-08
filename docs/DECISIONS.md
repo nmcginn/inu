@@ -341,3 +341,7 @@ What it found, and what was changed (Debug build, JIT, on the nightly container)
 ### 64. The CLI reads the GUI's keep-full-bodies setting; the environment variable overrides it
 
 *Decided by the maintainer* (open question Q2, option A), confirming decision 55's proposal. `inu send` reads `keepFullHistoryBodies` from `settings.json` (decision 58). `INU_HISTORY_FULL_BODIES`, when set and not empty, overrides it for that run in both directions: `0` keeps the 8 MB cut even with the setting on, and any other value keeps bodies whole even with it off. The GUI doesn't read the variable. Task M17 builds this and measures the cost of reading the file against PLAN §4.9.
+
+### 65. The mascot artwork lives in `assets/mascot/`, outside every build
+
+*Added at the maintainer's request.* The maintainer supplied the shiba mascot and a sheet of eight expressions. The originals are kept unchanged in `assets/mascot/source/`; `assets/mascot/build.py` derives the committed PNGs from them (the mascot at 1024 down to 64 px, each expression on its own 512 px transparent square) and needs only Pillow, so regenerating them is one command and the derivation can be reviewed. No project references the folder, so neither binary grows and nothing changes against PLAN §4.9. Embedding any of it later (a window or app icon with M6, the mascot states in Ideas) is a footprint cost to measure and record then, and an app icon at 32 and 16 px probably wants a simpler head-only drawing; that is a design decision for the maintainer, not something to derive from this artwork.

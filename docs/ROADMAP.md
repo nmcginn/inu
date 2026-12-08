@@ -213,4 +213,4 @@ The loop never starts these on its own. The maintainer moves one into **Open** t
 - Extracting response values into variables (`{{login.body.token}}`)
 - A collection runner for CI (`inu run` over a folder, with assertions)
 - A TUI front end over the same Core (Terminal.Gui v2)
-- Themes, a high-contrast mode, and shiba mascot states for loading, error, and empty
+- Themes, a high-contrast mode, and shiba mascot states for loading, error, and empty (the artwork is in `assets/mascot/`, decision 65)

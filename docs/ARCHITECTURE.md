@@ -87,6 +87,9 @@ tests/
                             #   DispatcherStallProbe and the stall tests, which run alone (decision 62)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
+assets/
+  mascot/                   # the shiba: originals in source/, and the PNGs build.py derives from them (decision 65);
+                            #   referenced by no project, so not in any binary
 artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
 bench/
   Inu.Bench/                # BenchmarkDotNet over Core's hot paths (`make bench`): history save and list
