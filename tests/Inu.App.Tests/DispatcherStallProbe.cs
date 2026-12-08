@@ -11,10 +11,15 @@ namespace Inu.App.Tests;
 /// <remarks>
 /// Posted at <see cref="DispatcherPriority.Send"/>, the highest, so a probe job waits only for
 /// whatever is already running on the UI thread, which is exactly a stall. Dispose it, then read
-/// <see cref="WorstStall"/>.
+/// <see cref="WorstStall"/> and <see cref="StallsOver"/>. The first <see cref="WarmUpSamples"/>
+/// samples don't count: they time the probe's own start (its thread, and compiling its callback in
+/// a JIT-compiled test host), not the UI thread's work, so tests wait for them before acting.
 /// </remarks>
 public sealed class DispatcherStallProbe : IDisposable
 {
+    /// <summary>Samples taken before the probe measures anything (decision 76).</summary>
+    public const int WarmUpSamples = 5;
+
     private const int IntervalMs = 2;
 
     private readonly Thread _thread;
@@ -47,8 +52,11 @@ public sealed class DispatcherStallProbe : IDisposable
         ? Interlocked.Read(ref _worstTicks)
         : (long)(Interlocked.Read(ref _worstTicks) * ((double)TimeSpan.TicksPerSecond / Stopwatch.Frequency)));
 
-    /// <summary>How many probe jobs ran: enough to trust <see cref="WorstStall"/>.</summary>
+    /// <summary>How many probe jobs ran, warm-up included: enough to trust <see cref="WorstStall"/>.</summary>
     public int Samples => Volatile.Read(ref _samples);
+
+    /// <summary>How many separate stalls were longer than <paramref name="limitMs"/> (at least 15 ms).</summary>
+    public int StallsOver(double limitMs) => _long.Count(l => l.StallMs > limitMs);
 
     public void Dispose()
     {
@@ -65,14 +73,24 @@ public sealed class DispatcherStallProbe : IDisposable
             if (Interlocked.CompareExchange(ref _outstanding, 1, 0) == 0)
             {
                 var posted = _clock.ElapsedTicks;
+                var pausedBefore = GC.GetTotalPauseDuration();
                 Dispatcher.UIThread.Post(
                     () =>
                     {
                         var late = _clock.ElapsedTicks - posted;
                         var lateMs = late * 1000.0 / Stopwatch.Frequency;
+                        if (Interlocked.Increment(ref _samples) <= WarmUpSamples)
+                        {
+                            Volatile.Write(ref _outstanding, 0);
+                            return;
+                        }
+
                         if (lateMs > 15)
                         {
-                            _long.Enqueue((_clock.Elapsed.TotalMilliseconds - lateMs, lateMs, $"gc {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}"));
+                            // How much of the stall the garbage collector spent with every thread paused: a
+                            // stall that is mostly GC pause is the heap's doing, not the UI thread's work.
+                            var gcPauseMs = (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds;
+                            _long.Enqueue((_clock.Elapsed.TotalMilliseconds - lateMs, lateMs, $"gc {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, paused {gcPauseMs:0} ms"));
                         }
 
                         long seen;
@@ -80,7 +98,6 @@ public sealed class DispatcherStallProbe : IDisposable
                         {
                         }
 
-                        Interlocked.Increment(ref _samples);
                         Volatile.Write(ref _outstanding, 0);
                     },
                     DispatcherPriority.Send);

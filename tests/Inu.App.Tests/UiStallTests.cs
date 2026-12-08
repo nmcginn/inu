@@ -36,6 +36,14 @@ public sealed class UiStallTests(ServerFixture fixture)
     private const double StallLimitMs = 50;
 
     /// <summary>
+    /// The one stall a test may have past <see cref="StallLimitMs"/>, and how long it may be (decision
+    /// 76, the maintainer's call): on CI's shared runners a JIT-compiled test host sees an isolated
+    /// pause of 50 to 95 ms now and then. Work that keeps the UI thread over 50 ms stalls more than
+    /// once, and still fails.
+    /// </summary>
+    private const double IsolatedStallCeilingMs = 100;
+
+    /// <summary>
     /// Runs every path once before the probe starts. The tests run JIT-compiled, and compiling a
     /// method the first time it runs takes tens of milliseconds the shipped app never spends: it is
     /// compiled ahead of time (decision 5). Without this the probe measures the JIT, not INU.
@@ -87,6 +95,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         tab.Url = fixture.Server.Url("/stall-trickle");
 
         using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
         var clock = Stopwatch.StartNew();
         probe.Mark("send");
         await tab.SendAsync();
@@ -99,7 +108,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         Assert.Equal(StatusKind.Success, tab.Response!.Kind);
         Assert.True(clock.ElapsedMilliseconds >= 1_000, $"the response should trickle for over a second, took {clock.ElapsedMilliseconds} ms");
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
-        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+        AssertNoStall(probe);
         Report("trickling response", probe);
         window.Close();
     }
@@ -144,6 +153,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         var window = new MainWindow { DataContext = vm };
         window.Show();
         var loading = new DispatcherStallProbe();
+        await WaitUntilAsync(() => loading.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
         await vm.StartAsync();
         await WaitUntilAsync(() => vm.History.Items.Count == HistoryViewModel.ListedEntries, because: "the sidebar to fill");
         await WaitUntilAsync(() => loading.Samples > 50, because: "more samples");
@@ -156,13 +166,13 @@ public sealed class UiStallTests(ServerFixture fixture)
         await WaitUntilAsync(() => probe.Samples > 50, because: "more samples");
         probe.Dispose();
         Report("1,000-entry sidebar loading", loading);
-        Assert.True(loading.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall loading the sidebar {loading.WorstStall.TotalMilliseconds:0.0} ms over {loading.Samples} samples");
+        AssertNoStall(loading, "loading the sidebar");
 
         Assert.Equal("http://api.test/large", vm.SelectedTab!.Url);
         Assert.True(vm.SelectedTab.HasKeptBody, "a body over 2 MB is kept, not opened for editing");
         Assert.True(vm.SelectedTab.Response!.HasBody);
         Assert.Contains("Showing the first 2 MB of", vm.SelectedTab.Response.BodyNotice, StringComparison.Ordinal);
-        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+        AssertNoStall(probe);
         Report("opening a 2 MB entry", probe);
         window.Close();
     }
@@ -190,7 +200,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         Frames.Measured($"20 MB JSON: last byte to preview on screen {preview.TotalMilliseconds:0} ms (PLAN §4.9: 1,500 ms)");
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
         Assert.True(preview.TotalMilliseconds < 1_500, $"last byte to preview took {preview.TotalMilliseconds:0} ms");
-        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+        AssertNoStall(probe);
     }
 
     /// <summary>The pane's actions on the same body: Raw, Pretty again, and Load full with its end, while it loads and after.</summary>
@@ -214,7 +224,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         Report("20 MB JSON: raw, pretty, load full, its end", probe);
         Frames.Measured($"20 MB JSON: Load full's first 200,000 lines in {full.TotalMilliseconds:0} ms");
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
-        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+        AssertNoStall(probe);
     }
 
     /// <summary>
@@ -272,7 +282,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         // The 2 MB preview, its text and document, history's 8 MB copy buffers, and the server's share:
         // well under one copy of the body, which alone would be 200 MB.
         Assert.True(allocated < 100L * 1024 * 1024, $"allocated {allocated / (1024 * 1024)} MB for a 200 MB response");
-        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+        AssertNoStall(probe);
     }
 
     private void RouteLargeBodies()
@@ -374,7 +384,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         probe.Dispose();
 
         Report("pasting a 5 MB line into the request body", probe);
-        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+        AssertNoStall(probe);
     }
 
     private static async Task PasteAsync(string text, DispatcherStallProbe? probe)
@@ -423,6 +433,19 @@ public sealed class UiStallTests(ServerFixture fixture)
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
         GC.WaitForPendingFinalizers();
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+    }
+
+    /// <summary>
+    /// CLAUDE.md's 50 ms bar, as decision 76 applies it on shared CI runners: no stall over 50 ms,
+    /// except one isolated stall under 100 ms.
+    /// </summary>
+    private static void AssertNoStall(DispatcherStallProbe probe, string during = "")
+    {
+        var over = probe.StallsOver(StallLimitMs);
+        var worst = probe.WorstStall.TotalMilliseconds;
+        Assert.True(
+            worst < IsolatedStallCeilingMs && over <= 1,
+            $"worst UI-thread stall{(during.Length > 0 ? " " + during : "")} {worst:0.0} ms, {over} over {StallLimitMs} ms, over {probe.Samples} samples: {probe.Timeline}");
     }
 
     private static void Report(string what, DispatcherStallProbe probe) =>

@@ -71,13 +71,10 @@ jobs:
           dotnet test Inu.slnx --no-build -m:1 --filter "FullyQualifiedName!~UiStallTests" -- xUnit.ParallelizeTestCollections=false
 
       # The UI-stall tests in a process of their own, as `make check` runs them, so no other test's
-      # garbage is on the heap their collections pause for. They gate on Linux (the check job) and
-      # Windows. On CI's macOS machines collections pause the JIT-compiled test host for 50 to 95 ms
-      # in most runs, so there they run and report but don't fail the job (decision 75, open
-      # question Q2).
+      # garbage is on the heap their collections pause for. They fail CI on every platform, with
+      # the bar decision 76 sets for shared runners.
       - name: UI-stall tests on ${{ runner.os }}
         if: runner.os != 'Linux'
-        continue-on-error: ${{ runner.os == 'macOS' }}
         timeout-minutes: 15
         run: dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests"
 
