@@ -51,15 +51,8 @@ public sealed partial class ResponseViewModel : ObservableObject
     /// </summary>
     internal const int FirstPartLines = 10_000;
 
-    /// <summary>How long each slice of appending the rest aims to hold the UI thread.</summary>
+    /// <summary>How long each slice of appending the rest aims to hold the UI thread (<see cref="AppendSlices"/>).</summary>
     internal const double SliceBudgetMs = 8;
-
-    /// <summary>
-    /// The most characters appended in one slice, whatever the line count: 64 KB of string, under the
-    /// 85 KB at which .NET puts an object on the large object heap, whose churn brings on full
-    /// collections that pause the UI thread (decision 68).
-    /// </summary>
-    private const int SliceMaxChars = 32 * 1024;
 
     private readonly ISaveFilePicker? _saveFiles;
     private CancellationTokenSource? _presenting;
@@ -361,7 +354,7 @@ public sealed partial class ResponseViewModel : ObservableObject
 
                 // Built here, then handed to the UI thread, so neither splitting the first part
                 // into lines nor copying it happens there.
-                var restStart = EndOfLines(view.Text, 0, FirstPartLines, int.MaxValue);
+                var restStart = EndOfLines(view.Text, FirstPartLines);
                 var built = new TextDocument(restStart == view.Text.Length ? view.Text : view.Text[..restStart]);
                 // Read-only text: no undo history to keep a second copy of every appended slice.
                 built.UndoStack.SizeLimit = 0;
@@ -415,7 +408,7 @@ public sealed partial class ResponseViewModel : ObservableObject
     private async Task AppendRestAsync(TextDocument document, string text, int start, CancellationToken cancellationToken)
     {
         var position = start;
-        var lines = 1_000;
+        var slices = new AppendSlices();
         try
         {
             while (position < text.Length)
@@ -429,17 +422,16 @@ public sealed partial class ResponseViewModel : ObservableObject
                     return;
                 }
 
-                var end = EndOfLines(text, position, lines, SliceMaxChars);
+                var end = slices.End(text, position);
                 var clock = Stopwatch.StartNew();
                 document.Insert(document.TextLength, text.Substring(position, end - position));
-                position = end;
                 if (clock.Elapsed.TotalMilliseconds > 10)
                 {
-                    StallTrace.Mark?.Invoke($"slice {clock.Elapsed.TotalMilliseconds:0} ms, {lines} lines");
+                    StallTrace.Mark?.Invoke($"slice {clock.Elapsed.TotalMilliseconds:0} ms, {end - position} chars");
                 }
 
-                var elapsedMs = Math.Max(clock.Elapsed.TotalMilliseconds, 0.25);
-                lines = (int)Math.Clamp(lines * SliceBudgetMs / elapsedMs, 100, 100_000);
+                slices.Took(end - position, clock.Elapsed.TotalMilliseconds);
+                position = end;
             }
         }
         finally
@@ -452,17 +444,16 @@ public sealed partial class ResponseViewModel : ObservableObject
         }
     }
 
-    /// <summary>Where the text after <paramref name="lines"/> more lines from <paramref name="start"/> begins, but no more than <paramref name="maxChars"/> on.</summary>
-    private static int EndOfLines(string text, int start, int lines, int maxChars)
+    /// <summary>Where the text after its first <paramref name="lines"/> lines begins.</summary>
+    private static int EndOfLines(string text, int lines)
     {
-        var limit = (int)Math.Min(text.Length, (long)start + maxChars);
-        var position = start;
-        for (var i = 0; i < lines && position < limit; i++)
+        var position = 0;
+        for (var i = 0; i < lines && position < text.Length; i++)
         {
-            var newline = text.IndexOf('\n', position, limit - position);
+            var newline = text.IndexOf('\n', position);
             if (newline < 0)
             {
-                return limit;
+                return text.Length;
             }
 
             position = newline + 1;

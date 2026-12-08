@@ -46,8 +46,10 @@ jobs:
           cat frames/measurements.txt
       - name: What the UI thread was doing in each stall over 40 ms
         run: |
-          cd experiment/traceparse
-          for f in ../../keep/*.nettrace; do
+          keep="$PWD/keep"
+          cp -r experiment/traceparse "$RUNNER_TEMP/traceparse" && cd "$RUNNER_TEMP/traceparse"
+          dotnet build -c Release 2>&1 | tail -2
+          for f in "$keep"/*.nettrace; do
             echo "######## $f"
-            TOP=30 dotnet run -c Release -- "$f" 40 2>&1 | grep -v "^\s*$" | head -400 || true
+            TOP=30 dotnet run -c Release --no-build -- "$f" 40 2>&1 | grep -v "^\s*$" | head -400 || true
           done
