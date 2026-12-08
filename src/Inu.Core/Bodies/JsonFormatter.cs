@@ -12,7 +12,7 @@ public sealed record JsonColors(byte[]? Key, byte[]? Text, byte[]? Null, byte[] 
 /// <summary>
 /// How much of the indented form to write. The whole body is still read and validated, and the
 /// totals counted, but writing stops at the first token that would pass either limit, so a 2 MB
-/// preview of a 20 MB body never allocates the rest (decision 67).
+/// preview of a 20 MB body never allocates the rest (decision 68).
 /// </summary>
 public sealed record JsonFormatLimits(long MaxBytes = long.MaxValue, long MaxLines = long.MaxValue)
 {

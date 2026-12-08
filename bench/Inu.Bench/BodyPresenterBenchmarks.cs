@@ -8,7 +8,7 @@ namespace Inu.Bench;
 /// The response pane's body pipeline (M5, PLAN §4.5), which runs off the UI thread between the last
 /// byte arriving and the preview appearing. PLAN §4.9 allows 1.5 s for a 20 MB minified JSON body
 /// from last byte to first visible preview; <see cref="PreviewOf20MBJson"/> is the Core half of that,
-/// and the GUI adds building the first part of the document and laying it out (decision 67).
+/// and the GUI adds building the first part of the document and laying it out (decision 68).
 /// </summary>
 [MemoryDiagnoser]
 public class BodyPresenterBenchmarks

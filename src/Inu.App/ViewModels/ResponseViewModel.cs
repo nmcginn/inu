@@ -33,7 +33,7 @@ public sealed record TimingLine(string Phase, string Duration);
 /// the first <see cref="FirstPartLines"/> lines, built off the UI thread too, and the rest is
 /// appended in slices of about <see cref="SliceBudgetMs"/> each, yielding to input and rendering
 /// between them: handing AvaloniaEdit a million lines at once holds the UI thread for over 400 ms
-/// (decision 67). Pretty/Raw and "Load full" run the same way, and a newer choice cancels an older one.
+/// (decision 68). Pretty/Raw and "Load full" run the same way, and a newer choice cancels an older one.
 /// </summary>
 public sealed partial class ResponseViewModel : ObservableObject
 {
@@ -56,7 +56,7 @@ public sealed partial class ResponseViewModel : ObservableObject
     /// <summary>
     /// The most characters appended in one slice, whatever the line count: 64 KB of string, under the
     /// 85 KB at which .NET puts an object on the large object heap, whose churn brings on full
-    /// collections that pause the UI thread (decision 67).
+    /// collections that pause the UI thread (decision 68).
     /// </summary>
     private const int SliceMaxChars = 32 * 1024;
 
@@ -116,7 +116,7 @@ public sealed partial class ResponseViewModel : ObservableObject
 
     public bool HasBodyNotice => BodyNotice is not null;
 
-    /// <summary>Colour the body as JSON (decision 67's line-at-a-time colouring).</summary>
+    /// <summary>Colour the body as JSON (decision 68's line-at-a-time colouring).</summary>
     [ObservableProperty]
     public partial bool HighlightJson { get; private set; }
 

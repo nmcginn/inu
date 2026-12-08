@@ -4,7 +4,7 @@ namespace Inu.Core.Bodies;
 
 /// <summary>
 /// The text encoding a body is decoded with, chosen the way a browser chooses it: a byte order
-/// mark first, then the <c>charset</c> in <c>Content-Type</c>, then UTF-8 (decision 66).
+/// mark first, then the <c>charset</c> in <c>Content-Type</c>, then UTF-8 (decision 67).
 /// </summary>
 /// <param name="Encoding">What decodes the body. Bytes it can't decode come out as U+FFFD.</param>
 /// <param name="PreambleBytes">The length of the byte order mark at the start of the body, which isn't shown.</param>

@@ -31,7 +31,7 @@ src/
       ProxyServer.cs        #     a proxy address parsed as curl parses it; ToString never shows credentials
       NoProxyList.cs        #     curl's no_proxy matching: names, domain suffixes, *, IPs and CIDR
       ProxyConnect.cs, ProxyTunnel.cs  # the CONNECT request for https:// through a proxy, and its record
-    Bodies/                 #   what a response body looks like to a person (decisions 65, 66), shared by both front ends:
+    Bodies/                 #   what a response body looks like to a person (decisions 66, 67), shared by both front ends:
       BodyPresenter.cs      #     preview or full, pretty or raw, long lines cut, the line cap, hex for binary; ByteSize
       JsonFormatter.cs      #     indentation that copies every token's bytes; colours passed in; output limits
       BodyCharset.cs        #     BOM, then the Content-Type charset (code pages asked directly), then UTF-8
@@ -67,22 +67,22 @@ src/
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
     Program.cs              #   startup
     App.axaml               #   theme, AvaloniaEdit's styles, the light grid-cell templates (decision 62), and
-                            #   AvaloniaEdit's TextArea template without its Document.Text watermark (decision 67)
+                            #   AvaloniaEdit's TextArea template without its Document.Text watermark (decision 68)
     AppServices.cs          #   everything outside the window: engine, clock, history directory, settings, save dialog;
                             #   tests pass their own
     SaveFilePicker.cs       #   ISaveFilePicker and the platform's save dialog
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
       MainWindowViewModel.cs  # tabs, opening history entries, saving each send (the tabs' ISendHost)
       RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59);
-                              # bodies too large to edit kept as bytes, pastes included (decision 67)
+                              # bodies too large to edit kept as bytes, pastes included (decision 68)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
-                              # Pretty/Raw, Load full, Save to file (decisions 65, 67)
+                              # Pretty/Raw, Load full, Save to file (decisions 66, 68)
       HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
       SettingsViewModel.cs    # the settings flyout over SettingsStore
     Views/                  #   MainWindow (sidebar, tab strip, one kept view per tab), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
-                            #   JsonColorizer, JSON colouring one line at a time (decision 67)
+                            #   JsonColorizer, JSON colouring one line at a time (decision 68)
 tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
@@ -99,9 +99,12 @@ tests/
                             #   /echo, the sidebar fed by Inu.HistoryProbe in another process, settings, keyboard;
                             #   DispatcherStallProbe and the stall tests, which run alone (decision 62); the response
                             #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
-                            #   EditorThemeTests (decision 67's watermark), JsonColorizerTests
+                            #   EditorThemeTests (decision 68's watermark), JsonColorizerTests
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
+assets/
+  mascot/                   # the shiba: originals in source/, and the PNGs build.py derives from them (decision 65);
+                            #   referenced by no project, so not in any binary
 artifacts/publish/<rid>/    # `make publish-aot` output, git-ignored: cli/inu, app/INU
 bench/
   Inu.Bench/                # BenchmarkDotNet over Core's hot paths (`make bench`): history save and list, and the

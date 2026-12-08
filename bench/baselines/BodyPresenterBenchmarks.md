@@ -1,6 +1,6 @@
 # BodyPresenterBenchmarks: M5 baseline
 
-`make bench BENCH='*BodyPresenter*'` on the nightly container (linux-x64, so indicative only), committed with M5 (decision 67). PLAN §4.9 allows 1.5 s from a 20 MB JSON body's last byte to its first visible preview; `PreviewOf20MBJson` is Core's share of that.
+`make bench BENCH='*BodyPresenter*'` on the nightly container (linux-x64, so indicative only), committed with M5 (decision 68). PLAN §4.9 allows 1.5 s from a 20 MB JSON body's last byte to its first visible preview; `PreviewOf20MBJson` is Core's share of that.
 
 ```
 

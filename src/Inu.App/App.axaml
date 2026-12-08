@@ -60,7 +60,7 @@
          shows only while the document is empty, by binding to Document.Text, so every change to a
          document turned all of it into a new string on the UI thread: 20 MB of garbage per change
          to a 10 MB response, bringing on full collections that held the UI thread past 50 ms, and a
-         copy of the whole request body on every keystroke (decision 67). INU sets no watermark. -->
+         copy of the whole request body on every keystroke (decision 68). INU sets no watermark. -->
     <ControlTheme x:Key="{x:Type ae:TextArea}" TargetType="ae:TextArea">
       <Setter Property="SelectionBrush" Value="{DynamicResource TextAreaSelectionBrush}" />
       <Setter Property="Template">

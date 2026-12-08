@@ -12,7 +12,7 @@ namespace Inu.App.Views;
 /// string can't hold a raw newline, so a line never needs the lines before it, and only the lines on
 /// screen are ever looked at. AvaloniaEdit's own JSON definition tracks object and array nesting
 /// across lines, so showing the end of a 2 MB body made it read every line before: a 2.2 s stall on
-/// the UI thread (decision 67).
+/// the UI thread (decision 68).
 /// </summary>
 internal sealed class JsonColorizer : DocumentColorizingTransformer
 {

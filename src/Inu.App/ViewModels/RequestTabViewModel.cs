@@ -47,7 +47,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
     public const int EditableBodyLimitBytes = ResponseViewModel.PreviewLimitBytes;
 
     /// <summary>
-    /// The longest line the body editor takes (decision 67). Longer than the response pane's cut,
+    /// The longest line the body editor takes (decision 68). Longer than the response pane's cut,
     /// because one edited line is a fraction of a screen, and a JSON body often carries a token of a
     /// thousand characters or more on one line.
     /// </summary>
@@ -184,7 +184,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     /// <summary>
     /// Colour the body editor as JSON, when a Content-Type row says JSON or the body starts like
-    /// JSON. Colouring is per visible line (decision 67), so it costs the same for any size of body.
+    /// JSON. Colouring is per visible line (decision 68), so it costs the same for any size of body.
     /// </summary>
     [ObservableProperty]
     public partial bool HighlightJson { get; private set; }

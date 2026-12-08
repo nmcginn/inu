@@ -2,7 +2,7 @@ using Inu.App.Views;
 
 namespace Inu.App.Tests;
 
-/// <summary>JSON is coloured a line at a time, so a line never depends on the lines before it (decision 67).</summary>
+/// <summary>JSON is coloured a line at a time, so a line never depends on the lines before it (decision 68).</summary>
 public sealed class JsonColorizerTests
 {
     private static List<(string Text, JsonToken Kind)> Tokens(string line) =>

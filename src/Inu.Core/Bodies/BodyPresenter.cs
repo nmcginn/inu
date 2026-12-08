@@ -67,7 +67,7 @@ public static class BodyPresenter
     public const int PreviewLimitBytes = 2 * 1024 * 1024;
 
     /// <summary>
-    /// The most of any one line shown, with a marker for the rest (decisions 61 and 67). AvaloniaEdit
+    /// The most of any one line shown, with a marker for the rest (decisions 61 and 68). AvaloniaEdit
     /// lays out every visible line whole, at about half a microsecond a character: a screen of
     /// 60 lines cut at 4,000 characters took over 100 ms, and at 1,000 about 40 ms. Pretty-printed
     /// JSON with long string values puts a long line on every row, so the cut is per screen, not per
@@ -76,7 +76,7 @@ public static class BodyPresenter
     public const int LongLineLimitChars = 1_000;
 
     /// <summary>
-    /// The most lines put in the editor, preview or full (decision 67). AvaloniaEdit keeps two tree
+    /// The most lines put in the editor, preview or full (decision 68). AvaloniaEdit keeps two tree
     /// nodes per line, about 120 bytes, and the UI thread takes them in at about 3 µs a line. At
     /// 500,000 lines the collections that promote those nodes held the UI thread for 60 to 130 ms;
     /// at 200,000 the 20 MB stall test stays under 50 ms. All 2.9 million lines of a 20 MB body

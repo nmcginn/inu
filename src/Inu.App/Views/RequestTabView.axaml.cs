@@ -14,7 +14,7 @@ public sealed partial class RequestTabView : UserControl
         InitializeComponent();
         EditorSetup.Configure(BodyEditor);
         // Before AvaloniaEdit's own paste handler, which would lay the pasted text out in full when
-        // it moves the caret to its end, before anything could take it back out (decision 67).
+        // it moves the caret to its end, before anything could take it back out (decision 68).
         BodyEditor.TextArea.AddHandler(KeyDownEvent, OnBodyKeyDown, RoutingStrategies.Tunnel);
         // Drops only bubble, and AvaloniaEdit handles them on the text area, so this listens on the
         // text view inside it, which the drop passes first.

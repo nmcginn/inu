@@ -7,7 +7,7 @@ using AvaloniaEdit.Document;
 namespace Inu.App.Tests;
 
 /// <summary>
-/// INU's editors never turn a whole document into a string when it changes (decision 67).
+/// INU's editors never turn a whole document into a string when it changes (decision 68).
 /// AvaloniaEdit's own text area theme bound its watermark to <c>Document.Text</c>, so every change
 /// to a 10 MB response copied all of it on the UI thread; App.axaml's theme leaves it out.
 /// </summary>
