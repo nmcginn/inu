@@ -1,6 +1,7 @@
 # INU
 
 [![CI](https://github.com/nmcginn/inu/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/nmcginn/inu/actions/workflows/ci.yml?query=branch%3Amaster)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support%20INU-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/nmcginn)
 
 <img src="assets/mascot/inu-256.png" width="128" align="right" alt="INU's mascot, a shiba with a </> tag on its collar">
 
@@ -27,6 +28,10 @@ You'll need the .NET 10 SDK, pinned in `global.json`, plus the platform's Native
 ## How it's built
 
 Most changes are written by Claude and land as one reviewed pull request per night. [`docs/ROADMAP.md`](docs/ROADMAP.md) is the backlog that drives it, [`docs/PLAN.md`](docs/PLAN.md) is the design, and [`CLAUDE.md`](CLAUDE.md) holds the priorities everything is judged by.
+
+## Support
+
+INU is free, and it stays that way: no accounts, no paid tier, no nag screens. If it saves you time and you'd like to say thanks, you can [buy the maintainer a coffee on Ko-fi](https://ko-fi.com/nmcginn).
 
 ## Licence
 
