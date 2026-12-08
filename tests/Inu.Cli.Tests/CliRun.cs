@@ -58,6 +58,12 @@ internal sealed record Cli
 
     public IFileSystem FileSystem { get; init; } = new PhysicalFileSystem();
 
+    /// <summary>
+    /// The system temporary directory the run sees; a body over 8 MB spills into its <c>inu</c>
+    /// folder (decision 70). A fresh empty directory for each run when not set, never the real one.
+    /// </summary>
+    public string? SystemTempDirectory { get; init; }
+
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
     public Task<CliRun> RunAsync(params string[] args) => RunAsync(TestContext.Current.CancellationToken, args);
@@ -79,6 +85,7 @@ internal sealed record Cli
             Resolver = Resolver,
             HistoryDirectory = NoHistoryDirectory ? null : HistoryDirectory ?? TempDirectory.CreateEmpty(),
             FileSystem = FileSystem,
+            TempDirectory = SystemTempDirectory ?? TempDirectory.CreateEmpty(),
             Time = Time,
         };
         var exitCode = await CliApp.RunAsync(args, host, cancellationToken);

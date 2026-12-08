@@ -21,7 +21,26 @@ public interface IFileSystem
     /// <summary>Writes a new file, replacing any file already at <paramref name="path"/>.</summary>
     Task WriteAllBytesAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken);
 
+    /// <summary>A new file to write a part at a time, replacing any file already at <paramref name="path"/>.</summary>
+    Stream CreateFile(string path);
+
     Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Opens a file for reading at any offset, from any thread. Another process may delete or replace
+    /// the file meanwhile; what was opened stays readable until it is disposed (decision 70).
+    /// </summary>
+    IReadableFile OpenRead(string path);
+
+    /// <summary>
+    /// A new, empty file in <paramref name="directory"/> (created if missing) that only this process
+    /// can reach, which is gone from the disk once it is disposed or the process ends, a crash
+    /// included, wherever the operating system allows (decision 70).
+    /// </summary>
+    ITemporaryFile CreateTemporaryFile(string directory);
+
+    /// <summary>The paths of the files directly in <paramref name="directory"/>; empty when it doesn't exist.</summary>
+    IReadOnlyList<string> ListFiles(string directory);
 
     /// <summary>Renames a file. Fails if <paramref name="destination"/> already exists.</summary>
     void Move(string source, string destination);
@@ -34,4 +53,21 @@ public interface IFileSystem
 
     /// <summary>Deletes a file. Does nothing if it doesn't exist.</summary>
     void DeleteFile(string path);
+}
+
+/// <summary>An open file read at any offset. Reads are safe from several threads at once.</summary>
+public interface IReadableFile : IDisposable
+{
+    long Length { get; }
+
+    /// <summary>Reads into <paramref name="destination"/> from <paramref name="offset"/>; fewer bytes only at the end of the file.</summary>
+    int Read(long offset, Span<byte> destination);
+
+    ValueTask<int> ReadAsync(long offset, Memory<byte> destination, CancellationToken cancellationToken);
+}
+
+/// <summary>An open temporary file, written by appending and read at any offset.</summary>
+public interface ITemporaryFile : IReadableFile
+{
+    ValueTask AppendAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken);
 }

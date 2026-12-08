@@ -46,7 +46,7 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
 
         Assert.True(entry.Request.IsComplete);
         Assert.Equal(original.Response!.Body.ToArray(), again.Response!.Body.ToArray());
-        Assert.Equal(original.Response.Body.ToArray(), entry.Exchanges[0].Response!.Body.Bytes.ToArray());
+        Assert.Equal(original.Response.Body.ToArray(), entry.Exchanges[0].Response!.Body.Content.ToArray());
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
             ReasonPhrase = "",
             Headers = [new("location", "/b"), new("Set-Thing", "x"), new("set-thing", "y")],
             Interim = [new InterimResponse(100, "Continue", [new("X-Interim", "1")])],
-            Body = ReadOnlyMemory<byte>.Empty,
+            Body = MessageBody.Empty,
             EncodedSizeBytes = 0,
         };
         var final = new ReceivedResponse
@@ -70,7 +70,7 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
             ReasonPhrase = "Custom Reason",
             Headers = [new("Content-Encoding", "gzip"), new("TRANSFER-ENCODING", "chunked")],
             Trailers = [new("X-Checksum", "abc")],
-            Body = "decoded"u8.ToArray(),
+            Body = MessageBody.FromBytes("decoded"u8.ToArray()),
             EncodedSizeBytes = 27,
             Decoding = ContentDecoding.Decoded,
         };
@@ -126,7 +126,7 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
         Assert.Equal(("HTTP/1.0", 299, "Custom Reason"), (last.HttpVersion, last.StatusCode, last.ReasonPhrase));
         Assert.Equal(final.Headers, last.Headers);
         Assert.Equal(final.Trailers, last.Trailers);
-        Assert.Equal("decoded"u8.ToArray(), last.Body.Bytes.ToArray());
+        Assert.Equal("decoded"u8.ToArray(), last.Body.Content.ToArray());
         Assert.Equal((27L, ContentDecoding.Decoded), (last.EncodedSizeBytes, last.Decoding));
     }
 
@@ -289,8 +289,8 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
         var id = await store.SaveAsync(Record(method: "POST", requestBody: body, responseBody: body));
         var entry = await store.GetAsync(id);
 
-        Assert.True(body.AsSpan().SequenceEqual(entry.Request.Body.Bytes.Span), kind);
-        Assert.True(body.AsSpan().SequenceEqual(entry.Exchanges[0].Response!.Body.Bytes.Span), kind);
+        Assert.True(body.AsSpan().SequenceEqual(entry.Request.Body.Content.ReadAll().Span), kind);
+        Assert.True(body.AsSpan().SequenceEqual(entry.Exchanges[0].Response!.Body.Content.ReadAll().Span), kind);
         Assert.Equal(body.Length, entry.Request.Body.OriginalSizeBytes);
         Assert.False(entry.Request.Body.Truncated);
     }
@@ -306,7 +306,7 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
         var response = (await store.GetAsync(id)).Exchanges[0].Response!;
 
         Assert.Equal(status, response.StatusCode);
-        Assert.True(response.Body.Bytes.IsEmpty);
+        Assert.True(response.Body.Content.IsEmpty);
         Assert.True(response.Body.IsComplete);
         Assert.Equal(0, Assert.Single(await store.ListAsync()).ResponseBodySizeBytes);
     }
@@ -354,8 +354,8 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
         Assert.True(stored.Truncated);
         Assert.False(stored.IsComplete);
         Assert.Equal(body.Length, stored.OriginalSizeBytes);
-        Assert.Equal(8 * 1024 * 1024, stored.Bytes.Length);
-        Assert.True(body.AsSpan(0, 8 * 1024 * 1024).SequenceEqual(stored.Bytes.Span));
+        Assert.Equal(8 * 1024 * 1024, stored.Content.Length);
+        Assert.True(body.AsSpan(0, 8 * 1024 * 1024).SequenceEqual(stored.Content.ReadAll().Span));
         Assert.Equal(8 * 1024 * 1024, new FileInfo(Assert.Single(BodyFiles(directory))).Length);
         // The listing reports the size the user received, not the size kept.
         Assert.Equal(body.Length, Assert.Single(await store.ListAsync()).ResponseBodySizeBytes);
@@ -372,7 +372,7 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
         var stored = (await store.GetAsync(id)).Exchanges[0].Response!.Body;
 
         Assert.True(stored.IsComplete);
-        Assert.Equal(body, stored.Bytes.ToArray());
+        Assert.Equal(body, stored.Content.ToArray());
     }
 
     [Fact]
@@ -398,7 +398,7 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
         var body = (await store.GetAsync(id)).Exchanges[0].Response!.Body;
 
         Assert.True(body.Missing);
-        Assert.True(body.Bytes.IsEmpty);
+        Assert.True(body.Content.IsEmpty);
         Assert.Equal(400 * 1024, body.OriginalSizeBytes);
     }
 

@@ -154,7 +154,7 @@ The CLI and the GUI ship as separate executables.
 - **Syntax highlighting:** turned off above 5 MB, or for any line over 10,000 characters that hasn't been pretty-printed.
 - **Binary bodies:** shown as a hex preview with a save-to-file action. The GUI never tries to decode them as text.
 
-*Amended by decisions 66 and 68:* highlighting is per line, so it has no line-length rule of its own; lines over 1,000 characters are cut in the view; "load full" shows at most 200,000 lines; spilling to disk is task M19.
+*Amended by decisions 66, 68, and 69 to 71:* highlighting is per line, so it has no line-length rule of its own; lines over 1,000 characters are cut in the view; "load full" shows at most 200,000 lines and 8 MB; spilling to disk landed with M19, in the CLI as well as the GUI.
 
 ### 4.6 Variables and environments
 

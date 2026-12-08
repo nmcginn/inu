@@ -30,7 +30,7 @@ public sealed class SettingsTests(ServerFixture fixture)
         Assert.Null(tab.Response.BodyNotice);
         await WaitUntilAsync(() => vm.History.Items.Count == 1, because: "the send in history");
         var saved = (await Store(services).GetAsync(vm.History.Items[0].Id, Token)).Entry!.Exchanges[^1].Response!.Body;
-        Assert.Equal(keepWhole ? 4096 : 1024, saved.Bytes.Length);
+        Assert.Equal(keepWhole ? 4096 : 1024, saved.Content.Length);
         Assert.Equal(!keepWhole, saved.Truncated);
     }
 

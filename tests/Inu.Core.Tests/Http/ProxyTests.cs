@@ -159,7 +159,7 @@ public sealed class ProxyTests(ServerFixture fixture)
 
         Assert.Equal(SendOutcome.Completed, result.Outcome);
         Assert.Equal(407, result.Response!.StatusCode);
-        Assert.Equal("proxy credentials needed", Encoding.UTF8.GetString(result.Response.Body.Span));
+        Assert.Equal("proxy credentials needed", Encoding.UTF8.GetString(result.Response.Body.ReadAll().Span));
         Assert.Contains("Basic realm=\"inu-test\"", result.Response.HeaderValues("Proxy-Authenticate"));
         Assert.Equal(proxy.Address, result.Exchanges.Single().Proxy!.Authority);
         Assert.Single(proxy.Heads);
@@ -183,7 +183,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         Assert.Null(exchange.Response);
         Assert.True(exchange.RequestHead.IsEmpty);
         Assert.Equal(407, exchange.Tunnel!.Response!.StatusCode);
-        Assert.Equal("proxy credentials needed", Encoding.UTF8.GetString(exchange.Tunnel.Response.Body.Span));
+        Assert.Equal("proxy credentials needed", Encoding.UTF8.GetString(exchange.Tunnel.Response.Body.ReadAll().Span));
         Assert.NotNull(exchange.Timings.Tunnel);
         Assert.Null(exchange.Timings.Tls);
         Assert.Single(proxy.Heads);

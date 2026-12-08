@@ -53,6 +53,75 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
     }
 
     [Fact]
+    public async Task The_built_inu_pipes_a_200_MB_body_byte_for_byte_with_its_memory_barely_moving()
+    {
+        // M19's acceptance, on the real process: its peak memory with a 200 MB body is compared
+        // with a 10-byte one, so the runtime's own footprint cancels out.
+        const int part = 1024 * 1024;
+        var pattern = System.Security.Cryptography.RandomNumberGenerator.GetBytes(part);
+        fixture.Server.Route("/built/200mb", async context =>
+        {
+            context.Response.ContentType = "application/octet-stream";
+            context.Response.ContentLength = 200L * part;
+            for (var i = 0; i < 200; i++)
+            {
+                await context.Response.Body.WriteAsync(pattern, context.RequestAborted);
+            }
+        });
+        fixture.Server.RouteBytes("/built/10b", "ten bytes!"u8.ToArray());
+
+        var (smallExit, smallPeak, _) = await RunMeasuredAsync(fixture.Server.Url("/built/10b"));
+        var (largeExit, largePeak, hash) = await RunMeasuredAsync(fixture.Server.Url("/built/200mb"));
+
+        Assert.Equal((0, 0), (smallExit, largeExit));
+        using var expected = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        for (var i = 0; i < 200; i++)
+        {
+            expected.AppendData(pattern);
+        }
+
+        Assert.Equal(Convert.ToHexStringLower(expected.GetHashAndReset()), hash);
+        // 8 MB held before spilling, plus read and copy buffers; holding the body would be 200 MB more.
+        Assert.True(largePeak - smallPeak < 40L * 1024 * 1024, $"peak working set {smallPeak / (1024 * 1024)} MB for 10 bytes, {largePeak / (1024 * 1024)} MB for 200 MB");
+    }
+
+    /// <summary>Runs the built inu, hashing what it writes to stdout and watching its peak working set until it exits.</summary>
+    private static async Task<(int ExitCode, long PeakBytes, string Sha256)> RunMeasuredAsync(string url)
+    {
+        using var process = Process.Start(StartInfo("send", url))!;
+        process.StandardInput.Close();
+        var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        var hashing = Task.Run(
+            async () =>
+            {
+                using var sha = System.Security.Cryptography.SHA256.Create();
+                var digest = await sha.ComputeHashAsync(process.StandardOutput.BaseStream, TestContext.Current.CancellationToken);
+                return Convert.ToHexStringLower(digest);
+            },
+            TestContext.Current.CancellationToken);
+
+        long peak = 0;
+        while (!process.HasExited)
+        {
+            try
+            {
+                process.Refresh();
+                peak = Math.Max(peak, process.PeakWorkingSet64);
+            }
+            catch (InvalidOperationException)
+            {
+                // It exited between the check and the read.
+            }
+
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        Assert.Equal("", await stderr);
+        return (process.ExitCode, peak, await hashing);
+    }
+
+    [Fact]
     public async Task A_reader_that_stops_early_ends_the_built_inu_quietly_with_exit_0()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "This is the Unix console stream's EPIPE handling.");
@@ -246,6 +315,10 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         start.Environment["XDG_DATA_HOME"] = home;
         start.Environment["HOME"] = home;
         start.Environment["LOCALAPPDATA"] = home;
+        // A body over 8 MB spills to the temporary directory (decision 70): a test one, never the real one.
+        start.Environment["TMPDIR"] = home;
+        start.Environment["TEMP"] = home;
+        start.Environment["TMP"] = home;
         start.Environment.Remove("INU_NO_HISTORY");
 
         // The machine's proxy variables would send these loopback requests somewhere else, or

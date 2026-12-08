@@ -195,6 +195,7 @@ internal static class ResultJson
         SendOutcome.ProtocolError => "protocolError",
         SendOutcome.RedirectStopped => "redirectStopped",
         SendOutcome.TunnelFailed => "tunnelFailed",
+        SendOutcome.TempFileFailed => "tempFileFailed",
         _ => throw new InvalidOperationException($"Unhandled outcome {outcome}."),
     };
 

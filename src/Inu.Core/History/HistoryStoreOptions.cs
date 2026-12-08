@@ -34,6 +34,12 @@ public sealed record HistoryStoreOptions
     public int TruncateBodiesOverBytes { get; init; } = DefaultTruncateBodiesOverBytes;
 
     /// <summary>
+    /// Reading an entry back, a body file up to this size is loaded into memory and a larger one is
+    /// read from its file as it is needed, as the engine holds response bodies (decision 69).
+    /// </summary>
+    public int MemoryBodyLimitBytes { get; init; } = Http.SpillSettings.DefaultThresholdBytes;
+
+    /// <summary>
     /// The user's opt-in to keeping bodies over the truncation limit in full (PLAN §4.4): the CLI's
     /// <c>INU_HISTORY_FULL_BODIES</c> now, and a GUI setting with M4 (decision 55).
     /// </summary>

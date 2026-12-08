@@ -53,16 +53,19 @@ internal static class AppTestKit
     public static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>
-    /// What the real app gets, except that DNS goes to loopback and history to a fresh directory.
-    /// The poll interval is the real one unless a test says otherwise.
+    /// What the real app gets, except that DNS goes to loopback, and history and the temporary
+    /// directory a body over 8 MB spills to are fresh directories. The poll interval is the real
+    /// one unless a test says otherwise.
     /// </summary>
-    public static AppServices Services(string? directory = null, Func<HistoryStoreOptions, HistoryStoreOptions>? history = null)
+    public static AppServices Services(string? directory = null, Func<HistoryStoreOptions, HistoryStoreOptions>? history = null, IFileSystem? spillFiles = null)
     {
         directory ??= NewDirectory();
         var options = new HistoryStoreOptions { Directory = directory };
+        var spill = SpillSettings.ForTempDirectory(Path.Join(directory, "tmp"), spillFiles ?? new PhysicalFileSystem());
         return new AppServices
         {
-            Engine = new RequestEngine(FakeHostResolver.Loopback(), TimeProvider.System),
+            Engine = new RequestEngine(FakeHostResolver.Loopback(), TimeProvider.System, spill),
+            Spill = spill,
             Time = TimeProvider.System,
             History = history is null ? options : history(options),
             Settings = new SettingsStore(directory, new PhysicalFileSystem()),

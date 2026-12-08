@@ -126,7 +126,7 @@ public sealed class UiStallTests(ServerFixture fixture)
             StatusCode = 200,
             ReasonPhrase = "OK",
             Headers = [new("Content-Type", "application/json")],
-            Body = large,
+            Body = MessageBody.FromBytes(large),
             EncodedSizeBytes = large.Length,
         };
         var timings = new PhaseTimings(null, null, null, null, null, null, TimeSpan.FromMilliseconds(5));
@@ -214,6 +214,64 @@ public sealed class UiStallTests(ServerFixture fixture)
         Report("20 MB JSON: raw, pretty, load full, its end", probe);
         Frames.Measured($"20 MB JSON: Load full's first 200,000 lines in {full.TotalMilliseconds:0} ms");
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
+        Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
+    }
+
+    /// <summary>
+    /// M19's acceptance in the GUI: a 200 MB JSON response is received into a temporary file, shown
+    /// pretty-printed, and saved to history, with no more than 8 MB of it in memory at once and no
+    /// stall. Memory is measured as everything allocated meanwhile, which bounds the peak from above.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task A_200_MB_response_is_shown_from_its_temporary_file_without_holding_it_or_blocking_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        RouteLargeBodies();
+        const int part = 1024 * 1024;
+        const int parts = 200;
+        var record = Encoding.ASCII.GetBytes("{\"id\":1,\"name\":\"shiba\"},");
+        var chunk = new byte[part];
+        for (var i = 0; i < part; i++)
+        {
+            chunk[i] = record[i % record.Length];
+        }
+
+        // Whole records only, so the body stays valid JSON: "[" + records + "{}]".
+        var used = part - (part % record.Length);
+        fixture.Server.Route("/stall-200mb", async context =>
+        {
+            context.Response.ContentType = "application/json";
+            context.Response.ContentLength = 1 + ((long)used * parts) + 3;
+            await context.Response.Body.WriteAsync("["u8.ToArray(), context.RequestAborted);
+            for (var i = 0; i < parts; i++)
+            {
+                await context.Response.Body.WriteAsync(chunk.AsMemory(0, used), context.RequestAborted);
+            }
+
+            await context.Response.Body.WriteAsync("{}]"u8.ToArray(), context.RequestAborted);
+        });
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (await LargeResponseAsync("/stall-20mb", probe: null))
+        {
+        }
+
+        StartFromACollectedHeap();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+        await using var shown = await LargeResponseAsync("/stall-200mb", probe);
+        var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        probe.Dispose();
+
+        Report("200 MB JSON: send, spill, preview, history", probe);
+        Frames.Measured($"200 MB JSON in the window: {allocated / (1024 * 1024)} MB allocated in all while receiving, showing, and saving it");
+        Assert.True(shown.Tab.Response!.Snapshot.Body.IsInFile);
+        Assert.Equal(1 + ((long)used * parts) + 3, shown.Tab.Response.Snapshot.Body.Length);
+        Assert.StartsWith("[\n  {\n    \"id\": 1,", shown.Tab.Response.Body!.Text, StringComparison.Ordinal);
+        Assert.Null(shown.Tab.HistoryWarning);
+        // The 2 MB preview, its text and document, history's 8 MB copy buffers, and the server's share:
+        // well under one copy of the body, which alone would be 200 MB.
+        Assert.True(allocated < 100L * 1024 * 1024, $"allocated {allocated / (1024 * 1024)} MB for a 200 MB response");
         Assert.True(probe.WorstStall.TotalMilliseconds < StallLimitMs, $"worst UI-thread stall {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples: {probe.Timeline}");
     }
 

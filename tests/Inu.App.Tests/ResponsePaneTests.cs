@@ -273,7 +273,7 @@ public sealed class ResponsePaneTests(ServerFixture fixture)
                 StatusCode = 200,
                 ReasonPhrase = "OK",
                 Headers = [],
-                Body = new byte[2048],
+                Body = MessageBody.FromBytes(new byte[2048]),
                 EncodedSizeBytes = 40,
                 Decoding = ContentDecoding.Decoded,
             }, new PhaseTimings(null, null, null, null, null, null, TimeSpan.FromMilliseconds(3)), null)],
@@ -347,7 +347,7 @@ public sealed class ResponsePaneTests(ServerFixture fixture)
                 StatusCode = status,
                 ReasonPhrase = reason,
                 Headers = headers,
-                Body = body,
+                Body = MessageBody.FromBytes(body),
                 EncodedSizeBytes = body.Length,
             }, new PhaseTimings(null, null, null, null, null, null, TimeSpan.FromMilliseconds(3)), null)],
             null));

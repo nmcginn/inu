@@ -5,8 +5,26 @@ using Inu.Core.Http;
 
 namespace Inu.Core.History;
 
-/// <summary>A body as it will be stored: the bytes kept, their hash, and what was cut.</summary>
-internal sealed record PreparedBody(string Hash, ReadOnlyMemory<byte> Stored, long OriginalSizeBytes, bool Truncated);
+/// <summary>
+/// A body as it will be stored: where its bytes are, how many of them are kept (the first
+/// <paramref name="StoredSizeBytes"/>), their hash, and what was cut.
+/// </summary>
+internal sealed record PreparedBody(string Hash, MessageBody Source, long StoredSizeBytes, long OriginalSizeBytes, bool Truncated);
+
+/// <summary>The prepared body for each request body (bytes in memory) and each response body, found by the body itself.</summary>
+internal sealed class PreparedBodies
+{
+    // Keyed by the memory itself, so a request body repeated across redirect hops is hashed once.
+    public Dictionary<ReadOnlyMemory<byte>, PreparedBody> Requests { get; } = [];
+
+    public Dictionary<MessageBody, PreparedBody> Responses { get; } = new(ReferenceEqualityComparer.Instance);
+
+    public IEnumerable<PreparedBody> All => Requests.Values.Concat(Responses.Values);
+
+    public PreparedBody? For(ReadOnlyMemory<byte> body) => body.IsEmpty ? null : Requests[body];
+
+    public PreparedBody? For(MessageBody body) => body.IsEmpty ? null : Responses[body];
+}
 
 /// <summary>
 /// The <c>detail</c> column: one JSON object holding the options, the request, and every hop,
@@ -18,7 +36,7 @@ internal static class HistoryDetail
 {
     private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public static byte[] Write(HistoryRecord record, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
+    public static byte[] Write(HistoryRecord record, PreparedBodies body)
     {
         var buffer = new ArrayBufferWriter<byte>(2048);
         using (var json = new Utf8JsonWriter(buffer, WriterOptions))
@@ -60,7 +78,7 @@ internal static class HistoryDetail
     /// The proxy and tunnel, only for a hop that used one, so a direct hop's record is unchanged and
     /// entries written before decision 56 read the same way.
     /// </summary>
-    private static void WriteProxy(Utf8JsonWriter json, Exchange exchange, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
+    private static void WriteProxy(Utf8JsonWriter json, Exchange exchange, PreparedBodies body)
     {
         if (exchange.Proxy is { } proxy)
         {
@@ -116,7 +134,7 @@ internal static class HistoryDetail
         json.WriteEndObject();
     }
 
-    private static void WriteRequest(Utf8JsonWriter json, RequestSpec request, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
+    private static void WriteRequest(Utf8JsonWriter json, RequestSpec request, PreparedBodies body)
     {
         json.WriteStartObject();
         json.WriteString("method", request.Method);
@@ -137,11 +155,11 @@ internal static class HistoryDetail
         }
 
         json.WriteEndArray();
-        WriteBody(json, body(request.Body));
+        WriteBody(json, body.For(request.Body));
         json.WriteEndObject();
     }
 
-    private static void WriteResponse(Utf8JsonWriter json, ReceivedResponse response, Func<ReadOnlyMemory<byte>, PreparedBody?> body)
+    private static void WriteResponse(Utf8JsonWriter json, ReceivedResponse response, PreparedBodies body)
     {
         json.WriteStartObject();
         json.WriteString("httpVersion", response.HttpVersion);
@@ -160,7 +178,7 @@ internal static class HistoryDetail
         }
 
         json.WriteEndArray();
-        WriteBody(json, body(response.Body));
+        WriteBody(json, body.For(response.Body));
         json.WriteNumber("encodedSizeBytes", response.EncodedSizeBytes);
         json.WriteString("decoding", HistoryNames.Of(response.Decoding));
         json.WriteString("decodingNote", response.DecodingNote);
@@ -191,7 +209,7 @@ internal static class HistoryDetail
 
         json.WriteStartObject("body");
         json.WriteString("hash", body.Hash);
-        json.WriteNumber("storedSizeBytes", body.Stored.Length);
+        json.WriteNumber("storedSizeBytes", body.StoredSizeBytes);
         json.WriteNumber("originalSizeBytes", body.OriginalSizeBytes);
         json.WriteBoolean("truncated", body.Truncated);
         json.WriteEndObject();
@@ -260,9 +278,9 @@ internal static class HistoryDetail
         detail.GetProperty("exchanges").EnumerateArray().Select(e => e.GetProperty("request")).Prepend(detail.GetProperty("request"));
 
     /// <summary>Reads what <see cref="Write"/> wrote, with bodies looked up by the caller.</summary>
-    /// <param name="body">The stored bytes for a hash, or <c>null</c> when they are gone.</param>
+    /// <param name="body">The stored body for a hash, or <c>null</c> when it is gone.</param>
     public static (SendOptions Options, StoredRequest Request, IReadOnlyList<StoredExchange> Exchanges) Read(
-        JsonElement detail, Func<string, ReadOnlyMemory<byte>?> body)
+        JsonElement detail, Func<string, MessageBody?> body)
     {
         var options = ReadOptions(detail.GetProperty("options"));
         var request = ReadRequest(detail.GetProperty("request"), body);
@@ -300,7 +318,7 @@ internal static class HistoryDetail
             .ToHashSet(StringComparer.OrdinalIgnoreCase),
     };
 
-    private static StoredRequest ReadRequest(JsonElement request, Func<string, ReadOnlyMemory<byte>?> body)
+    private static StoredRequest ReadRequest(JsonElement request, Func<string, MessageBody?> body)
     {
         var headers = request.GetProperty("headers").EnumerateArray().Select(h => new HttpHeader(
             h.GetProperty("name").GetString()!,
@@ -316,7 +334,7 @@ internal static class HistoryDetail
             ReadBody(request.GetProperty("body"), body));
     }
 
-    private static StoredResponse ReadResponse(JsonElement response, Func<string, ReadOnlyMemory<byte>?> body) => new()
+    private static StoredResponse ReadResponse(JsonElement response, Func<string, MessageBody?> body) => new()
     {
         HttpVersion = response.GetProperty("httpVersion").GetString()!,
         StatusCode = response.GetProperty("statusCode").GetInt32(),
@@ -336,7 +354,7 @@ internal static class HistoryDetail
     private static List<HttpHeader> ReadHeaders(JsonElement headers) =>
         [.. headers.EnumerateArray().Select(h => new HttpHeader(h.GetProperty("name").GetString()!, h.GetProperty("value").GetString()!))];
 
-    private static StoredBody ReadBody(JsonElement element, Func<string, ReadOnlyMemory<byte>?> body)
+    private static StoredBody ReadBody(JsonElement element, Func<string, MessageBody?> body)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -345,9 +363,9 @@ internal static class HistoryDetail
 
         var original = element.GetProperty("originalSizeBytes").GetInt64();
         var truncated = element.GetProperty("truncated").GetBoolean();
-        return body(element.GetProperty("hash").GetString()!) is { } bytes
-            ? new StoredBody(bytes, original, truncated, Missing: false)
-            : new StoredBody(ReadOnlyMemory<byte>.Empty, original, truncated, Missing: true);
+        return body(element.GetProperty("hash").GetString()!) is { } content
+            ? new StoredBody(content, original, truncated, Missing: false)
+            : new StoredBody(MessageBody.Empty, original, truncated, Missing: true);
     }
 
     private static PhaseTimings ReadTimings(JsonElement t)

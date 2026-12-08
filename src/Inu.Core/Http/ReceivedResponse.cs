@@ -22,9 +22,10 @@ public sealed record ReceivedResponse
 
     /// <summary>
     /// The body: decoded when <see cref="Decoding"/> is <see cref="ContentDecoding.Decoded"/>,
-    /// otherwise the bytes as received (after de-chunking).
+    /// otherwise the bytes as received (after de-chunking). In memory up to the spill threshold, in a
+    /// temporary file above it (decision 69); the <see cref="SendResult"/> it came in owns it.
     /// </summary>
-    public required ReadOnlyMemory<byte> Body { get; init; }
+    public required MessageBody Body { get; init; }
 
     /// <summary>The body's size as it came over the wire, after de-chunking and before content decoding.</summary>
     public required long EncodedSizeBytes { get; init; }

@@ -14,7 +14,11 @@ namespace Inu.Core.Http;
 /// also makes every timing phase measurable. Both front ends call this, so they cannot differ.
 /// </summary>
 /// <remarks>Every expected failure comes back as a <see cref="SendOutcome"/>; an exception means a bug.</remarks>
-public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
+/// <param name="resolver">DNS.</param>
+/// <param name="time">The clock every phase is timed with.</param>
+/// <param name="spill">Where a response body over 8 MB goes instead of memory (decision 69). Both
+/// front ends pass one; without it every body is held in memory, as before M19.</param>
+public sealed class RequestEngine(IHostResolver resolver, TimeProvider time, SpillSettings? spill = null)
 {
     public async Task<SendResult> SendAsync(RequestSpec request, SendOptions options, CancellationToken cancellationToken)
     {
@@ -86,6 +90,7 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
         ConnectionLost = SendOutcome.ConnectionLost,
         ProtocolError = SendOutcome.ProtocolError,
         TunnelFailed = SendOutcome.TunnelFailed,
+        TempFileFailed = SendOutcome.TempFileFailed,
 
         /// <summary>The token fired: the caller cancelled or the timeout passed; <see cref="SendAsync"/> tells which.</summary>
         Aborted = -1,
@@ -237,7 +242,7 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
                 await stream.WriteAsync(tunnel.RequestHead, token).ConfigureAwait(false);
                 await stream.FlushAsync(token).ConfigureAwait(false);
 
-                var proxyReader = new ResponseReader(stream, time);
+                var proxyReader = new ResponseReader(stream, time, spill);
                 ReceivedResponse answer;
                 try
                 {
@@ -287,12 +292,22 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
             clock.SentAt = time.GetTimestamp();
 
             phase = "waiting for the response";
-            var reader = new ResponseReader(stream, time);
+            var reader = new ResponseReader(stream, time, spill);
             try
             {
                 var received = await reader.ReadAsync(sent.Method, token).ConfigureAwait(false);
                 phase = "decoding the body";
-                received = await ContentDecoder.DecodeAsync(received, options.DecodeContent, token).ConfigureAwait(false);
+                try
+                {
+                    received = await ContentDecoder.DecodeAsync(received, options.DecodeContent, spill, token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Cancelled or out of disk part way: no exchange will own this body, so it goes now.
+                    received.Body.Dispose();
+                    throw;
+                }
+
                 clock.FirstByteAt = reader.FirstByteTimestamp;
                 var exchange = new Exchange(sent, head, received, clock.Finish(), remote) { Proxy = proxy, Tunnel = tunnel };
                 return new Hop(HopOutcome.Completed, exchange, null, phase);
@@ -317,6 +332,10 @@ public sealed class RequestEngine(IHostResolver resolver, TimeProvider time)
         catch (ResponseTruncatedException e)
         {
             return Fail(HopOutcome.ConnectionLost, e.Message);
+        }
+        catch (SpillFailedException e)
+        {
+            return Fail(HopOutcome.TempFileFailed, e.Message);
         }
         catch (IOException e)
         {

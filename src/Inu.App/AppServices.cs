@@ -13,6 +13,9 @@ public sealed record AppServices
 {
     public required RequestEngine Engine { get; init; }
 
+    /// <summary>Where the engine puts response bodies over 8 MB, so startup can clear what a power cut left (decision 70).</summary>
+    public SpillSettings? Spill { get; init; }
+
     public required TimeProvider Time { get; init; }
 
     /// <summary>Where history lives, or <c>null</c> when INU couldn't work out a data directory.</summary>
@@ -33,7 +36,9 @@ public sealed record AppServices
     public static AppServices ForThisMachine()
     {
         var time = TimeProvider.System;
-        var engine = new RequestEngine(new SystemHostResolver(), time);
+        var fileSystem = new PhysicalFileSystem();
+        var spill = SpillSettings.ForTempDirectory(Path.GetTempPath(), fileSystem);
+        var engine = new RequestEngine(new SystemHostResolver(), time, spill);
         var directory = HistoryLocation.DefaultDirectory(HistoryLocation.CurrentPlatform, Environment.GetEnvironmentVariable);
         if (directory is null)
         {
@@ -41,16 +46,17 @@ public sealed record AppServices
             return new AppServices
             {
                 Engine = engine,
+                Spill = spill,
                 Time = time,
                 SaveFiles = new StorageSaveFilePicker(),
                 Unavailable = $"INU can't tell where to keep history because {variable} isn't set. Requests still send; set {variable} and restart INU to keep them.",
             };
         }
 
-        var fileSystem = new PhysicalFileSystem();
         return new AppServices
         {
             Engine = engine,
+            Spill = spill,
             Time = time,
             SaveFiles = new StorageSaveFilePicker(),
             History = new HistoryStoreOptions { Directory = directory, FileSystem = fileSystem },

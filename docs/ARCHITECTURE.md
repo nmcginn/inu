@@ -19,10 +19,14 @@ src/
       RequestSpec.cs        #     what the user specified: method, URL, ordered HttpHeader lines, body
       RequestDefaults.cs    #     curl's visible defaults (Host, User-Agent, Accept, Content-Length)
       RequestUrl.cs         #     URL -> host, port, Host authority, request target (hand-parsed)
-      RequestEngine.cs      #     DNS (IHostResolver), socket, SslStream, write, read, redirects, timing
+      RequestEngine.cs      #     DNS (IHostResolver), socket, SslStream, write, read, redirects, timing;
+                            #     takes SpillSettings for bodies over 8 MB (decision 69)
       RequestWriter.cs      #     the exact request-head bytes, or why the request can't go as written
       ResponseReader.cs     #     status line, header lines as received, length/chunked/close framing
-      ContentDecoder.cs     #     gzip, deflate, br; anything else left as received, with a note
+      ContentDecoder.cs     #     gzip, deflate, br, a part at a time; anything else left as received, with a note
+      MessageBody.cs        #     a response body: bytes, or a temporary or history file read by offset (decision 69)
+      BodyBuffer.cs         #     memory up to 8 MB, then a temporary file; TempFileFailed when it can't be written
+      SpillSettings.cs      #     the temporary folder (inu under TMPDIR/TEMP), the threshold, leftovers (decision 70)
       RedirectRewriter.cs   #     the next hop's request when following a redirect
       SendResult.cs, Exchange.cs, ReceivedResponse.cs, PhaseTimings.cs, SendOutcome.cs, SendOptions.cs
       SensitiveHeaders.cs   #     Authorization, Proxy-Authorization, Cookie: redacted from --json-result
@@ -32,15 +36,19 @@ src/
       NoProxyList.cs        #     curl's no_proxy matching: names, domain suffixes, *, IPs and CIDR
       ProxyConnect.cs, ProxyTunnel.cs  # the CONNECT request for https:// through a proxy, and its record
     Bodies/                 #   what a response body looks like to a person (decisions 66, 67), shared by both front ends:
-      BodyPresenter.cs      #     preview or full, pretty or raw, long lines cut, the line cap, hex for binary; ByteSize
-      JsonFormatter.cs      #     indentation that copies every token's bytes; colours passed in; output limits
+      BodyPresenter.cs      #     preview or full, pretty or raw, long lines cut, the line and 8 MB caps, hex; ByteSize
+      JsonFormatter.cs      #     indentation that copies every token's bytes; colours passed in; output limits;
+                            #     a body in a file read in chunks, or written straight to a stream (decision 71)
+      Utf8Text.cs           #     where UTF-8 can be cut without splitting a character
       BodyCharset.cs        #     BOM, then the Content-Type charset (code pages asked directly), then UTF-8
       HexDump.cs            #     hexdump -C layout
       BodyFileName.cs       #     the name "save to file" suggests
-    Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50)
+    Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50);
+                            #   files read by offset, and temporary files gone when closed or the process ends (decision 70)
     Settings/               #   SettingsStore: settings.json beside the history database (decision 58)
     History/                #   the shared history store (decisions 48, 49):
-      HistoryStore.cs       #     save (bodies, one transaction, retention), list with filters, get one entry
+      HistoryStore.cs       #     save (bodies hashed and copied a part at a time, one transaction, retention), list
+                            #     with filters, get one entry (bodies over 8 MB read from their files)
       HistoryWatcher.cs     #     one held read connection; PRAGMA data_version says when to reload (decision 60)
       HistorySchema.cs      #     the SQLite tables and triggers, schema version 1
       HistoryDetail.cs      #     the per-entry JSON: options, request, every hop (Utf8JsonWriter / JsonDocument)
@@ -49,7 +57,8 @@ src/
                             #   (planned: Bruno I/O M8, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and SIGINT; fills a CliHost
-    CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working directory, resolver
+    CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working and temporary
+                            #   directories, resolver
     CliApp.cs               #   argv in, bytes out, exit code back: --version, --help, and routing to commands (decision 31)
     ExitCodes.cs, Text.cs   #   PLAN §4.3's exit codes; UTF-8, no BOM, \n output
     WindowsConsole.cs       #   turns on ANSI colour in a Windows console (LibraryImport, so AllowUnsafeBlocks)
@@ -68,7 +77,8 @@ src/
     Program.cs              #   startup
     App.axaml               #   theme, AvaloniaEdit's styles, the light grid-cell templates (decision 62), and
                             #   AvaloniaEdit's TextArea template without its Document.Text watermark (decision 68)
-    AppServices.cs          #   everything outside the window: engine, clock, history directory, settings, save dialog;
+    AppServices.cs          #   everything outside the window: engine and its temporary folder, clock, history directory,
+                            #   settings, save dialog;
                             #   tests pass their own
     SaveFilePicker.cs       #   ISaveFilePicker and the platform's save dialog
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
@@ -77,7 +87,8 @@ src/
                               # bodies too large to edit kept as bytes, pastes included (decision 68)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
-                              # Pretty/Raw, Load full, Save to file (decisions 66, 68)
+                              # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
+                              # its body came from, disposed once nothing reads it (decision 69)
       HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
       SettingsViewModel.cs    # the settings flyout over SettingsStore
     Views/                  #   MainWindow (sidebar, tab strip, one kept view per tab), RequestTabView (and its paste
@@ -87,7 +98,8 @@ tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
                             #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
-                            #   FullDiskFileSystem, LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s)
+                            #   FullDiskFileSystem, CountingFileSystem (open temporary files), SpilledBody,
+                            #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s)
   Inu.HistoryProbe/         # a console app the concurrency test runs as separate writer and reader processes
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency);

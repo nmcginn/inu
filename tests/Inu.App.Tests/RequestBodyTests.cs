@@ -141,7 +141,7 @@ public sealed class RequestBodyTests(ServerFixture fixture)
 
         await tab.SendAsync();
 
-        Assert.EndsWith("\r\n\r\n" + tab.Body.Text, Encoding.UTF8.GetString(tab.Response!.Snapshot.Body.Span), StringComparison.Ordinal);
+        Assert.EndsWith("\r\n\r\n" + tab.Body.Text, Encoding.UTF8.GetString(tab.Response!.Snapshot.Body.ReadAll().Span), StringComparison.Ordinal);
         window.Close();
     }
 
@@ -194,7 +194,7 @@ public sealed class RequestBodyTests(ServerFixture fixture)
         var services = Services();
         var body = Encoding.UTF8.GetBytes("[" + string.Join(",", Enumerable.Repeat("{\"name\":\"shiba\"}", 20_000)) + "]");
         var request = new RequestSpec("POST", Echo, [new("Host", $"127.0.0.1:{fixture.Server.HttpPort}"), new("Content-Length", body.Length.ToString(CultureInfo.InvariantCulture))], body);
-        var response = new ReceivedResponse { HttpVersion = "HTTP/1.1", StatusCode = 200, ReasonPhrase = "OK", Headers = [], Body = Array.Empty<byte>(), EncodedSizeBytes = 0 };
+        var response = new ReceivedResponse { HttpVersion = "HTTP/1.1", StatusCode = 200, ReasonPhrase = "OK", Headers = [], Body = MessageBody.Empty, EncodedSizeBytes = 0 };
         await Store(services).SaveAsync(new HistoryRecord
         {
             Request = request,
