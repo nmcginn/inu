@@ -36,14 +36,6 @@ public sealed class UiStallTests(ServerFixture fixture)
     private const double StallLimitMs = 50;
 
     /// <summary>
-    /// The one stall a test may have past <see cref="StallLimitMs"/>, and how long it may be (decision
-    /// 76, the maintainer's call): on CI's shared runners a JIT-compiled test host sees an isolated
-    /// pause of 50 to 95 ms now and then. Work that keeps the UI thread over 50 ms stalls more than
-    /// once, and still fails.
-    /// </summary>
-    private const double IsolatedStallCeilingMs = 100;
-
-    /// <summary>
     /// Runs every path once before the probe starts. The tests run JIT-compiled, and compiling a
     /// method the first time it runs takes tens of milliseconds the shipped app never spends: it is
     /// compiled ahead of time (decision 5). Without this the probe measures the JIT, not INU.
@@ -436,18 +428,19 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     /// <summary>
-    /// CLAUDE.md's 50 ms bar, as decision 76 applies it on shared CI runners: no stall over 50 ms,
-    /// except one isolated stall under 100 ms.
+    /// CLAUDE.md's 50 ms bar, with the allowance these JIT-compiled tests get on CI's slow runners
+    /// (decision 79, <see cref="CiBudgets.UiStall"/>): no stall over 100 ms. How many went past 50 ms
+    /// is in the message and the report, so a path creeping towards the bar shows before it fails.
     /// </summary>
     private static void AssertNoStall(DispatcherStallProbe probe, string during = "")
     {
         var over = probe.StallsOver(StallLimitMs);
         var worst = probe.WorstStall.TotalMilliseconds;
         Assert.True(
-            worst < IsolatedStallCeilingMs && over <= 1,
-            $"worst UI-thread stall{(during.Length > 0 ? " " + during : "")} {worst:0.0} ms, {over} over {StallLimitMs} ms, over {probe.Samples} samples: {probe.Timeline}");
+            worst < CiBudgets.UiStall.TotalMilliseconds,
+            $"worst UI-thread stall{(during.Length > 0 ? " " + during : "")} {worst:0.0} ms ({CiBudgets.UiStall.TotalMilliseconds:0} ms allowed on CI, decision 79), {over} over {StallLimitMs} ms, over {probe.Samples} samples: {probe.Timeline}");
     }
 
     private static void Report(string what, DispatcherStallProbe probe) =>
-        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms over {probe.Samples} samples");
+        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples");
 }

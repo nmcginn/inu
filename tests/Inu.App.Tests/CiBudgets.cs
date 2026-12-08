@@ -13,6 +13,9 @@ internal static class CiBudgets
     /// <summary>PLAN §4.9: a 20 MB minified JSON response, from last byte to first visible preview.</summary>
     public static readonly TimeSpan LastByteToPreview = TimeSpan.FromMilliseconds(1_500 * TimeFactor);
 
+    /// <summary>CLAUDE.md and PLAN §4.9: no UI-thread stall over 50 ms.</summary>
+    public static readonly TimeSpan UiStall = TimeSpan.FromMilliseconds(50 * TimeFactor);
+
     /// <summary>PLAN §4.9: a CLI request appearing in an open GUI.</summary>
     public static readonly TimeSpan CliRequestInGui = TimeSpan.FromMilliseconds(1_500 * TimeFactor);
 }
