@@ -28,6 +28,10 @@ public sealed class DispatcherStallProbe : IDisposable
     private long _worstTicks;
     private int _samples;
     private int _outstanding;
+
+    /// <summary>When the probe's own thread last ran, and the longest it went without running while a job was out.</summary>
+    private long _lastRanTicks;
+    private long _selfGapTicks;
     private readonly System.Collections.Concurrent.ConcurrentQueue<(double AtMs, double StallMs, string Gc)> _long = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<(double AtMs, string What)> _marks = new();
 
@@ -66,13 +70,20 @@ public sealed class DispatcherStallProbe : IDisposable
 
     private void Run()
     {
+        Volatile.Write(ref _lastRanTicks, _clock.ElapsedTicks);
         while (!_stopping)
         {
+            // How long since this thread last ran: when it is about as long as a stall, the whole
+            // process or machine stopped (a runner descheduling the test), not just the UI thread.
+            var ran = _clock.ElapsedTicks;
+            Max(ref _selfGapTicks, ran - Volatile.Read(ref _lastRanTicks));
+            Volatile.Write(ref _lastRanTicks, ran);
             // One job in flight at a time: a stalled thread shows up as one late job, not a queue
             // of them each measuring the same stall.
             if (Interlocked.CompareExchange(ref _outstanding, 1, 0) == 0)
             {
                 var posted = _clock.ElapsedTicks;
+                Interlocked.Exchange(ref _selfGapTicks, 0);
                 var pausedBefore = GC.GetTotalPauseDuration();
                 Dispatcher.UIThread.Post(
                     () =>
@@ -90,20 +101,28 @@ public sealed class DispatcherStallProbe : IDisposable
                             // How much of the stall the garbage collector spent with every thread paused: a
                             // stall that is mostly GC pause is the heap's doing, not the UI thread's work.
                             var gcPauseMs = (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds;
-                            _long.Enqueue((_clock.Elapsed.TotalMilliseconds - lateMs, lateMs, $"gc {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, paused {gcPauseMs:0} ms"));
+                            // The probe's thread may not have run since the process resumed, so the
+                            // gap still open counts too.
+                            var selfGap = Math.Max(Interlocked.Read(ref _selfGapTicks), _clock.ElapsedTicks - Volatile.Read(ref _lastRanTicks));
+                            var selfGapMs = Math.Max(0, selfGap - (IntervalMs * Stopwatch.Frequency / 1000)) * 1000.0 / Stopwatch.Frequency;
+                            _long.Enqueue((_clock.Elapsed.TotalMilliseconds - lateMs, lateMs, $"gc {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, paused {gcPauseMs:0} ms, probe thread also stopped {selfGapMs:0} ms"));
                         }
 
-                        long seen;
-                        while (late > (seen = Interlocked.Read(ref _worstTicks)) && Interlocked.CompareExchange(ref _worstTicks, late, seen) != seen)
-                        {
-                        }
-
+                        Max(ref _worstTicks, late);
                         Volatile.Write(ref _outstanding, 0);
                     },
                     DispatcherPriority.Send);
             }
 
             Thread.Sleep(IntervalMs);
+        }
+    }
+
+    private static void Max(ref long target, long value)
+    {
+        long seen;
+        while (value > (seen = Interlocked.Read(ref target)) && Interlocked.CompareExchange(ref target, value, seen) != seen)
+        {
         }
     }
 }

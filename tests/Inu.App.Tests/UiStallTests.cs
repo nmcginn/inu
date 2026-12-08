@@ -147,8 +147,11 @@ public sealed class UiStallTests(ServerFixture fixture)
         window.Show();
         var loading = new DispatcherStallProbe();
         await WaitUntilAsync(() => loading.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        loading.Mark("start");
         await vm.StartAsync();
+        loading.Mark("started");
         await WaitUntilAsync(() => vm.History.Items.Count == HistoryViewModel.ListedEntries, because: "the sidebar to fill");
+        loading.Mark("listed");
         await WaitUntilAsync(() => loading.Samples > 50, because: "more samples");
         loading.Dispose();
         using var probe = new DispatcherStallProbe();
@@ -459,8 +462,12 @@ public sealed class UiStallTests(ServerFixture fixture)
         var (_, _, tab, editor) = shown;
         probe?.Mark("present again");
         var clock = Stopwatch.StartNew();
-        tab.Response = await ResponseViewModel.CreateAsync(tab.Response!.Snapshot, CancellationToken.None);
+        var presented = await ResponseViewModel.CreateAsync(tab.Response!.Snapshot, CancellationToken.None);
+        probe?.Mark("presented");
+        tab.Response = presented;
+        probe?.Mark("old response released");
         await WaitUntilAsync(() => ReferenceEquals(editor.Document, tab.Response.Body), because: "the preview in the editor");
+        probe?.Mark("in the editor");
         editor.UpdateLayout();
         var preview = clock.Elapsed;
         probe?.Mark("scroll to the end of the preview");
