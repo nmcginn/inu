@@ -53,6 +53,11 @@ src/
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50);
                             #   files read by offset, and temporary files gone when closed or the process ends (decision 70)
     Settings/               #   SettingsStore: settings.json beside the history database (decision 58)
+    Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 80):
+      OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
+      OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
+      OpenClient.cs         #     the CLI's side: deliver an id, or say nothing listens or why it failed
+      OpenListener.cs       #     the GUI's side: one listener per user, one connection at a time, 2 s each
     History/                #   the shared history store (decisions 48, 49):
       HistoryStore.cs       #     save (bodies hashed and copied a part at a time, one transaction, retention), list
                             #     with filters, get one entry (bodies over 8 MB read from their files)
@@ -60,6 +65,7 @@ src/
       HistorySchema.cs      #     the SQLite tables and triggers, schema version 1
       HistoryDetail.cs      #     the per-entry JSON: options, request, every hop (Utf8JsonWriter / JsonDocument)
       HistoryLocation.cs    #     the platform data directory
+      HistoryIds.cs         #     what an id looks like (1 to 32 of 0-9a-f), checked before an id from outside is used
       HistoryRecord.cs, HistoryEntry.cs, HistoryQueries.cs, HistoryStoreOptions.cs, HistoryNames.cs
                             #   (planned: Bruno I/O M8, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
@@ -81,9 +87,12 @@ src/
       ResultJson.cs         #     --json-result, with sensitive header values redacted
       JsonPrettyPrinter.cs  #     Core's JsonFormatter with jq's ANSI colours, for a terminal
     History/                #   `inu history` (decision 53), and how both commands open the store (CliHistory)
+    Open/                   #   `inu open` (decision 80): OpenCommand checks the entry and hands it over; GuiLaunch
+                            #     builds each platform's launch command (decision 26) and runs it
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
     Program.cs              #   startup
+    StartupArguments.cs     #   `INU --open <id>`, which `inu open` starts it with
     FootprintProbe.cs       #   `INU --footprint`: ready/shown on stdout, send/quit on stdin, for the harness (decision 73)
     App.axaml               #   theme, AvaloniaEdit's styles, the light grid-cell templates (decision 62), and
                             #   AvaloniaEdit's TextArea template without its Document.Text watermark (decision 68)
@@ -92,7 +101,8 @@ src/
                             #   tests pass their own
     SaveFilePicker.cs       #   ISaveFilePicker and the platform's save dialog
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
-      MainWindowViewModel.cs  # tabs, opening history entries, saving each send (the tabs' ISendHost)
+      MainWindowViewModel.cs  # tabs, opening history entries (from the sidebar, --open, or the inu open listener it
+                              # starts), saving each send (the tabs' ISendHost)
       RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59);
                               # bodies too large to edit kept as bytes, pastes included (decision 68)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
@@ -109,7 +119,8 @@ tests/
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
                             #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
                             #   FullDiskFileSystem, CountingFileSystem (open temporary files), SpilledBody,
-                            #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s)
+                            #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), HandoffPipes
+                            #   (a fresh inu open endpoint per test, raw clients, stuck listeners)
   Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes
   Inu.ConsoleProbe/         # plays the user's shell on a Windows console: sets its code page, runs inu, reports it after
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
@@ -167,6 +178,7 @@ This boundary is load-bearing because it is what makes the first two priorities 
 - Core and the CLI each reference only the shared framework plus an explicit allow-list of packages (`Microsoft.Data.Sqlite` for Core; `Inu.Core` for the CLI). Adding a package to either list is the visible half of a `docs/DECISIONS.md` entry.
 - The CLI references no UI assembly, and the CLI and the GUI never reference each other.
 - Core touches the filesystem (`File`, `Directory`, `FileInfo`, `DirectoryInfo`, `FileSystemInfo`, `FileStream`, `RandomAccess`) only inside `PhysicalFileSystem`, read from method-body IL so lambdas and async methods count (decision 50). SQLite opening its own database file is the one exception.
+- Only `Inu.Core.Handoff` uses `System.IO.Pipes`; neither front end does, so the `inu open` pipe stays the one direct channel between them (decision 80). On macOS and Linux the pipe is a socket file in the data directory, which .NET creates and deletes itself; the listener makes the directory through `IFileSystem`.
 
 ## Testing
 
@@ -175,6 +187,7 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **Engine (Core):** in-process Kestrel on loopback (`Inu.Testing.LoopbackServer`) with an endpoint per awkward case, and `LoopbackProxy` in front of it for proxied sends; `/echo` returns the raw request as received, so header case, order, duplicates, and bodies are asserted byte for byte. `RawServer` scripts the responses Kestrel won't send (mixed-case duplicate headers, bare LF, truncation, garbage) and records requests Kestrel would reject. Timeouts, cancellation (≤ 100 ms), trickling chunked responses, redirect loops, and TLS failures with a generated self-signed certificate. DNS goes through `FakeHostResolver`, so no query leaves the machine.
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
+- **`inu open` handoff:** a real pipe per test (`HandoffPipes.UniqueEndpoint`, never the user's own): ids delivered and acknowledged, malformed and oversized messages dropped with the listener still answering, a silent client timed out, a stuck GUI reported, a second listener refused, a stale socket file replaced; the CLI in-process with the launch recorded, each platform's launch command built on every platform, and a stand-in script started for real on macOS and Linux; the GUI headless, with the entry opened in a selected tab and a minimised window restored.
 - **Collections:** golden round-trip tests over `fixtures/bruno`; output must equal input byte for byte, including blocks INU doesn't understand.
 - **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry) under a dispatcher-stall probe and fail if the UI thread is blocked for 50 ms or more (decision 62); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.

@@ -30,7 +30,38 @@ public sealed partial class MainWindow : Window
             handledEventsToo: true);
     }
 
+    private MainWindowViewModel? _subscribed;
+
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        if (_subscribed is not null)
+        {
+            _subscribed.ActivationRequested -= OnActivationRequested;
+        }
+
+        base.OnDataContextChanged(e);
+        _subscribed = ViewModel;
+        if (_subscribed is not null)
+        {
+            _subscribed.ActivationRequested += OnActivationRequested;
+        }
+    }
+
+    /// <summary>
+    /// <c>inu open</c> handed over an entry: show the window, restored if it was minimised, in
+    /// front. On Windows that works because inu allowed it first; otherwise the taskbar button flashes.
+    /// </summary>
+    private void OnActivationRequested(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

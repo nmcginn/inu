@@ -19,7 +19,7 @@ public sealed partial class App : Application
             var window = new MainWindow { DataContext = viewModel };
 
             // Settings and history load after the window is up, so neither delays it (PLAN §4.9).
-            window.Opened += async (_, _) => await viewModel.StartAsync();
+            window.Opened += async (_, _) => await viewModel.StartAsync(StartupArguments.OpenId(desktop.Args));
             desktop.ShutdownRequested += async (_, _) => await viewModel.DisposeAsync();
             desktop.MainWindow = window;
 
