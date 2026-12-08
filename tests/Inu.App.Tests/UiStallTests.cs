@@ -126,6 +126,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         Assert.True(probe.Samples > 100, $"only {probe.Samples} samples");
         AssertNoStall(probe);
         Report("trickling response", probe);
+        Frames.Measured($"EXPERIMENT trickle: {probe.Samples} samples over {clock.ElapsedMilliseconds} ms");
         window.Close();
     }
 

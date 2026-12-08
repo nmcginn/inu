@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- LibraryImport's generated marshalling for ProbeTimer (a high-resolution timer on Windows) is unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless.XUnit" />
     <!-- Real rendering in tests, so a frame can be captured and looked at. -->

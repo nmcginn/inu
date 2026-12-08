@@ -1,4 +1,4 @@
-# TEMPORARY: the trickling-response stall test on Windows, tiering off and on (decision 89). Removed before merge.
+# TEMPORARY: the stall probe on Windows, plain sleep against a high-resolution timer (decision 89). Removed before merge.
 name: stall-experiment
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        tiered: ['0', '1']
+        plain: ['1', '0']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -27,15 +27,15 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build tests/Inu.App.Tests -warnaserror
-      - name: Stall tests, 8 times
+      - name: Stall tests and probe self-tests, 8 times
         env:
           INU_TEST_FRAMES: ${{ github.workspace }}/frames
-          DOTNET_TieredCompilation: ${{ matrix.tiered }}
+          INU_PROBE_PLAIN_SLEEP: ${{ matrix.plain }}
         run: |
           for i in $(seq 1 8); do
             echo "=== round $i"
             mkdir -p frames && echo "=== round $i" >> frames/measurements.txt
-            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~slowly_trickling" 2>&1 | grep -E -A6 "Passed!|Failed!|^\s+Failed |Error Message" || true
+            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests|FullyQualifiedName~DispatcherStallProbeTests" 2>&1 | grep -E -A3 "Passed!|Failed!|^\s+Failed |Error Message" || true
           done
           echo "=== measurements"
           cat frames/measurements.txt

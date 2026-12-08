@@ -70,6 +70,7 @@ public sealed class DispatcherStallProbe : IDisposable
 
     private void Run()
     {
+        using var timer = new ProbeTimer();
         Volatile.Write(ref _lastRanTicks, _clock.ElapsedTicks);
         while (!_stopping)
         {
@@ -114,7 +115,7 @@ public sealed class DispatcherStallProbe : IDisposable
                     DispatcherPriority.Send);
             }
 
-            Thread.Sleep(IntervalMs);
+            timer.Wait(IntervalMs);
         }
     }
 
