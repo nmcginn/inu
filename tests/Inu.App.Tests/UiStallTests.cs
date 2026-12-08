@@ -314,9 +314,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         var clock = Stopwatch.StartNew();
         var presented = await ResponseViewModel.CreateAsync(tab.Response!.Snapshot, CancellationToken.None);
         probe?.Mark("presented");
-        var __c = Stopwatch.StartNew();
         tab.Response = presented;
-        System.Console.Error.WriteLine($"EXPERIMENT tab.Response = presented {__c.Elapsed.TotalMilliseconds:0.0} ms (probe: {probe is not null})");
         probe?.Mark("old response released");
         await WaitUntilAsync(() => ReferenceEquals(editor.Document, tab.Response.Body), because: "the preview in the editor");
         probe?.Mark("in the editor");
@@ -449,5 +447,5 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     private static void Report(string what, DispatcherStallProbe probe) =>
-        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples\n    EXPERIMENT timeline: {probe.Timeline}");
+        Frames.Measured($"stall, {what}: worst {probe.WorstStall.TotalMilliseconds:0.0} ms, {probe.StallsOver(StallLimitMs)} over {StallLimitMs} ms, over {probe.Samples} samples");
 }

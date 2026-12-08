@@ -33,7 +33,7 @@ jobs:
           for i in $(seq 1 8); do
             echo "=== round $i" | tee -a frames-summary.txt
             mkdir -p frames && echo "=== round $i" >> frames/measurements.txt
-            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests|FullyQualifiedName~TakeInExperiment" --logger "console;verbosity=detailed" 2>&1 | grep -E "Passed!|Failed!|^\s+Failed |worst UI-thread|EXPERIMENT" | tee -a frames-summary.txt || true
+            dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests" 2>&1 | grep -E "Passed!|Failed!|^\s+Failed |worst UI-thread" | tee -a frames-summary.txt || true
           done
       - uses: actions/upload-artifact@v6
         if: always()
@@ -42,3 +42,5 @@ jobs:
           path: |
             frames/measurements.txt
             frames-summary.txt
+      - if: always()
+        run: cat frames/measurements.txt

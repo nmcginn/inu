@@ -44,11 +44,12 @@ public sealed partial class ResponseViewModel : ObservableObject
     public const int LongLineLimitChars = BodyPresenter.LongLineLimitChars;
 
     /// <summary>
-    /// The lines the editor gets at once, in a document built off the UI thread: taking in 100,000
-    /// lines held the UI thread for about 17 ms, so a whole 2 MB preview arrives in one step, and
-    /// only "Load full" appends the rest in slices.
+    /// The lines the editor gets at once, in a document built off the UI thread; the rest of the
+    /// preview, and "Load full", go in by slices. Taking in a document costs time and garbage for
+    /// every line: 100,000 lines held CI's Intel macOS runner for 9 to 94 ms plus up to 37 ms of
+    /// layout, and up to 264 ms in the stall test, where 10,000 took 1 or 2 ms (decision 81).
     /// </summary>
-    internal const int FirstPartLines = 100_000;
+    internal const int FirstPartLines = 10_000;
 
     /// <summary>How long each slice of appending the rest aims to hold the UI thread.</summary>
     internal const double SliceBudgetMs = 8;
@@ -237,9 +238,7 @@ public sealed partial class ResponseViewModel : ObservableObject
     {
         if (IsReleased && _readers.Count == 0)
         {
-            var __c = Stopwatch.StartNew();
             _owner?.Dispose();
-            System.Console.Error.WriteLine($"EXPERIMENT owner dispose {__c.Elapsed.TotalMilliseconds:0.0} ms (had owner: {_owner is not null})");
             _owner = null;
         }
     }
