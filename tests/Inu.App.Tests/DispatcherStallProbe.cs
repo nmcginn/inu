@@ -36,7 +36,11 @@ public sealed class DispatcherStallProbe : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentQueue<(double AtMs, string What)> _marks = new();
 
     /// <summary>Notes a moment in the test, so <see cref="Timeline"/> shows which step a long stall followed.</summary>
-    public void Mark(string what) => _marks.Enqueue((_clock.Elapsed.TotalMilliseconds, what));
+    public void Mark(string what)
+    {
+        _marks.Enqueue((_clock.Elapsed.TotalMilliseconds, what));
+        StallEvents.Log.Mark(what);
+    }
 
     /// <summary>Every stall over 15 ms and every mark, in order: what to read when a test fails.</summary>
     public string Timeline => string.Join(
@@ -112,6 +116,7 @@ public sealed class DispatcherStallProbe : IDisposable
 
                         if (lateMs > 15)
                         {
+                            StallEvents.Log.Stall(lateMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
                             // How much of the stall the garbage collector spent with every thread paused: a
                             // stall that is mostly GC pause is the heap's doing, not the UI thread's work.
                             var gcPauseMs = (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds;
