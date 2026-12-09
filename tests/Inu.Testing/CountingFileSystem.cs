@@ -50,6 +50,8 @@ public sealed class CountingFileSystem : IFileSystem
 
     public void DeleteFile(string path) => _disk.DeleteFile(path);
 
+    public void DeleteEmptyDirectory(string path) => _disk.DeleteEmptyDirectory(path);
+
     private sealed class Counted(ITemporaryFile inner, Action closed) : ITemporaryFile
     {
         private int _disposed;

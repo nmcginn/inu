@@ -1,0 +1,21 @@
+info:
+  name: Raw bytes
+  type: http
+  seq: 13
+
+http:
+  method: POST
+  url: http://localhost:8080/raw
+  body:
+    type: file
+    data:
+      - filePath: data/Raw bytes.bin
+        contentType: ""
+        selected: true
+
+settings:
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+  forwardAuthorizationHeader: true

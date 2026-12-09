@@ -139,6 +139,10 @@ internal static class SaveCommand
         request, <name>.yml in the folder named, written as Bruno writes it. The
         folder must exist; the request must not. Prints the new file's path.
 
+        A body that isn't UTF-8 text is saved as a file of its own under data/ at the
+        collection's root, which the request sends with the Content-Type it was sent
+        with. Nothing already there is replaced.
+
         The values of Authorization, Proxy-Authorization, and Cookie are never
         written: each becomes a variable, such as {{authorization}}, to set in an
         environment. Anything else the saved request would send differently from the

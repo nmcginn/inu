@@ -89,10 +89,12 @@ src/
                             #     prepared requests send the same (decision 96)
       NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91),
                             #     or a new request's inherited auth (decision 95)
-      HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, the body type whose bytes match,
-                            #     secrets as {{variables}}, notes for what a collection request can't say (decision 92)
-      CollectionSaver.cs    #     find the collection and folder, write a new file without replacing any, read it back,
-                            #     prepare it, and list every difference from the entry (decision 92); a name's
+      HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, the body type whose bytes match
+                            #     (a file body for bytes that aren't UTF-8, decision 107), secrets as {{variables}},
+                            #     notes for what a collection request can't say (decision 92)
+      CollectionSaver.cs    #     find the collection and folder, write a new file without replacing any (and a body
+                            #     that isn't text under the root's data/, taken back if the save fails, 107), read it
+                            #     back, prepare it, and list every difference from the entry (decision 92); a name's
                             #     problems and a suggested name, for the GUI (decision 94); a name's file name (95)
       CollectionEditor.cs   #     create, rename, and move a request, one file each: a file changed on disk since it
                             #     was read, or not UTF-8, is left alone; an edit is read back before it counts, and a

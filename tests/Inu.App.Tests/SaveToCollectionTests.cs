@@ -354,21 +354,49 @@ public sealed class SaveToCollectionTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
-    public async Task A_body_that_isn_t_text_or_that_history_cut_is_refused_in_the_panel_and_nothing_is_written()
+    public async Task A_body_that_isn_t_text_is_saved_under_data_and_sends_the_same_bytes_from_the_sidebar()
     {
         var services = Services();
         var root = NewCollection();
         var url = fixture.Server.Url("/echo");
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF];
+        var request = new RequestSpec("POST", url, [new("Host", new Uri(url).Authority), new("User-Agent", RequestDefaults.UserAgent), new("Accept", "*/*"), new("Content-Type", "image/png"), new("Content-Length", "10")], png);
+        using var sent = await services.Engine!.SendAsync(request, SendOptions.Default, Token);
+        var echoed = sent.Response!.Body.ToArray();
         var binary = await Store(services).SaveAsync(
-            new HistoryRecord
-            {
-                Request = new RequestSpec("POST", url, [], new byte[] { 0x89, 0x50, 0x4E, 0x47, 0xFF, 0x00 }),
-                Options = SendOptions.Default,
-                Result = new SendResult(SendOutcome.ConnectFailed, [], "refused"),
-                StartedAt = DateTimeOffset.UnixEpoch,
-                Source = HistorySource.Gui,
-            },
+            new HistoryRecord { Request = request, Options = SendOptions.Default, Result = sent, StartedAt = DateTimeOffset.UnixEpoch, Source = HistorySource.Cli },
             Token);
+        await using var vm = await StartedWithAsync(services, root);
+        await WaitUntilAsync(() => vm.History.Items.Count == 1, because: "the entry");
+
+        vm.SaveEntryToCollectionCommand.Execute(vm.History.Items.Single(i => i.Id == binary.Id));
+        var panel = vm.SaveToCollection!;
+        await panel.Loading;
+        panel.SelectedFolder = Folder(panel, "Saved › api");
+        panel.Name = "Avatar";
+        await panel.SaveCommand.ExecuteAsync(null);
+
+        Assert.True(panel.Error is null, panel.Error);
+        Assert.Equal(["Its body isn't UTF-8 text, so its 10 bytes are saved as data/Avatar.png, from the collection's root, and the request sends that file."], panel.Notes);
+        Assert.Equal(["api/Avatar.yml", "data/Avatar.png", "opencollection.yml"], FilesIn(root));
+        var file = Path.Join(root, "api", "Avatar.yml");
+        Assert.Equal(file, vm.Collections.SelectedRow?.Item.Path);
+        panel.CloseCommand.Execute(null);
+
+        var row = vm.Collections.Rows.Single(r => r.Item.Path == file);
+        await vm.OpenCollectionRowCommand.ExecuteAsync(row);
+        var tab = vm.SelectedTab!;
+        await tab.SendAsync();
+        Assert.Null(tab.RequestError);
+        Assert.Equal(echoed, tab.Response!.Snapshot.Body.ReadAll().ToArray());
+    }
+
+    [AvaloniaFact]
+    public async Task A_body_history_cut_is_refused_in_the_panel_and_nothing_is_written()
+    {
+        var services = Services();
+        var root = NewCollection();
+        var url = fixture.Server.Url("/echo");
         var cut = await Store(services).SaveAsync(
             new HistoryRecord
             {
@@ -380,17 +408,10 @@ public sealed class SaveToCollectionTests(ServerFixture fixture)
             },
             Token);
         await using var vm = await StartedWithAsync(services, root);
-        await WaitUntilAsync(() => vm.History.Items.Count == 2, because: "both entries");
-
-        vm.SaveEntryToCollectionCommand.Execute(vm.History.Items.Single(i => i.Id == binary.Id));
-        var panel = vm.SaveToCollection!;
-        await panel.Loading;
-        await panel.SaveCommand.ExecuteAsync(null);
-        Assert.Equal($"entry {binary.Id}'s request body isn't UTF-8 text (6 bytes), and a collection file holds a body as text. Binary bodies can't be saved into a collection yet.", panel.Error);
-        panel.CloseCommand.Execute(null);
+        await WaitUntilAsync(() => vm.History.Items.Count == 1, because: "the entry");
 
         vm.SaveEntryToCollectionCommand.Execute(vm.History.Items.Single(i => i.Id == cut.Id));
-        panel = vm.SaveToCollection!;
+        var panel = vm.SaveToCollection!;
         await panel.Loading;
         await panel.SaveCommand.ExecuteAsync(null);
         Assert.Contains("history kept only its first 8 MB", panel.Error, StringComparison.Ordinal);

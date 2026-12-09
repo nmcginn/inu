@@ -66,6 +66,12 @@ public interface IFileSystem
 
     /// <summary>Deletes a file. Does nothing if it doesn't exist.</summary>
     void DeleteFile(string path);
+
+    /// <summary>
+    /// Deletes a directory that holds nothing, so INU can take back one it made for a change that
+    /// then failed. Fails, deleting nothing, if anything is in it.
+    /// </summary>
+    void DeleteEmptyDirectory(string path);
 }
 
 /// <summary>A file as a directory listing saw it: two stamps that differ mean the file changed.</summary>

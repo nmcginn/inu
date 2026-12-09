@@ -775,6 +775,27 @@ Passed over: A, refusing these bodies as today, and B, a `.bin` next to the requ
 - **The address is kept** under the other two choices, disabled and unflagged, so switching back doesn't lose it.
 - **History says which.** A hop through a proxy already records it and its setting (decision 56): `http_proxy` for the environment, "INU's proxy setting" for always. A send "never" kept direct writes `"proxyOff": "INU's proxy setting"` in the entry's options, read back as `SendOptions.Proxy.DirectBy`; the timing table shows "Proxy: none (from INU's proxy setting)" live and reopened. Entries without it read as before. `inu send -x ""` doesn't write it: the CLI's records are unchanged.
 
+### 111. A collection check asked for while one is running runs again after it
+
+A fix to decision 96 that the Intel macOS runner found (`release (osx-x64)` on 0e6a037, `The_tab_shows_what_changed_with_reload_and_keep_buttons_and_reload_works_from_the_button`). Showing the window checks on its own; that check listed the files just before the test changed one, and the test's own check, asked for while the first was still running, was dropped, so the change waited for a tick that, in the test, never came. In the app it waited up to 2 s.
+
+- **Asking during a check is never dropped.** `CollectionsViewModel.CheckForChangesAsync` returns the running check's task and marks that another is wanted; when the running one finishes, one more runs, and the task completes after it. Any number asked for meanwhile share that one.
+- **Minimising drops it,** as it already overtakes the running check (decision 99); restoring checks at once.
+- `Asking_for_a_check_while_one_is_running_checks_again_once_it_finishes` holds a check just after it has listed a folder (a file system in the test that waits there), changes a file in that folder, and asks again: it failed on master's code and passes now. `Minimising_the_window_drops_a_check_asked_for_while_another_was_running` holds decision 99 to the new path.
+
+### 112. A body that isn't text, saved under `data/`, as built
+
+*M9*, decision 107 as built, for `inu save` and the GUI's "Save to collection" alike (`CollectionSaver`).
+
+- **Which bodies:** a request body that isn't valid UTF-8, exactly the ones refused before. UTF-8 text with control characters stays in the request file, as decision 91 writes it.
+- **The file:** `data/<request name><extension>` at the collection's root, the name the request's file has (at most 100 characters of it). The extension is from a short table of media types (`.png`, `.jpg`, `.pdf`, `.gz`, `.pb`, `.txt`, and a few more), otherwise `.bin`; it is only for the person browsing `data/`, since the request's `contentType` is what is sent. A name another file there has, compared ignoring case so the collection still checks out on Windows and macOS, gets " 2", " 3", and so on, so two saves never share or overwrite a file. Written as a request file is, to a temporary name and renamed into place without replacing anything. A `data` folder already there, in any case, is used; one missing is made.
+- **The request:** a `file` body with that one file, selected, its path relative to the root with `/` (Bruno's CLI 4.4.0 joins a relative `filePath` to the collection's directory, `prepare-request.js`, read in the session that wrote this), and the `Content-Type` sent, or `""` when none was, in which case INU and Bruno send `application/octet-stream` and `inu save` says so. The `Content-Type` row is left out or kept as for any body (decision 92). The writer lays the body out as filestore 0.15.0's `FileBodyVariant` (`filePath`, `contentType`, `selected`), checked against `orders-api/forms/upload-raw.yml`, which Bruno saved unchanged.
+- **Said, not hidden:** a note names the file and the byte count. stdout is still only the request file's path.
+- **Nothing left behind:** a request file that can't be written, a read-back that fails, or a cancel after the body's file is written takes that file back, and the `data` folder too if this save made it and it is still empty. A file called `data` at the root is an error, never touched.
+- **Renaming and moving** a request never touch its body's file: its path is from the root, not the request's folder (decision 107).
+- **What Bruno shows:** a folder that holds no requests is a folder in Bruno's CLI walk (`collection.js`, any directory but `environments/`, `.git`, and `node_modules`), so `data/` appears as an empty folder in Bruno, as it does in INU's sidebar. Bruno's app wasn't run; `fixtures/bruno/saved/` now has two requests with `data/` bodies for the maintainer to open there.
+- `IFileSystem` gains `DeleteEmptyDirectory`, for taking the folder back.
+
 ### 113. CI's Mac is Intel only, on macOS 26
 
 *By the maintainer's decision.* `macos.yml` runs one job, `osx-x64` on `macos-26-intel` (a label in `actions/runner-images`' table), instead of `osx-arm64` on `macos-15` and `osx-x64` on `macos-15-intel`. It stays pinned rather than `macos-latest` (decision 93).

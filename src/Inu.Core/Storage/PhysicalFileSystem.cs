@@ -103,6 +103,8 @@ public sealed class PhysicalFileSystem : IFileSystem
 
     public void DeleteFile(string path) => File.Delete(path);
 
+    public void DeleteEmptyDirectory(string path) => Directory.Delete(path, recursive: false);
+
     /// <summary>Positional reads and writes on the stream's handle, which are safe from several threads at once.</summary>
     private sealed class OpenFile(FileStream stream) : ITemporaryFile
     {

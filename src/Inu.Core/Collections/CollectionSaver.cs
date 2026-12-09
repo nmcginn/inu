@@ -88,30 +88,147 @@ public static class CollectionSaver
             return CollectionSaveResult.Failed(promoted.Error!);
         }
 
-        var text = OpenCollectionWriter.HttpRequest(promotion.Request);
-        if (await WriteNewFileAsync(path, Encoding.UTF8.GetBytes(text), fileSystem, cancellationToken).ConfigureAwait(false) is { } writeError)
+        var notes = new List<string>(promotion.Notes);
+        DataFile? data = null;
+        if (promotion.DataFile is { } body)
         {
-            return CollectionSaveResult.Failed(writeError);
+            var (placed, dataError) = await WriteDataFileAsync(root, name, body, fileSystem, cancellationToken).ConfigureAwait(false);
+            if (placed is null)
+            {
+                return CollectionSaveResult.Failed(dataError!);
+            }
+
+            data = placed;
+            promotion = promotion.WithDataFilePath(placed.RelativePath);
+            notes.Add($"Its body isn't UTF-8 text, so its {body.Bytes.Length:N0} bytes are saved as {placed.RelativePath}, from the collection's root, and the request sends that file.");
         }
 
-        // Read back what is now on disk, as opening the collection would.
-        var written = Encoding.UTF8.GetString(await fileSystem.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false));
-        var (saved, readError) = OpenCollectionReader.ReadRequest(path, written);
-        if (saved is null)
+        CollectionRequest? saved;
+        try
         {
-            fileSystem.DeleteFile(path);
-            return CollectionSaveResult.Failed($"INU wrote a request it couldn't read back ({readError}), so it removed {path} again. This is a bug in INU; please report it with the entry.");
+            var text = OpenCollectionWriter.HttpRequest(promotion.Request);
+            if (await WriteNewFileAsync(path, Encoding.UTF8.GetBytes(text), fileSystem, cancellationToken).ConfigureAwait(false) is { } writeError)
+            {
+                data?.TakeBack(fileSystem);
+                return CollectionSaveResult.Failed(writeError);
+            }
+
+            // Read back what is now on disk, as opening the collection would.
+            var written = Encoding.UTF8.GetString(await fileSystem.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false));
+            (saved, var readError) = OpenCollectionReader.ReadRequest(path, written);
+            if (saved is null)
+            {
+                fileSystem.DeleteFile(path);
+                data?.TakeBack(fileSystem);
+                return CollectionSaveResult.Failed($"INU wrote a request it couldn't read back ({readError}), so it removed {path} again. This is a bug in INU; please report it with the entry.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // WriteNewFileAsync leaves no request behind; nor is its body's file.
+            data?.TakeBack(fileSystem);
+            throw;
         }
 
         saved.Parent = into;
         var prepared = await CollectionRequestPreparer.PrepareAsync(collection, saved, fileSystem, cancellationToken).ConfigureAwait(false);
-        var notes = new List<string>(promotion.Notes);
         if (prepared.Request is { } request)
         {
             notes.AddRange(Differences(entry.Request, request, promotion.SecretValues, collection, into));
         }
 
         return new CollectionSaveResult(path, notes, null);
+    }
+
+    /// <summary>The folder at a collection's root that holds the bodies that aren't text (decision 107).</summary>
+    public const string DataFolderName = "data";
+
+    /// <summary>A body's file under <c>data/</c>, and whether saving made that folder, so a save that fails can take both back.</summary>
+    private sealed record DataFile(string FullPath, string RelativePath, string? MadeFolder)
+    {
+        public void TakeBack(IFileSystem fileSystem)
+        {
+            TryDelete(fileSystem, FullPath);
+            if (MadeFolder is not null)
+            {
+                try
+                {
+                    fileSystem.DeleteEmptyDirectory(MadeFolder);
+                }
+                catch (Exception e) when (FileFailure.IsExpected(e))
+                {
+                    // Something else is in it now, or it's gone: either way it isn't INU's to remove.
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes a body that isn't text to <c>data/&lt;name&gt;&lt;extension&gt;</c> at the collection's
+    /// root (decision 107), making the folder if there isn't one. A name another file has, ignoring
+    /// case so the collection still checks out on Windows and macOS, gets " 2", " 3", and so on, so
+    /// two saves never share or overwrite a body. Its path is written with <c>/</c>, relative to the
+    /// root, as Bruno joins it to the collection's directory on every platform.
+    /// </summary>
+    private static async Task<(DataFile? File, string? Error)> WriteDataFileAsync(
+        string root, string name, PromotedDataFile body, IFileSystem fileSystem, CancellationToken cancellationToken)
+    {
+        var existing = fileSystem.ListDirectories(root).Select(Path.GetFileName).ToList();
+        var folderName = existing.FirstOrDefault(d => string.Equals(d, DataFolderName, StringComparison.Ordinal))
+            ?? existing.SingleOrDefault(d => string.Equals(d, DataFolderName, StringComparison.OrdinalIgnoreCase))
+            ?? DataFolderName;
+        var folder = Path.Join(root, folderName);
+        string? made = null;
+        if (!existing.Contains(folderName, StringComparer.Ordinal))
+        {
+            try
+            {
+                fileSystem.CreateDirectory(folder);
+                made = folder;
+            }
+            catch (Exception e) when (FileFailure.IsExpected(e))
+            {
+                return (null, $"couldn't make the folder {folder} for the request's body, which isn't text: {e.Message}");
+            }
+        }
+
+        var stem = FileNameFor(name, 100);
+        var taken = fileSystem.ListFiles(folder).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var n = 1; n <= 10_000; n++)
+        {
+            var fileName = n == 1 ? stem + body.Extension : $"{stem} {n.ToString(System.Globalization.CultureInfo.InvariantCulture)}{body.Extension}";
+            if (taken.Contains(fileName))
+            {
+                continue;
+            }
+
+            var placed = new DataFile(Path.Join(folder, fileName), folderName + "/" + fileName, made);
+            NewFileFailure? failure;
+            try
+            {
+                failure = await TryWriteNewFileAsync(placed.FullPath, body.Bytes, fileSystem, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                placed.TakeBack(fileSystem);
+                throw;
+            }
+
+            if (failure is null)
+            {
+                return (placed, null);
+            }
+
+            if (!failure.Taken)
+            {
+                placed.TakeBack(fileSystem);
+                return (null, $"couldn't write {placed.FullPath}, the request's body: {failure.Message}");
+            }
+
+            // Taken meanwhile: the next name.
+        }
+
+        return (null, $"there are too many bodies called {stem} in {folder} already. Choose another name for the request.");
     }
 
     /// <summary>
@@ -264,7 +381,18 @@ public static class CollectionSaver
     /// Writes a file that must not exist: to a temporary name beside it first, so Bruno and INU
     /// never see half a request, then renamed into place, which fails if the name was taken meanwhile.
     /// </summary>
-    internal static async Task<string?> WriteNewFileAsync(string path, ReadOnlyMemory<byte> bytes, IFileSystem fileSystem, CancellationToken cancellationToken)
+    internal static async Task<string?> WriteNewFileAsync(string path, ReadOnlyMemory<byte> bytes, IFileSystem fileSystem, CancellationToken cancellationToken) =>
+        await TryWriteNewFileAsync(path, bytes, fileSystem, cancellationToken).ConfigureAwait(false) switch
+        {
+            null => null,
+            { Taken: true } => $"{path} already exists, and saving never replaces a request. Choose another name.",
+            var failure => $"couldn't write {path}: {failure.Message}",
+        };
+
+    /// <summary>Why a new file wasn't written: the name was taken meanwhile, or the disk said no.</summary>
+    private sealed record NewFileFailure(bool Taken, string Message);
+
+    private static async Task<NewFileFailure?> TryWriteNewFileAsync(string path, ReadOnlyMemory<byte> bytes, IFileSystem fileSystem, CancellationToken cancellationToken)
     {
         var temp = Path.Join(Path.GetDirectoryName(path), $".inu-{Guid.NewGuid():N}.tmp");
         try
@@ -276,9 +404,7 @@ public static class CollectionSaver
         catch (Exception e) when (FileFailure.IsExpected(e))
         {
             TryDelete(fileSystem, temp);
-            return fileSystem.FileExists(path)
-                ? $"{path} already exists, and saving never replaces a request. Choose another name."
-                : $"couldn't write {path}: {e.Message}";
+            return new NewFileFailure(fileSystem.FileExists(path), e.Message);
         }
         catch (OperationCanceledException)
         {
