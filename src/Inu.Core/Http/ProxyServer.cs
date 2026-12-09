@@ -82,14 +82,14 @@ public sealed class ProxyServer
                 case "http":
                     break;
                 case "https":
-                    error = $"The proxy in {settingName} is an HTTPS proxy (https://), which inu doesn't support yet. "
+                    error = $"The proxy in {settingName} is an HTTPS proxy (https://), which INU doesn't support yet. "
                         + "Use the proxy's http:// address: requests to https:// URLs still go through it encrypted, in a CONNECT tunnel.";
                     return false;
                 case "socks" or "socks4" or "socks4a" or "socks5" or "socks5h":
-                    error = $"The proxy in {settingName} is a SOCKS proxy ({scheme}://), which inu doesn't support yet. Use an HTTP proxy (http://host:port).";
+                    error = $"The proxy in {settingName} is a SOCKS proxy ({scheme}://), which INU doesn't support yet. Use an HTTP proxy (http://host:port).";
                     return false;
                 default:
-                    error = $"The proxy in {settingName} uses {scheme}://, but inu supports only http:// proxies. Write it as http://host:port.";
+                    error = $"The proxy in {settingName} uses {scheme}://, but INU supports only http:// proxies. Write it as http://host:port.";
                     return false;
             }
         }

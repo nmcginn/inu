@@ -43,6 +43,9 @@ src/
       SensitiveHeaders.cs   #     Authorization, Proxy-Authorization, Cookie: redacted from --json-result
       MediaTypes.cs         #     JSON media types and curl's NUL-byte binary test, shared by both front ends (decision 57)
       ProxySettings.cs      #     which proxy each hop uses (decision 56): per scheme, no_proxy, -U credentials
+      ProxyEnvironment.cs   #     curl's proxy variables and precedence, under an override (-x, or the GUI's
+                            #     setting) and --noproxy and -U: both front ends' one resolution (decisions 56, 63, 98)
+      ProxyAnswers.cs       #     the words both front ends use when a proxy, not the server, answered 407
       ProxyServer.cs        #     a proxy address parsed as curl parses it; ToString never shows credentials
       NoProxyList.cs        #     curl's no_proxy matching: names, domain suffixes, *, IPs and CIDR
       ProxyConnect.cs, ProxyTunnel.cs  # the CONNECT request for https:// through a proxy, and its record
@@ -57,7 +60,8 @@ src/
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50);
                             #   files read by offset, and temporary files gone when closed or the process ends (decision 70);
                             #   a folder's files listed with their size and last-write time (FileStamp, decision 96)
-    Settings/               #   SettingsStore: settings.json beside the history database (decision 58)
+    Settings/               #   SettingsStore: settings.json beside the history database (decision 58); the GUI's
+                            #   keep-full-bodies, open collections, and proxy (decision 98)
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
       OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
@@ -112,7 +116,6 @@ src/
       SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
       SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
       RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-
-      ProxyEnvironment.cs   #     -x, --noproxy, -U, and curl's proxy variables, with curl's precedence (decision 56)
       SendCommand.cs        #     send through the engine, then the output rules and exit codes; the help text
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
       ResultJson.cs         #     --json-result, with sensitive header values redacted
@@ -129,7 +132,7 @@ src/
     App.axaml               #   theme, AvaloniaEdit's styles, the light grid-cell templates (decision 62), and
                             #   AvaloniaEdit's TextArea template without its Document.Text watermark (decision 68)
     AppServices.cs          #   everything outside the window: engine and its temporary folder, clock, history directory,
-                            #   settings, save dialog;
+                            #   settings, save dialog, the environment the proxy variables are read from (decision 98);
                             #   tests pass their own
     SaveFilePicker.cs       #   ISaveFilePicker and the platform's save dialog
     FolderPicker.cs         #   IFolderPicker and the platform's folder dialog, for opening a collection
@@ -155,7 +158,7 @@ src/
       RequestFileViewModel.cs # New request, Rename, and Move in the collections sidebar (decision 95), through Core's
                               # CollectionEditor off the UI thread; the collection read again either way, the request
                               # revealed, and the window told, so a new request opens and open tabs follow a move
-      SettingsViewModel.cs    # the settings flyout over SettingsStore
+      SettingsViewModel.cs    # the settings flyout over SettingsStore, the proxy field included (decision 98)
     Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
                             #   Save to collection and request file panels over it, SaveToCollectionView and
                             #   RequestFileView; the collections list's menu and F2), RequestTabView (and its paste
@@ -166,7 +169,8 @@ tests/
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
                             #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
                             #   FullDiskFileSystem, CountingFileSystem (open temporary files), SpilledBody,
-                            #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), HandoffPipes
+                            #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), ProxyEnvironmentCases
+                            #   (proxy variables both front ends' tests send through, decision 98), HandoffPipes
                             #   (a fresh inu open endpoint per test, raw clients, stuck listeners); CiBudgets and
                             #   Timings, where every test's timing is recorded instead of asserted (decision 93)
   Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes

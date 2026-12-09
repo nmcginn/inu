@@ -211,7 +211,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         Assert.Equal(0, run.ExitCode);
         Assert.Equal("proxy credentials needed", run.Stdout);
         Assert.Equal(
-            $"inu: warning: the proxy {proxy.Address} (from -x) answered HTTP/1.1 407 Proxy Authentication Required, so the request didn't reach the server. "
+            $"inu: warning: The proxy {proxy.Address} (from -x) answered HTTP/1.1 407 Proxy Authentication Required, so the request didn't reach the server. "
             + "It wants credentials. -U user:password sets the proxy's credentials, or put them in its address: http://user:password@host:port.\n",
             run.Stderr);
         Assert.Single(proxy.Heads);
@@ -227,7 +227,7 @@ public sealed class ProxyTests(ServerFixture fixture)
 
         Assert.Equal(ExitCodes.HttpError, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
-        Assert.Contains($"the proxy {proxy.Address} (from -x) answered HTTP/1.1 407", run.Stderr, StringComparison.Ordinal);
+        Assert.Contains($"The proxy {proxy.Address} (from -x) answered HTTP/1.1 407", run.Stderr, StringComparison.Ordinal);
         Assert.Contains("It didn't accept the credentials given.", run.Stderr, StringComparison.Ordinal);
         Assert.EndsWith($"inu: the proxy {proxy.Address} answered HTTP/1.1 407 Proxy Authentication Required, and -f treats a 4xx or 5xx as a failure. The body wasn't written.\n", run.Stderr, StringComparison.Ordinal);
         AssertNoSecret(run.Stderr);
@@ -270,7 +270,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         Assert.Equal(ExitCodes.UsageError, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
         Assert.Equal(
-            "inu: The proxy in -x is a SOCKS proxy (socks5h://), which inu doesn't support yet. Use an HTTP proxy (http://host:port).\n",
+            "inu: The proxy in -x is a SOCKS proxy (socks5h://), which INU doesn't support yet. Use an HTTP proxy (http://host:port).\n",
             run.Stderr);
     }
 
@@ -367,6 +367,31 @@ public sealed class ProxyTests(ServerFixture fixture)
         foreach (var text in new[] { "-x, --proxy", "--noproxy <hosts>", "-U, --proxy-user", "http_proxy (lowercase only)", "no_proxy or NO_PROXY", "SOCKS" })
         {
             Assert.Contains(text, run.Stdout, StringComparison.Ordinal);
+        }
+    }
+
+    public static TheoryData<string> EnvironmentCases => new(ProxyEnvironmentCases.Names);
+
+    /// <summary>The same cases the GUI runs (<c>Inu.App.Tests.ProxyTests</c>), so both front ends route a request alike (M18).</summary>
+    [Theory]
+    [MemberData(nameof(EnvironmentCases))]
+    public async Task The_proxy_variables_route_a_send_the_same_way_the_desktop_app_does(string name)
+    {
+        var @case = ProxyEnvironmentCases.Named(name);
+        await using var proxy = LoopbackProxy.Start();
+        var cli = Cli.Piped with { Environment = @case.With(proxy) };
+
+        var run = await cli.RunAsync("send", "-k", @case.Url(Server));
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.StartsWith("GET /echo HTTP/1.1\r\n", run.Stdout, StringComparison.Ordinal);
+        if (@case.ThroughProxy)
+        {
+            Assert.StartsWith(@case.ExpectedHeadStart(Server), Assert.Single(proxy.Heads), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(proxy.Heads);
         }
     }
 }

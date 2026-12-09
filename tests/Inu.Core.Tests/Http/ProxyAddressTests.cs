@@ -70,12 +70,12 @@ public sealed class ProxyAddressTests
     }
 
     [Theory]
-    [InlineData("socks5://proxy.test:1080", "is a SOCKS proxy (socks5://), which inu doesn't support yet")]
+    [InlineData("socks5://proxy.test:1080", "is a SOCKS proxy (socks5://), which INU doesn't support yet")]
     [InlineData("socks5h://proxy.test", "is a SOCKS proxy (socks5h://)")]
     [InlineData("socks4a://proxy.test", "is a SOCKS proxy (socks4a://)")]
     [InlineData("socks://proxy.test", "is a SOCKS proxy (socks://)")]
-    [InlineData("https://proxy.test:443", "is an HTTPS proxy (https://), which inu doesn't support yet")]
-    [InlineData("gopher://proxy.test", "uses gopher://, but inu supports only http:// proxies")]
+    [InlineData("https://proxy.test:443", "is an HTTPS proxy (https://), which INU doesn't support yet")]
+    [InlineData("gopher://proxy.test", "uses gopher://, but INU supports only http:// proxies")]
     [InlineData("http://", "has no host")]
     [InlineData("http://alice:secret@", "has no host")]
     [InlineData("proxy.test:99999", "'99999' isn't a port")]

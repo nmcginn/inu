@@ -181,7 +181,7 @@ internal static class RequestBuilder
             return false;
         }
 
-        var proxy = ProxyEnvironment.Build(args, inputs.Environment);
+        var proxy = ProxyEnvironment.Resolve(args.ProxyOverrides, inputs.Environment);
         if (proxy is null && args.ProxyUser is not null)
         {
             // Credentials for a proxy that isn't there would otherwise vanish without a word.

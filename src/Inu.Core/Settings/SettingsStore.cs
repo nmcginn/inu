@@ -21,6 +21,14 @@ public sealed record AppSettings
     /// the next time INU starts (decision 84).
     /// </summary>
     public IReadOnlyList<string> OpenCollections { get; init; } = [];
+
+    /// <summary>
+    /// The GUI's proxy for every URL, as the user typed it, overriding the proxy variables as
+    /// <c>-x</c> does for the CLI (decision 63); empty or blank means "use the environment". It
+    /// may hold the proxy's credentials (<c>http://user:password@host:port</c>), like the
+    /// variables it stands in for.
+    /// </summary>
+    public string Proxy { get; init; } = "";
 }
 
 /// <summary>The settings, and why the file couldn't be read when it couldn't (the defaults are used then).</summary>
@@ -42,6 +50,7 @@ public sealed class SettingsStore
 
     private const string KeepFullHistoryBodiesName = "keepFullHistoryBodies";
     private const string OpenCollectionsName = "openCollections";
+    private const string ProxyName = "proxy";
 
     private static readonly JsonWriterOptions WriterOptions = new() { Indented = true };
 
@@ -105,6 +114,16 @@ public sealed class SettingsStore
                 settings = settings with { OpenCollections = [.. open.EnumerateArray().Select(e => e.GetString()!)] };
             }
 
+            if (document.RootElement.TryGetProperty(ProxyName, out var proxy))
+            {
+                if (proxy.ValueKind != JsonValueKind.String)
+                {
+                    return Damaged();
+                }
+
+                settings = settings with { Proxy = proxy.GetString()! };
+            }
+
             return new SettingsLoadResult(settings, null);
         }
         catch (JsonException)
@@ -139,6 +158,7 @@ public sealed class SettingsStore
                 }
 
                 json.WriteEndArray();
+                json.WriteString(ProxyName, settings.Proxy);
                 foreach (var (name, value) in existing)
                 {
                     json.WritePropertyName(name);
@@ -184,7 +204,7 @@ public sealed class SettingsStore
             return
             [
                 .. document.RootElement.EnumerateObject()
-                    .Where(p => p.Name is not (KeepFullHistoryBodiesName or OpenCollectionsName))
+                    .Where(p => p.Name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyName))
                     .Select(p => (p.Name, p.Value.Clone())),
             ];
         }

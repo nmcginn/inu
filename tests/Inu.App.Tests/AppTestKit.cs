@@ -69,6 +69,8 @@ internal static class AppTestKit
             Time = TimeProvider.System,
             History = history is null ? options : history(options),
             Settings = new SettingsStore(directory, new PhysicalFileSystem()),
+            // No proxy variables: the machine's own proxy must never decide where a loopback request goes.
+            Environment = _ => null,
         };
     }
 

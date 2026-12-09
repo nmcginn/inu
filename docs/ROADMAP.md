@@ -12,9 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, and M19 to M21 are merged, and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M9's Save (Ctrl+S on a collection tab), which waits on Q4. M10, M13, and M15 need M9 finished, so while Q4 is open the next task the loop can start is M18, proxy support in the GUI.
-- Open PRs waiting on review: M17 (decision 97): `inu send` keeps bodies over 8 MB whole when the GUI's setting says so, reading `settings.json` only for a send with such a body.
+- Current: M0 to M8, M14, M17, and M19 to M21 are merged, and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M9's Save (Ctrl+S on a collection tab), which waits on Q4. M10, M13, and M15 need M9 finished, so while Q4 is open no task in Open can start; the loop will open a `[BLOCKED]` PR or stop.
+- Open PRs waiting on review: M18 (decisions 98, 99): proxy support in the GUI, with the fix for master's macOS failure (a collection check applying after the window was minimised).
+- For the maintainer, from M18: the proxy setting keeps credentials typed into its address (`http://user:password@host:port`) in `settings.json` in plain text, as the variables it stands in for do in a shell profile (decision 98). Say if they should go elsewhere instead.
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
 - Three questions are open. Q2: how to save a history entry whose body isn't text. Q3: whether the GUI's "Save to collection" should save a tab's edits that haven't been sent. Q4: how Save writes a collection tab back to its file, which blocks M9's Save.
@@ -126,24 +127,11 @@ A collection tab shows the request as INU will send it (decision 83), not as the
   - Fixture tests for each format cover headers, bodies, auth, and variables.
   - Anything that can't be converted is listed in an import report instead of being silently dropped.
 
-### M18: Proxy support in the GUI
-
-- [ ] **The GUI sends through the same proxy the CLI would, or the one set in its settings.**
-  *Needs:* M4, M14. *Decided (decision 63):* the CLI's proxy variables with the CLI's precedence and `no_proxy` matching, overridden by a proxy field in settings, as `-x` overrides them.
-  - Moves the CLI's proxy resolution (`ProxyEnvironment`, decision 56) into Core, so both front ends share one implementation; updates `docs/ARCHITECTURE.md`.
-  - A proxy field in the settings flyout, saved in `settings.json`; empty means "use the environment".
-
-  *Acceptance:*
-  - With `https_proxy` or `http_proxy` in the GUI's environment, a send goes through `LoopbackProxy`, and an address in `no_proxy` goes direct, exactly as `inu send` does with the same environment (the same cases run against both front ends).
-  - The settings field overrides the environment, and a request sent through it records the proxy in history as the CLI's do.
-  - A history entry sent through a proxy from the CLI is re-sent through the proxy the GUI resolves now, not the one recorded.
-  - A 407 or a refused `CONNECT` shows the same message the CLI prints, naming the proxy and never its password.
-  - The response pane's timing table shows the tunnel phase when there is one.
-
 ---
 
 ## Done
 
+- M18 Proxy support in the GUI: Core's `ProxyEnvironment` resolves both front ends' proxy from the same variables (the same cases run against `inu send` and the GUI); a proxy field in Settings overrides them as `-x` does, recorded in history as "INU's proxy setting"; a history entry is re-sent through the proxy resolved now; a proxy's 407 shows the CLI's words (`ProxyAnswers`); the timing table names the proxy beside the tunnel phase. Also: minimising the window overtakes a collection check in flight, the macOS failure on master (98, 99).
 - M17 The CLI honours the GUI's keep-full-bodies setting: `inu send` reads `keepFullHistoryBodies` from `settings.json` only for a send with a body over 8 MB (`HistoryStore.HasBodyOverCut`), `INU_HISTORY_FULL_BODIES` set and not empty overriding it both ways; a damaged file is the cut and one warning line; no measurable cold-send cost (64, 97).
 - M21 The 20 MB response's first display on Intel macOS: INU's append slices sized to the machine, and the test no longer timing the window's opening; the remaining high stalls there are the runner's, and by the maintainer's decision the stall tests report on every platform without gating, so the last acceptance line (8 green rounds in a row) no longer applies (90, 93).
 - M20 The sidebar's stall on Intel macOS: measured on the runner as the JIT compiling the rows' layout in the measured step, not INU's work (10 to 27 ms with tiering off); the stall tests' warm-up fills the sidebar past a screen and reloads it, the swap is marked, and a CLI send's reload on a full sidebar is measured too; every test runs with the JIT's tiering off, by the maintainer's decision (88, 89).

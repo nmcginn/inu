@@ -121,6 +121,16 @@
                 </CheckBox>
                 <TextBlock Classes="notice" Opacity="0.75" FontSize="12"
                            Text="Off, history keeps the first 8 MB of a larger body. On, it keeps all of it, so older entries are pruned sooner. What is sent and shown is the same either way. inu send follows this too, unless INU_HISTORY_FULL_BODIES is set." />
+                <TextBlock Margin="0,8,0,0" Text="Proxy" />
+                <TextBox x:Name="ProxyBox"
+                         Text="{Binding Settings.Proxy}"
+                         PlaceholderText="http://host:port"
+                         AutomationProperties.Name="Proxy" />
+                <Border Classes="error" IsVisible="{Binding Settings.HasProxyError}">
+                  <TextBlock Classes="notice" Text="{Binding Settings.ProxyError}" />
+                </Border>
+                <TextBlock Classes="notice" Opacity="0.75" FontSize="12"
+                           Text="Every request goes through this proxy, as with inu send -x; hosts in no_proxy still go directly. Empty, INU uses http_proxy, https_proxy, and ALL_PROXY as inu send does. Credentials go in the address, http://user:password@host:port, and are saved with your settings as typed." />
                 <Border Classes="error" IsVisible="{Binding Settings.HasError}">
                   <TextBlock Classes="notice" Text="{Binding Settings.Error}" />
                 </Border>

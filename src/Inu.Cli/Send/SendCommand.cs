@@ -170,14 +170,13 @@ internal static class SendCommand
 
         // A 407 to an http:// request through a proxy is the proxy's answer, not the server's, and
         // the body on stdout would otherwise pass for the server's (decision 56).
-        if (result.Succeeded && result.Exchanges[^1] is { Proxy: { } proxy, Response.StatusCode: 407 } last)
+        if (result.Succeeded && result.Exchanges[^1] is { Proxy: { } proxy, Response: { StatusCode: 407 } answer } last)
         {
+            var given = ProxyAnswers.CarriesCredentials(last.Request.Headers);
             Text.Warning(
                 host,
-                $"the proxy {proxy.Authority} (from {proxy.SettingName}) answered {Trace.StatusLine(last.Response!)}, so the request didn't reach the server. "
-                + (proxy.Authorization is null
-                    ? "It wants credentials. " + ProxyCredentialsHint
-                    : "It didn't accept the credentials given. Check them; " + ProxyCredentialsHint));
+                ProxyAnswers.NotPassedOn(proxy.Authority, proxy.SettingName, answer.HttpVersion, answer.StatusCode, answer.ReasonPhrase, given)
+                + (given ? " Check them; " : " ") + ProxyCredentialsHint);
         }
 
         if (args.JsonResult)

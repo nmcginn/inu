@@ -24,6 +24,12 @@ public sealed record AppServices
 
     public SettingsStore? Settings { get; init; }
 
+    /// <summary>
+    /// The process's environment, for the proxy variables the CLI reads too (decision 63); tests
+    /// hand in their own, so the machine's proxy never decides where a loopback request goes.
+    /// </summary>
+    public Func<string, string?> Environment { get; init; } = System.Environment.GetEnvironmentVariable;
+
     /// <summary>Why there is no data directory, shown in place of the history list.</summary>
     public string? Unavailable { get; init; }
 
@@ -61,8 +67,8 @@ public sealed record AppServices
         var fileSystem = new PhysicalFileSystem();
         var spill = SpillSettings.ForTempDirectory(Path.GetTempPath(), fileSystem);
         var engine = new RequestEngine(new SystemHostResolver(), time, spill);
-        var directory = HistoryLocation.DefaultDirectory(HistoryLocation.CurrentPlatform, Environment.GetEnvironmentVariable);
-        var openEndpoint = Core.Handoff.OpenEndpoint.For(HistoryLocation.CurrentPlatform, Environment.UserName, directory);
+        var directory = HistoryLocation.DefaultDirectory(HistoryLocation.CurrentPlatform, System.Environment.GetEnvironmentVariable);
+        var openEndpoint = Core.Handoff.OpenEndpoint.For(HistoryLocation.CurrentPlatform, System.Environment.UserName, directory);
         if (directory is null)
         {
             var variable = HistoryLocation.CurrentPlatform == HostPlatform.Windows ? "LOCALAPPDATA" : "HOME";
