@@ -79,7 +79,7 @@ In this order, when they conflict:
 - Never add a webview, an embedded browser, Monaco, Electron, or a JS runtime. The footprint priority depends on it.
 - Never add a reflection-based or AOT-incompatible dependency, or suppress a trim or AOT warning. Retrofitting AOT is the expensive path this project exists to avoid.
 - Never add telemetry, update checks, or any network call the user didn't initiate. INU's only traffic is the user's requests.
-- Never write secrets in plain text to collection files (`.bru` or YAML), logs, or CLI output. Two exceptions: `-v` explicitly asks to print the outgoing request headers, and the local history store keeps requests exactly as sent, secret headers included, so any entry can be re-sent (decided by the maintainer, decision 51).
+- Never write secrets in plain text to logs or CLI output. The one exception is `-v`, which explicitly asks to print the outgoing request headers. Stored data is different, by the maintainer's decision: the history store keeps requests exactly as sent, secret headers included, so any entry can be re-sent (decision 51); settings keep proxy credentials as typed (decision 100); and collection files may hold secrets, `Authorization` and `Cookie` headers and secret variables included (decisions 101, 104). Functionality first, hardening later.
 - Never silently accept a curl flag INU doesn't implement. A silently ignored flag sends a request the user didn't specify.
 - Never write a test that reaches the internet, uses real credentials, or depends on the maintainer's hardware.
 - Never start anything under **Ideas, not yet scheduled** in the roadmap before the maintainer moves it into Open.

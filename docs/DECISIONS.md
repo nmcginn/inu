@@ -700,7 +700,7 @@ A fix to decision 96 that the macOS runner found (`release (osx-arm64)` on e22e4
 
 ### 101. M10 may write secret values into collection files
 
-*Decided by the maintainer*, with decision 100: functionality first, hardening later. M10's acceptance line "Secret values never appear in any written collection file" is removed. Two related rules stay as they are until the maintainer says otherwise, because the answer named only M10: `CLAUDE.md`'s guardrail against plain-text secrets in collection files, and `inu save` and "Save to collection" writing `Authorization`, `Proxy-Authorization`, and `Cookie` as variable references (decision 92).
+*Decided by the maintainer*, with decision 100: functionality first, hardening later. M10's acceptance line "Secret values never appear in any written collection file" is removed. The maintainer's answer named only M10; decision 104 then lifted `CLAUDE.md`'s guardrail too.
 
 ### 102. Performance numbers are reported, by the loop as well as by CI
 
@@ -713,3 +713,9 @@ A fix to decision 96 that the macOS runner found (`release (osx-arm64)` on e22e4
 ### 103. Linux under Xvfb isn't held to the GUI's memory budgets
 
 *Decided by the maintainer.* Linux isn't a target platform (decision 23), and under Xvfb most of the idle GUI's 150 MB or so is Mesa's software OpenGL. On linux-x64, the footprint report still measures both GUI working sets and compares them with the baseline, but it shows them as "not held" against PLAN's budget and raises no warning for them. Every other platform, Apple silicon's 123 to 126 MB included, is held to the budget and reported as before.
+
+### 104. Collection files may hold secrets in plain text
+
+*Decided by the maintainer*, after decision 101: "I don't care if authorization headers or cookies go into collection files." `CLAUDE.md`'s guardrail now covers only logs and CLI output, with `-v`'s outgoing headers still the one exception. History, settings, and collection files may hold secrets (decisions 51, 100, 101). The `/nightly` procedure and the PR template say the same.
+
+Decision 92's behaviour doesn't change here. `inu save` and "Save to collection" still write `Authorization`, `Proxy-Authorization`, and `Cookie` as `{{variables}}` until a task changes that. This decision allows writing the values but doesn't require it.

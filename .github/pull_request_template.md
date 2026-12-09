@@ -12,7 +12,7 @@
 
 ## Checked beyond the tests
 
-<!-- What you ran by hand and what you saw: the AOT binary against a loopback server, `cmp` of piped stdout, exit codes, a headless screenshot, a history DB scan for secrets, a fixture round-trip diff. Measured numbers against the PLAN §4.9 budgets, where relevant. -->
+<!-- What you ran by hand and what you saw: the AOT binary against a loopback server, `cmp` of piped stdout, exit codes, a headless screenshot, a scan of output and logs for secrets, a fixture round-trip diff. Measured numbers against the PLAN §4.9 budgets, where relevant. -->
 
 ## Checklist
 
@@ -21,7 +21,7 @@
 - [ ] Wire fidelity: nothing added, reordered, re-cased, or dropped from what the user specified; piped stdout is byte-exact.
 - [ ] No UI-thread work that can stall over 50 ms; slow work is backgrounded and cancellable.
 - [ ] No new reflection-based or AOT-incompatible dependency, and no suppressed trim or AOT warning. Any new dependency is justified in `docs/DECISIONS.md` with its size and startup cost.
-- [ ] No secret written in plain text to a collection file, the history database, body files, logs, or output.
+- [ ] No secret written in plain text to logs or output, except outgoing headers under `-v` (history, settings, and collection files may hold them: decisions 51, 100, 101, 104).
 - [ ] Unsupported curl flags are refused by name.
 - [ ] `Inu.Core` stays free of UI, console, and static mutable state; `Inu.Cli` stays free of Avalonia.
 - [ ] Tests cover the awkward cases this change touches, and none needs the internet, credentials, or the maintainer's hardware.
