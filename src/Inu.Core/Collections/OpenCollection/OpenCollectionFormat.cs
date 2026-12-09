@@ -90,7 +90,7 @@ public sealed class OpenCollectionFormat : ICollectionFormat
 
                 children = fileSystem.ListDirectories(directory);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (FileFailure.IsExpected(e))
             {
                 // A folder that can't be listed now differs from one that could, so reading the
                 // collection again says what's wrong.
@@ -169,7 +169,7 @@ public sealed class OpenCollectionFormat : ICollectionFormat
                     }
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (FileFailure.IsExpected(e))
             {
                 // Left out: the body file reads as missing until its folder can be listed again.
             }
@@ -196,7 +196,7 @@ public sealed class OpenCollectionFormat : ICollectionFormat
 
             return (Encoding.UTF8.GetString(span), null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             return (null, e.Message);
         }

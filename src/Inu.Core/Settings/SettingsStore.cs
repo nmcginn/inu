@@ -80,7 +80,7 @@ public sealed class SettingsStore
         {
             bytes = await _fileSystem.ReadAllBytesAsync(FilePath, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             return new SettingsLoadResult(AppSettings.Default, $"couldn't read settings from '{FilePath}': {e.Message} The defaults are in use.");
         }
@@ -172,7 +172,7 @@ public sealed class SettingsStore
             _fileSystem.Replace(temp, FilePath);
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             TryDelete(temp);
             return $"couldn't save settings to '{FilePath}': {e.Message}";
@@ -221,7 +221,7 @@ public sealed class SettingsStore
         {
             _fileSystem.DeleteFile(path);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             // Left behind: a temporary file nothing reads.
         }

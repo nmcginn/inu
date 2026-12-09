@@ -94,7 +94,7 @@ public static class CollectionFormats
                 ? await format.ReopenAsync(previous, fileSystem, cancellationToken).ConfigureAwait(false)
                 : await OpenAsync(previous.Directory, fileSystem, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             return new CollectionOpenResult(null, $"Couldn't read {previous.Name} again: {e.Message}");
         }

@@ -273,7 +273,7 @@ public static class CollectionSaver
             fileSystem.Move(temp, path);
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             TryDelete(fileSystem, temp);
             return fileSystem.FileExists(path)
@@ -293,7 +293,7 @@ public static class CollectionSaver
         {
             fileSystem.DeleteFile(path);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             // Left behind: a .tmp file, which neither Bruno nor INU reads as a request.
         }

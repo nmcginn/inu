@@ -65,7 +65,7 @@ public sealed class OpenListener : IAsyncDisposable
             {
                 fileSystem.CreateDirectory(directory);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (FileFailure.IsExpected(e))
             {
                 return new OpenListenResult(OpenListenStatus.Failed, null, $"couldn't create '{directory}' for inu open's socket: {e.Message}");
             }
@@ -92,7 +92,7 @@ public sealed class OpenListener : IAsyncDisposable
             server = new NamedPipeServerStream(
                 endpoint, PipeDirection.InOut, maxNumberOfServerInstances: 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             return OperatingSystem.IsWindows()
                 ? new OpenListenResult(OpenListenStatus.AlreadyListening, null, e.Message)
