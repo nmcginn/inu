@@ -719,3 +719,38 @@ A fix to decision 96 that the macOS runner found (`release (osx-arm64)` on e22e4
 *Decided by the maintainer*, after decision 101: "I don't care if authorization headers or cookies go into collection files." `CLAUDE.md`'s guardrail now covers only logs and CLI output, with `-v`'s outgoing headers still the one exception. History, settings, and collection files may hold secrets (decisions 51, 100, 101). The `/nightly` procedure and the PR template say the same.
 
 Decision 92's behaviour doesn't change here. `inu save` and "Save to collection" still write `Authorization`, `Proxy-Authorization`, and `Cookie` as `{{variables}}` until a task changes that. This decision allows writing the values but doesn't require it.
+
+### 105. A collection tab edits the request as Bruno shows it, and Save writes exactly that
+
+*Decided by the maintainer* (Q4, option B). A collection tab stops showing the request as INU will send it (decision 83) and edits it as the file holds it:
+
+- **Headers:** the request's own headers are editable rows, and the ones its folders and collection give are shown read-only above them.
+- **URL:** it keeps its `:params`, with a parameters table.
+- **Body:** edited by its type, as form fields, or as a GraphQL query and its variables.
+
+Save (Ctrl+S) writes exactly that, through `CollectionEditor`'s one-file change and its conflict check (decision 95). Sending prepares the request as today, so what goes out is unchanged. M10's variables, M11's auth, and M12's GraphQL editor edit in this same tab.
+
+Passed over:
+- **A:** reconstructing the file from the sent form, and refusing what doesn't fit. Its refusals would surprise people at Save, and once M10 resolves variables in the tab it would write resolved values back to the file.
+- **C:** saving only what maps one to one, and making the rest of the tab read-only.
+
+History tabs are unchanged.
+
+### 106. Reading `.bru` collections doesn't wait for M9
+
+*Decided by the maintainer* (Q5, option B). M15 now reads `.bru` collections: they parse, round-trip byte for byte, and open, browse, and send in the GUI. It needs only M8. Writing them is the new task M23, which needs M9 and M15. Pasting a curl command into the GUI (option C) stays inside M13.
+
+### 107. A body that isn't text is saved under the collection's `data/` folder
+
+*Decided by the maintainer* (Q2, option C). When `inu save` or the GUI's "Save to collection" saves a history entry whose request body isn't UTF-8:
+
+- The bytes are written under a `data/` folder at the collection's root, and the request gets a `file` body naming them, with the `Content-Type` that was sent.
+- The `orders-api` fixture's `forms/data/avatar.bin` shows the same pattern one folder down.
+- The request's rename and move never touch the body file.
+
+Passed over: A, refusing these bodies as today, and B, a `.bin` next to the request. B would have to travel with every rename and move. The task checks two things in Bruno: how it shows a folder that holds no requests, and which root a `file` body's path is relative to.
+
+### 108. "Save to collection" saves what was sent
+
+*Decided by the maintainer* (Q3, option A). It keeps decision 94's behaviour. The GUI's "Save to collection" saves a tab's last send, or the entry the tab was opened from, never edits that haven't been sent. So a request promoted from history is always one that has been seen to work. Saving a collection's own request as edited is Save (decision 105).
+
