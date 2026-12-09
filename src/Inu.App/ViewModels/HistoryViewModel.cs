@@ -230,13 +230,7 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
             ? local.ToString("HH:mm:ss", CultureInfo.CurrentCulture)
             : local.ToString(local.Year == today.Year ? "MMM d HH:mm" : "yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture);
         var (status, kind) = entry.StatusCode is { } code
-            ? (code.ToString(CultureInfo.InvariantCulture), code switch
-            {
-                >= 500 => StatusKind.ServerError,
-                >= 400 => StatusKind.ClientError,
-                >= 300 => StatusKind.Redirect,
-                _ => StatusKind.Success,
-            })
+            ? (code.ToString(CultureInfo.InvariantCulture), StatusKinds.Of(code))
             : (ResponseSnapshot.OutcomeText(entry.Outcome), StatusKind.Failed);
         if (entry.StatusCode is not null && entry.Outcome != SendOutcome.Completed)
         {

@@ -292,7 +292,7 @@ public static class CollectionRequestPreparer
                 {
                     return (await fileSystem.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), null, contentType);
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                catch (Exception e) when (FileFailure.IsExpected(e))
                 {
                     return (ReadOnlyMemory<byte>.Empty, $"Its body is the file {selected.FilePath}, which couldn't be read: {e.Message}", contentType);
                 }

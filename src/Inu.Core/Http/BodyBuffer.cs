@@ -132,7 +132,7 @@ internal sealed class BodyBuffer : IDisposable
         {
             _file = _spill!.FileSystem.CreateTemporaryFile(_spill.Directory);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             throw Failed(e);
         }
@@ -152,7 +152,7 @@ internal sealed class BodyBuffer : IDisposable
         {
             await _file!.AppendAsync(bytes, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             throw Failed(e);
         }

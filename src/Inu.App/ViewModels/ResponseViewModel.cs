@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using Inu.Core.Bodies;
 using Inu.Core.History;
 using Inu.Core.Http;
+using Inu.Core.Storage;
 
 namespace Inu.App.ViewModels;
 
@@ -18,6 +19,18 @@ public enum StatusKind
     ClientError,
     ServerError,
     Failed,
+}
+
+/// <summary>Maps Core's one classification of a status code onto what the panes colour by.</summary>
+internal static class StatusKinds
+{
+    public static StatusKind Of(int statusCode) => HttpStatus.Classify(statusCode) switch
+    {
+        StatusClass.ServerError => StatusKind.ServerError,
+        StatusClass.ClientError => StatusKind.ClientError,
+        StatusClass.Redirect => StatusKind.Redirect,
+        _ => StatusKind.Success,
+    };
 }
 
 /// <summary>A header line in the response pane, as received.</summary>
@@ -264,7 +277,7 @@ public sealed partial class ResponseViewModel : ObservableObject
         {
             target = await _saveFiles.PickAsync(Snapshot.SuggestedFileName).ConfigureAwait(true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             SaveMessage = $"Couldn't open that file to save the body: {e.Message} Choose another folder and try again.";
             return;
@@ -289,7 +302,7 @@ public sealed partial class ResponseViewModel : ObservableObject
                 ? $"Saved the {ByteSize.Format(body.Length)} history kept of this {ByteSize.Format(Snapshot.BodySizeBytes)} body to {target.Name}."
                 : $"Saved {ByteSize.Format(body.Length)} to {target.Name}.";
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             SaveMessage = $"Couldn't save the body to {target.Name}: {e.Message} Check there's space and you can write there, then try again.";
         }
@@ -675,13 +688,7 @@ internal sealed record ResponseSnapshot
 
         return new ResponseSnapshot
         {
-            Kind = r.Status switch
-            {
-                >= 500 => StatusKind.ServerError,
-                >= 400 => StatusKind.ClientError,
-                >= 300 => StatusKind.Redirect,
-                _ => StatusKind.Success,
-            },
+            Kind = StatusKinds.Of(r.Status),
             StatusText = string.IsNullOrEmpty(r.Reason) ? $"{r.Version} {r.Status}" : $"{r.Version} {r.Status} {r.Reason}",
             ErrorMessage = message,
             HasResponse = true,

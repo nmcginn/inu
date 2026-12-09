@@ -204,7 +204,7 @@ internal static class SendCommand
         }
 
         var response = result.Response!;
-        if (args.Fail && response.StatusCode >= 400)
+        if (args.Fail && HttpStatus.IsError(response.StatusCode))
         {
             // curl's -f prints no body for an error status, so neither does inu.
             // A proxy's 407 is the proxy's answer; the warning above already named it.

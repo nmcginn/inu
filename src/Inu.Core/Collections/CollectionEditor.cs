@@ -215,7 +215,7 @@ public static class CollectionEditor
                     fileSystem.Move(source, destination);
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (FileFailure.IsExpected(e))
             {
                 if (step is not null && fileSystem.FileExists(step) && !TryMove(fileSystem, step, source))
                 {
@@ -260,7 +260,7 @@ public static class CollectionEditor
         {
             return (null, false, $"{request.Path} isn't there any more: it was moved or deleted outside INU.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             return (null, false, $"couldn't read {request.Path}: {e.Message}");
         }
@@ -359,7 +359,7 @@ public static class CollectionEditor
             fileSystem.Replace(temp, path);
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             CollectionSaver.TryDelete(fileSystem, temp);
             return e.Message;
@@ -378,7 +378,7 @@ public static class CollectionEditor
             fileSystem.Move(from, to);
             return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             return false;
         }

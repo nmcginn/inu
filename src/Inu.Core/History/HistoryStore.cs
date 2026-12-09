@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Inu.Core.Http;
+using Inu.Core.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace Inu.Core.History;
@@ -711,7 +712,7 @@ public sealed class HistoryStore
         {
             return await _options.FileSystem.ReadAllBytesAsync(BodyPath(hash), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             return null;
         }
@@ -724,7 +725,7 @@ public sealed class HistoryStore
         {
             return MessageBody.FromFile(_options.FileSystem.OpenRead(BodyPath(hash)));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             return null;
         }
@@ -736,7 +737,7 @@ public sealed class HistoryStore
         {
             _options.FileSystem.DeleteFile(path);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             // Left behind; it is either a temporary file or a body nothing refers to any more.
         }
@@ -759,7 +760,7 @@ public sealed class HistoryStore
     private static string RandomHex(int bytes) => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(bytes));
 
     internal static bool IsStoreFailure(Exception e) =>
-        e is SqliteException or IOException or UnauthorizedAccessException or NewerStoreException || IsSqliteMissing(e);
+        e is SqliteException or NewerStoreException || FileFailure.IsExpected(e) || IsSqliteMissing(e);
 
     /// <summary>
     /// The native SQLite library (e_sqlite3) that ships beside each binary couldn't be loaded: a

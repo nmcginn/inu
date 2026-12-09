@@ -45,13 +45,13 @@ public sealed record SpillSettings(string Directory, IFileSystem FileSystem)
                     FileSystem.DeleteFile(path);
                     removed++;
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                catch (Exception e) when (FileFailure.IsExpected(e))
                 {
                     // In use by another INU, or not ours to delete.
                 }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (FileFailure.IsExpected(e))
         {
             // The folder can't be listed; a send that needs it will say why.
         }
