@@ -18,7 +18,7 @@ public sealed class CollectionEditorTests
     private static readonly PhysicalFileSystem Disk = new();
 
     /// <summary>A copy of a fixture collection to change.</summary>
-    private static string CopyFixture(string name)
+    internal static string CopyFixture(string name)
     {
         var from = Path.Combine(OpenCollectionTests.Fixtures, name);
         var to = NewDirectory();
@@ -32,30 +32,30 @@ public sealed class CollectionEditorTests
         return to;
     }
 
-    private static async Task<CollectionTree> OpenAsync(string root)
+    internal static async Task<CollectionTree> OpenAsync(string root)
     {
         var result = await CollectionFormats.OpenAsync(root, Disk, Token);
         Assert.True(result.Succeeded, result.Error);
         return result.Collection!;
     }
 
-    private static IEnumerable<CollectionItem> All(CollectionFolder folder) =>
+    internal static IEnumerable<CollectionItem> All(CollectionFolder folder) =>
         folder.Items.SelectMany(item => item is CollectionFolder child ? new[] { item }.Concat(All(child)) : [item]);
 
-    private static CollectionRequest Request(CollectionTree collection, string relative) =>
+    internal static CollectionRequest Request(CollectionTree collection, string relative) =>
         All(collection.Root).OfType<CollectionRequest>().Single(r => Relative(collection.Directory, r.Path) == relative);
 
     private static CollectionFolder Folder(CollectionTree collection, string relative) =>
         relative.Length == 0 ? collection.Root : All(collection.Root).OfType<CollectionFolder>().Single(f => Relative(collection.Directory, f.Path) == relative);
 
-    private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
+    internal static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
     /// <summary>Every file under <paramref name="root"/> and its bytes.</summary>
-    private static Dictionary<string, byte[]> Snapshot(string root) =>
+    internal static Dictionary<string, byte[]> Snapshot(string root) =>
         Directory.GetFiles(root, "*", SearchOption.AllDirectories).ToDictionary(f => Relative(root, f), File.ReadAllBytes);
 
     /// <summary>Asserts that nothing but the files named changed, appeared, or went.</summary>
-    private static void AssertOnlyChanged(Dictionary<string, byte[]> before, Dictionary<string, byte[]> after, params string[] changed)
+    internal static void AssertOnlyChanged(Dictionary<string, byte[]> before, Dictionary<string, byte[]> after, params string[] changed)
     {
         foreach (var (file, bytes) in before.Where(b => !changed.Contains(b.Key)))
         {

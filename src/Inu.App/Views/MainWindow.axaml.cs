@@ -153,10 +153,18 @@ public sealed partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.S:
-                // In the history list, the entry selected there; anywhere else, the tab's last send.
+                // In the history list, the entry selected there; on a collection's own request, its
+                // edits into its file (decision 105); anywhere else, the tab's last send.
                 if (HistoryList.IsKeyboardFocusWithin)
                 {
                     vm.SaveEntryToCollectionCommand.Execute(null);
+                }
+                else if (vm.SelectedTab is { IsCollectionRequest: true } collectionTab)
+                {
+                    if (collectionTab.SaveCommand.CanExecute(null))
+                    {
+                        collectionTab.SaveCommand.Execute(null);
+                    }
                 }
                 else if (vm.SelectedTab?.SaveToCollectionCommand.CanExecute(null) == true)
                 {

@@ -78,7 +78,9 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
 
     private static string Echoed(RequestTabViewModel tab) => Encoding.UTF8.GetString(tab.Response!.Snapshot.Body.ReadAll().Span);
 
-    private static string? Header(RequestTabViewModel tab, string name) => tab.Headers.SingleOrDefault(h => h.Name == name)?.Value;
+    /// <summary>The value the tab shows it sends for a header: one of its own rows, or one its folder or collection gives it (decision 105).</summary>
+    private static string? Header(RequestTabViewModel tab, string name) =>
+        tab.Headers.SingleOrDefault(h => h.Name == name)?.Value ?? tab.InheritedHeaders.SingleOrDefault(h => h.Name == name && h.Enabled && !h.Replaced)?.Value;
 
     [AvaloniaFact]
     public async Task A_request_changed_outside_INU_reloads_its_untouched_tab_and_the_tab_sends_what_the_file_now_says()
@@ -193,29 +195,33 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
-    public async Task A_folder_header_changed_outside_INU_reloads_every_untouched_tab_under_the_folder_and_no_other()
+    public async Task A_folder_header_changed_outside_INU_updates_every_tab_under_the_folder_in_place_edited_or_not_and_no_other()
     {
         var url = fixture.Server.Url("/echo");
         var root = await WriteCollectionAsync(url);
         await using var vm = await StartedWithAsync(root);
         var get = await OpenAsync(vm, "Get user");
         var list = await OpenAsync(vm, "List users");
+        list.Headers.Add(new HeaderRowViewModel("X-Mine", "1"));
         var health = await OpenAsync(vm, "Health");
 
         await WriteAsync(root, "users/folder.yml", "info:\n  name: Users\n  type: folder\n  seq: 1\n\nrequest:\n  headers:\n    - name: X-Team\n      value: billing\n");
         await vm.Collections.CheckForChangesAsync();
 
-        Assert.Equal(3, vm.Tabs.Count);
-        Assert.DoesNotContain(get, vm.Tabs);
-        Assert.DoesNotContain(list, vm.Tabs);
-        Assert.Same(health, vm.Tabs[2]);
+        // What the folder gives a request is shown above its own rows (decision 105), so the tabs
+        // take it where they are, and the edited one keeps its edits with nothing to ask.
+        Assert.Equal([get, list, health], vm.Tabs);
         Assert.False(health.HasFileChange);
-        Assert.All(vm.Tabs.Take(2), t =>
-        {
-            Assert.Equal("billing", Header(t, "X-Team"));
-            Assert.Equal("Reloaded, because the folder.yml of Users changed outside INU.", t.FileChange);
-        });
+        Assert.Equal("billing", Header(get, "X-Team"));
+        Assert.Equal("Reloaded, because the folder.yml of Users changed outside INU.", get.FileChange);
+        Assert.Equal("billing", Header(list, "X-Team"));
+        Assert.Equal("1", Header(list, "X-Mine"));
+        Assert.False(list.OffersReload);
+        Assert.Equal("The folder.yml of Users changed outside INU. What it gives this request is up to date above, and this tab's edits are kept.", list.FileChange);
         Assert.Same(health, vm.SelectedTab);
+
+        await list.SendAsync();
+        Assert.Contains("\r\nX-Team: billing\r\nX-Mine: 1\r\n", Echoed(list), StringComparison.Ordinal);
     }
 
     [AvaloniaFact]

@@ -167,6 +167,9 @@
           <DataTemplate x:DataType="vm:RequestTabViewModel">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontSize="14" />
+              <!-- Decision 105: a collection tab with edits its file doesn't have yet. -->
+              <TextBlock Text="●" VerticalAlignment="Center" FontSize="10" Opacity="0.7"
+                         IsVisible="{Binding HasUnsavedChanges}" ToolTip.Tip="Not saved to its file (Ctrl+S saves)" />
               <Button Content="×" Padding="4,0" FontSize="12" VerticalAlignment="Center"
                       ToolTip.Tip="Close tab (Ctrl+W)"
                       Command="{Binding $parent[TabStrip].((vm:MainWindowViewModel)DataContext).CloseTabCommand}"

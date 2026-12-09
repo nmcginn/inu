@@ -153,7 +153,8 @@ public sealed class LoopbackServer : IAsyncDisposable
             return;
         }
 
-        if (path == "/echo")
+        // Any path under /echo too, so a request's path parameters can be seen filled in.
+        if (path == "/echo" || path.StartsWith("/echo/", StringComparison.Ordinal))
         {
             await EchoAsync(context).ConfigureAwait(false);
             return;

@@ -10,6 +10,7 @@ using AvaloniaEdit;
 using Inu.App.ViewModels;
 using Inu.App.Views;
 using Inu.Core.Bodies;
+using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Testing;
@@ -462,6 +463,79 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     /// <summary>
+    /// M9's Save (decision 105) in a 2,000-request collection: opening the last of the 1,500
+    /// requests in its expanded folder as its file holds it, editing its URL (the parameters table
+    /// following it), a header, and its body, saving it (written, read again, and taken in by the
+    /// tab), switching its body type, and saving again, with no stall.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Editing_and_saving_a_request_of_a_2000_request_collection_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warmed = await CollectionWindowAsync())
+        {
+            await EditAndSaveStepsAsync(warmed, warm, probe: null);
+        }
+
+        await using var shown = await CollectionWindowAsync();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var text = await EditAndSaveStepsAsync(shown, large, probe);
+        probe.Dispose();
+
+        Assert.Contains("url: \"{{baseUrl}}/items/:item?expand=owner&page=2\"", text, StringComparison.Ordinal);
+        Assert.Contains("type: form-urlencoded", text, StringComparison.Ordinal);
+        Report("Edit and Save: 2,000-request collection, the last of a 1,500-request folder", probe);
+        Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>Opens the bulk folder's last request, edits and saves it, then changes its body type and saves again. Returns the file's text.</summary>
+    private static async Task<string> EditAndSaveStepsAsync(CollectionWindow shown, string directory, DispatcherStallProbe? probe)
+    {
+        var (vm, window) = shown;
+        await vm.Collections.OpenAsync(directory, save: false);
+        vm.Collections.Toggle(vm.Collections.Rows.Single(r => r.Name == "bulk"));
+        var last = vm.Collections.Rows.Last(r => r.IsRequest && r.Item.Parent?.Name == "bulk");
+        vm.Collections.SelectedRow = last;
+        window.Named<ListBox>("CollectionList").ScrollIntoView(last);
+        probe?.Mark("open the request as its file holds it");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(last);
+        await SettleAsync();
+        var tab = vm.SelectedTab!;
+
+        probe?.Mark("type a path parameter and a query parameter into the URL");
+        tab.Url = tab.Url.Replace("/items/1500?", "/items/:item?", StringComparison.Ordinal) + "&page=2";
+        await SettleAsync();
+        probe?.Mark("edit a header and the body");
+        tab.Headers[1].Value = "edited";
+        tab.Body.Insert(1, "\n  \"edited\": true,");
+        await SettleAsync();
+        Assert.True(tab.HasUnsavedChanges);
+
+        probe?.Mark("save, read again, and take the file in");
+        await tab.SaveCommand.ExecuteAsync(null);
+        Assert.Null(tab.SaveError);
+        await SettleAsync();
+        Assert.False(tab.HasUnsavedChanges);
+
+        probe?.Mark("switch the body to a form and add a field");
+        tab.SelectedBodyKind = tab.BodyKinds.Single(k => k.Kind == CollectionBodyKind.FormUrlEncoded);
+        tab.AddFormFieldCommand.Execute(null);
+        tab.FormFields[0].Name = "name";
+        await SettleAsync();
+        probe?.Mark("save again");
+        await tab.SaveCommand.ExecuteAsync(null);
+        Assert.Null(tab.SaveError);
+        await SettleAsync();
+        probe?.Mark("done");
+        return await File.ReadAllTextAsync(tab.CollectionPath!, Token);
+    }
+
+    /// <summary>
     /// Opens the collection, opens the bulk folder's last request, renames it, moves it to
     /// folder-01, and creates a request there. Returns the new request's file.
     /// </summary>
@@ -592,13 +666,14 @@ public sealed class UiStallTests(ServerFixture fixture)
         Assert.Same(last, vm.Collections.SelectedRow);
         await SettleAsync();
 
-        probe?.Mark("folder.yml changed with the tab edited: the tab offers to reload");
+        probe?.Mark("folder.yml changed with the tab edited: the tab shows the folder's new header and keeps its edits");
         tab = vm.SelectedTab!;
         tab.Url += "&edited";
         await File.AppendAllTextAsync(Path.Combine(directory, "bulk", "folder.yml"), "\nrequest:\n  headers:\n    - name: X-Folder\n      value: bulk\n", Token);
         taken = vm.Collections.ChangesTakenIn;
         await vm.Collections.CheckForChangesAsync();
-        await WaitUntilAsync(() => vm.Collections.ChangesTakenIn > taken && tab.OffersReload, because: "the folder change to be taken in");
+        await WaitUntilAsync(() => vm.Collections.ChangesTakenIn > taken && tab.InheritedHeaders.Any(h => h.Name == "X-Folder"), because: "the folder change to be taken in");
+        Assert.EndsWith("&edited", tab.Url, StringComparison.Ordinal);
         await SettleAsync();
         probe?.Mark("done");
         return (unchanged, changed);

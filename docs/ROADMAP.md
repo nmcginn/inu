@@ -12,13 +12,14 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, and M17 to M22 are merged, and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. Bodies that aren't text saved under `data/` are in review. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M9's Save, through a collection tab that edits the request as Bruno shows it (decision 105), the last of M9. M15, reading `.bru` collections, needs only M8 now (decision 106).
-- Open PRs waiting on review: M9's bodies that aren't text, saved under the collection's `data/` folder (decision 112), with the fix for master's Intel macOS failure (decision 111).
-- For the maintainer, from that PR: `fixtures/bruno/saved/` has two requests whose bodies are under `data/`. Opening `saved/` in Bruno is the check decision 107 asked for: whether they send their files, and how Bruno shows `data/`, which holds no requests (Bruno's CLI treats it as an empty folder).
+- Current: M0 to M8, M14, and M17 to M22 are merged, and all of M9 but its last piece. In review: M9's Save, a collection tab that edits the request as its file holds it and saves it back in place (decisions 105, 117), which finishes M9. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M15, reading `.bru` collections (needs only M8, decision 106). Once M9's Save merges, M10 (variables and `inu run`) and M23 (writing `.bru`) can start.
+- Open PRs waiting on review: M9's Save through a collection tab (decision 117). It changes what decisions 95 and 96 did with a moved request's tab and with a folder changed outside INU: those tabs now update in place and keep their edits (decision 117 says how).
+- For the maintainer, from M9's Save: a file INU saves is a Bruno file changed in its own text. Saving one of `fixtures/bruno/orders-api`'s requests in INU and opening it in Bruno is the check decision 91 asked for, for an edited file; Bruno's own parameters-and-URL behaviour was read from its source, not seen running (decision 117).
+- For the maintainer, from M9's bodies under `data/` (merged): `fixtures/bruno/saved/` has two requests whose bodies are under `data/`. Opening `saved/` in Bruno is the check decision 107 asked for: whether they send their files, and how Bruno shows `data/`, which holds no requests (Bruno's CLI treats it as an empty folder).
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- No questions are open. The maintainer's answers on settings, secrets, and performance are decisions 100 to 104, and Q2 to Q5 are decisions 105 to 108.
+- One question is open, Q1: whether closing a collection tab with unsaved edits asks first. It blocks no scheduled task.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run on `master` has `inu-win-x64`; for macOS, `make package RID=osx-arm64` on a Mac (`RID=osx-x64` on an Intel one; decision 116). The README says how to open them unsigned.
 - Reported, not chased (decision 102): the idle GUI was over the 120 MB budget on Apple silicon's runner (122.8 to 126.2 MB, 125.4 MB on its last run, on macOS 26, against 70 to 85 MB on Intel macOS and 80 MB on Windows). CI no longer measures Apple silicon (decision 113); `make footprint` on the maintainer's Mac does, against `bench/footprint/osx-arm64.json`. Linux under Xvfb isn't held to it (decision 103).
 - For the maintainer, not blocking: the UI-stall tests run on every platform and are reported, not gated (decision 93), at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). A stall over the bar is a warning on the run: worth reading, because work moved onto the UI thread shows there first.
@@ -28,29 +29,15 @@ Update this at the end of every session.
 
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
 
-None open. Q2 to Q5 were answered as decisions 105 to 108.
+- **Q1. Closing a collection tab with unsaved edits** (from M9's Save, decision 117). A collection tab now marks unsaved edits with a dot, but closing it (or INU) drops them without asking, as every INU tab's edits are dropped today. Bruno asks.
+  - A: ask, in a panel over the window like "Save to collection" (Save, Don't save, Cancel), for a tab and for quitting with such tabs open.
+  - B: close without asking, as today; the dot is the only warning.
+  - C: keep unsaved collection tabs across a restart, as their own state, and never ask.
+  Recommendation: A, since a collection tab's edits are meant for a shared file and are easy to lose; history tabs stay as they are. It blocks no scheduled task; the answer becomes a small task of its own.
 
 ---
 
 ## Open
-
-### M9: Bruno collections (write), and saving from history
-
-- [ ] **Edit and save requests, and promote history entries into collections from either front end.**
-  *Needs:* M8, M3.
-  *Landed (decisions 91, 92, 94, 95, 96, 112):* Core writes a new request file exactly as Bruno's serializer would (`OpenCollectionWriter`, `YamlScalarWriter`), and saves a history entry into a collection through `CollectionSaver`, listing every way the saved request differs from the entry; `inu save <id> --to …` and the GUI's "Save to collection" are built on it. The collections sidebar creates, renames, and moves requests through `CollectionEditor`, each changing one file in its own text. A body that isn't text is saved as a file under the collection's `data/`. A collection changed outside INU is read again, taking unchanged requests from the last read, and its tabs reload or, with edits, offer to. What's left is below.
-  - Save an edited request back to its file (Ctrl+S on a collection's own tab). *Decided (decision 105):* a collection tab edits the request as Bruno shows it. Its own headers are rows, and the ones its folders and collection give are shown read-only above them. The URL keeps its `:params`, with a parameters table. The body is edited by its type: form fields, or a GraphQL query and its variables. Save writes exactly that, and sending prepares it as today (decision 83). If the tab's rebuild and Save can't land as one PR, the rebuild lands first as a whole change, with its own tests, and Save follows.
-  - ~~Save a history entry whose body isn't text.~~ Done (decision 112): under the collection's `data/`, for `inu save` and "Save to collection" alike (decision 107).
-  - ~~Reload on external change, with a conflict prompt when there are unsaved edits.~~ Done (decision 96). Save's conflict check, a file changed on disk since the tab opened, is `CollectionEditor`'s (decision 95) and the tab's `OpenedFrom`.
-  - ~~Create, rename, and move requests.~~ Done (decision 95).
-  - ~~"Save to collection" in the GUI, through `CollectionSaver`. `inu save <id> --to …` in the CLI.~~ Done (decisions 92, 94). *Decided (decision 108):* it keeps saving what was sent, never unsent edits.
-
-  *Acceptance:*
-  - Every fixture round-trips byte for byte, including files with blocks INU doesn't understand. Done for rename (every fixture request renamed and renamed back) and move; still to hold for Save.
-  - Saving an edited request changes only that request's file. Done for create, rename, and move (decision 95).
-  - ~~A promoted history entry produces the same request on the echo fixture as the original send.~~ Done for `inu save`, with every exception a collection file forces said on stderr (decision 92), and for the GUI's "Save to collection", in its panel (decision 94).
-  - ~~Secret header values are written as variable references, never in plain text.~~ Done (decision 92). Plain text is allowed now (decision 104); the references stay until a task changes them.
-  - ~~A non-text body saved from history (decision 107) sends the same bytes on the echo fixture as the original send, and two saves of different bodies with the same request name don't overwrite each other's files.~~ Done (decision 112).
 
 ### M15: Bruno `.bru` collections (read)
 
@@ -118,6 +105,7 @@ None open. Q2 to Q5 were answered as decisions 105 to 108.
 
 ## Done
 
+- M9 Bruno collections (write), and saving from history: new request files written as Bruno writes them (91); `inu save` and the GUI's "Save to collection", a history entry as it was sent, with every difference said and secret headers as variables (92, 94, 108), and a body that isn't text under the collection's `data/` (107, 112); create, rename, and move, one file each (95); reload on change outside INU (96, 111); a collection tab that edits the request as its file holds it, the rest read-only above, parameters in step with the URL, the body by type, and Ctrl+S saving only what changed, in the file's own text (105, 117).
 - M22 Settings in the history database, and a proxy mode: a `settings` table in `history.db`, one JSON row per setting, schema version unchanged, rows a newer INU added kept, retention never touching it; an earlier `settings.json` moved in once by the GUI (once across two INUs starting together) and deleted, read where it is by the CLI until then; the CLI never writes settings and warns only when keep-full-bodies can't be read; the GUI's proxy as "use the environment", "always use" an address (`no_proxy` still applying), or "never", which history records; the history list no longer reloads on a settings save (100, 109, 110).
 - M18 Proxy support in the GUI: Core's `ProxyEnvironment` resolves both front ends' proxy from the same variables (the same cases run against `inu send` and the GUI); a proxy field in Settings overrides them as `-x` does, recorded in history as "INU's proxy setting"; a history entry is re-sent through the proxy resolved now; a proxy's 407 shows the CLI's words (`ProxyAnswers`); the timing table names the proxy beside the tunnel phase. Also: minimising the window overtakes a collection check in flight, the macOS failure on master (98, 99).
 - M17 The CLI honours the GUI's keep-full-bodies setting: `inu send` reads `keepFullHistoryBodies` from `settings.json` only for a send with a body over 8 MB (`HistoryStore.HasBodyOverCut`), `INU_HISTORY_FULL_BODIES` set and not empty overriding it both ways; a damaged file is the cut and one warning line; no measurable cold-send cost (64, 97).

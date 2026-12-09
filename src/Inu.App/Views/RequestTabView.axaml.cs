@@ -13,6 +13,8 @@ public sealed partial class RequestTabView : UserControl
     {
         InitializeComponent();
         EditorSetup.Configure(BodyEditor);
+        EditorSetup.Configure(GraphQLQueryEditor);
+        EditorSetup.Configure(GraphQLVariablesEditor);
         // Before AvaloniaEdit's own paste handler, which would lay the pasted text out in full when
         // it moves the caret to its end, before anything could take it back out (decision 68).
         BodyEditor.TextArea.AddHandler(KeyDownEvent, OnBodyKeyDown, RoutingStrategies.Tunnel);

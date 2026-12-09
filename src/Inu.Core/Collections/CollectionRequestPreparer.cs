@@ -87,6 +87,14 @@ public sealed record PreparedRequest
         new(Method, Url, [.. Headers.Where(h => h.Enabled && !(h.Role == PreparedHeaderRole.ContentLength && Body.IsEmpty)).Select(h => new HttpHeader(h.Name, h.Value))], Body);
 }
 
+/// <summary>
+/// A header a collection tab shows read-only above the request's own (decision 105): one INU adds
+/// (decision 83), or one the collection or a folder gives the request.
+/// </summary>
+/// <param name="From">Where it comes from, for people: "INU", the collection's name, or a folder's.</param>
+/// <param name="Replaced">A header of the same name lower down is sent in its place, so this one isn't.</param>
+public sealed record InheritedHeader(string Name, string Value, bool Enabled, string From, bool Replaced);
+
 /// <summary>A prepared request, or why this one can't be sent from INU at all.</summary>
 public sealed record PrepareResult(PreparedRequest? Request, string? Error);
 
@@ -200,6 +208,65 @@ public static class CollectionRequestPreparer
     }
 
     /// <summary>
+    /// The headers a collection tab shows above the request's own rows (decision 105): the ones INU
+    /// adds, with where their values come from, and the collection's and each folder's, marked when
+    /// a header lower down replaces them. Reads no file, so it is cheap enough to follow every edit.
+    /// </summary>
+    public static IReadOnlyList<InheritedHeader> InheritedHeaders(CollectionTree collection, CollectionRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(request);
+        var folders = request.Parent?.PathFromRoot().Skip(1).ToList() ?? [];
+        var merged = MergeHeaders(collection, folders, request);
+        bool Names(string name) => merged.Any(h => h.Enabled && h.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        var rows = new List<InheritedHeader>();
+        void AddDefault(string name, string value)
+        {
+            if (!Names(name))
+            {
+                rows.Add(new InheritedHeader(name, value, true, ProductInfo.Name, false));
+            }
+        }
+
+        var url = FillPathParams(request.Url, request.Params);
+        AddDefault("Host", RequestUrl.TryParse(url, out var parsed, out _) ? parsed.Authority : "from the URL");
+        AddDefault("User-Agent", RequestDefaults.UserAgent);
+        AddDefault("Accept", "*/*");
+        var levels = new List<(IReadOnlyList<CollectionHeader> Headers, string From)> { (collection.Defaults.Headers, collection.Name) };
+        levels.AddRange(folders.Select(f => (f.Defaults.Headers, f.Name)));
+        foreach (var (headers, from) in levels)
+        {
+            foreach (var header in headers.Where(h => h.Name.Length > 0 || h.Value.Length > 0))
+            {
+                rows.Add(new InheritedHeader(header.Name, header.Value, header.Enabled, from, header.Enabled && !merged.Any(m => ReferenceEquals(m, header))));
+            }
+        }
+
+        AddDefault("Content-Length", "from the body; not sent without one");
+        if (BodyContentType(request.Body) is { } contentType)
+        {
+            AddDefault("Content-Type", contentType);
+        }
+
+        return rows;
+    }
+
+    /// <summary>The <c>Content-Type</c> Bruno adds for a body of this type when no header names one.</summary>
+    private static string? BodyContentType(CollectionBody body) => body.Kind switch
+    {
+        // Bruno leaves Content-Type off an empty JSON body.
+        CollectionBodyKind.Json => body.Data.Length > 0 ? "application/json" : null,
+        CollectionBodyKind.Text => "text/plain",
+        CollectionBodyKind.Xml => "application/xml",
+        CollectionBodyKind.Sparql => "application/sparql-query",
+        CollectionBodyKind.FormUrlEncoded => "application/x-www-form-urlencoded",
+        CollectionBodyKind.GraphQL => "application/json",
+        CollectionBodyKind.File => body.Files.FirstOrDefault(f => f.Selected) is { ContentType.Length: > 0 } file ? file.ContentType : "application/octet-stream",
+        _ => null,
+    };
+
+    /// <summary>
     /// The collection's headers, then each folder's from the top down, then the request's own. A
     /// header set lower down replaces an enabled one of the same name from above, in that one's
     /// place (as Bruno's merge does); the request's own rows are all kept, duplicates included.
@@ -257,16 +324,11 @@ public static class CollectionRequestPreparer
                     notes.Add("Its JSON body has comments, which Bruno takes out before sending. INU sends the body as shown, comments included.");
                 }
 
-                // Bruno leaves Content-Type off an empty JSON body.
-                return (Encoding.UTF8.GetBytes(body.Data), null, body.Data.Length > 0 ? "application/json" : null);
-            case CollectionBodyKind.Text:
-                return (Encoding.UTF8.GetBytes(body.Data), null, "text/plain");
-            case CollectionBodyKind.Xml:
-                return (Encoding.UTF8.GetBytes(body.Data), null, "application/xml");
-            case CollectionBodyKind.Sparql:
-                return (Encoding.UTF8.GetBytes(body.Data), null, "application/sparql-query");
+                return (Encoding.UTF8.GetBytes(body.Data), null, BodyContentType(body));
+            case CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql:
+                return (Encoding.UTF8.GetBytes(body.Data), null, BodyContentType(body));
             case CollectionBodyKind.FormUrlEncoded:
-                return (Encoding.UTF8.GetBytes(FormUrlEncoding.Encode(body.Fields.Where(f => f.Enabled).Select(f => (f.Name, f.Value)))), null, "application/x-www-form-urlencoded");
+                return (Encoding.UTF8.GetBytes(FormUrlEncoding.Encode(body.Fields.Where(f => f.Enabled).Select(f => (f.Name, f.Value)))), null, BodyContentType(body));
             case CollectionBodyKind.GraphQL:
                 return GraphQLBody(body) is { } graphQL
                     ? (graphQL, null, "application/json")
