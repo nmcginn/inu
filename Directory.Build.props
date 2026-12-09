@@ -9,6 +9,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Meziantou's rules all start off; Analyzers.globalconfig turns on the few INU uses (decision 115). -->
+    <MeziantouAnalysisMode>None</MeziantouAnalysisMode>
 
     <!-- AOT from day one: the trim, AOT, and single-file analyzers run on every build,
          not only on publish, and their warnings are errors like any other. -->
@@ -25,4 +27,8 @@
          SHA-256 object names (as cloud session clones can), so don't ask git at all. -->
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
+
+  <ItemGroup>
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)Analyzers.globalconfig" />
+  </ItemGroup>
 </Project>

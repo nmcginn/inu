@@ -126,7 +126,7 @@ public sealed class RequestOnTheWireTests(ServerFixture fixture)
     {
         byte[] payload = [0x00, 0xFF, 0x0D, 0x0A, 0x89, (byte)'P', (byte)'N', (byte)'G'];
         var directory = TempDirectory.CreateEmpty();
-        File.WriteAllBytes(Path.Combine(directory, "payload.bin"), payload);
+        await File.WriteAllBytesAsync(Path.Combine(directory, "payload.bin"), payload, TestContext.Current.CancellationToken);
 
         var fromFile = await (Cli.Piped with { WorkingDirectory = directory }).RunAsync("send", "--data-binary", "@payload.bin", Server.Url("/echo"));
         var fromStdin = await (Cli.Piped with { Stdin = payload }).RunAsync("send", "--data-binary", "@-", Server.Url("/echo"));

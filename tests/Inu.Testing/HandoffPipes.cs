@@ -51,7 +51,7 @@ public static class HandoffPipes
             int read;
             while ((read = await pipe.ReadAsync(buffer, timeout.Token)) > 0)
             {
-                answer.Write(buffer, 0, read);
+                await answer.WriteAsync(buffer.AsMemory(0, read), timeout.Token);
 
                 // Close once an answer line is complete, as the real client does, so the listener moves on.
                 if (buffer[read - 1] == (byte)'\n')

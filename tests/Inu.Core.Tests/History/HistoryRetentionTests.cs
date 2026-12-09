@@ -99,11 +99,11 @@ public sealed class HistoryRetentionTests
         }
 
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Join(directory, "history.db")};Pooling=False");
-        connection.Open();
+        await connection.OpenAsync(Token);
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT (SELECT COUNT(*) FROM blobs), (SELECT entry_count FROM totals), (SELECT stored_bytes FROM totals), (SELECT SUM(size_bytes) FROM blobs) + (SELECT SUM(record_bytes) FROM entries)";
-        using var reader = command.ExecuteReader();
-        reader.Read();
+        using var reader = await command.ExecuteReaderAsync(Token);
+        await reader.ReadAsync(Token);
 
         Assert.Equal(1, reader.GetInt64(0));
         Assert.Equal(1, reader.GetInt64(1));

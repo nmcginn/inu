@@ -212,7 +212,7 @@ public sealed class BodyOutputTests(ServerFixture fixture)
 
         Assert.Equal(0, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
-        Assert.Equal(body, File.ReadAllBytes(Path.Combine(directory, "dog.png")));
+        Assert.Equal(body, await File.ReadAllBytesAsync(Path.Combine(directory, "dog.png"), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class BodyOutputTests(ServerFixture fixture)
 
         await (Cli.Terminal with { WorkingDirectory = directory }).RunAsync("send", "-o", "body.json", Server.Url(path));
 
-        Assert.Equal(body, File.ReadAllBytes(Path.Combine(directory, "body.json")));
+        Assert.Equal(body, await File.ReadAllBytesAsync(Path.Combine(directory, "body.json"), TestContext.Current.CancellationToken));
     }
 
     [Fact]

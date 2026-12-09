@@ -115,7 +115,7 @@ public sealed class CollectionChangeTests
         var root = CopyFixture("orders-api");
         var collection = await OpenAsync(root);
 
-        File.WriteAllBytes(Path.Join(root, "forms/data/avatar.bin"), [0x89, 0x50, 0x4E, 0x47, 1, 2, 3]);
+        await File.WriteAllBytesAsync(Path.Join(root, "forms/data/avatar.bin"), [0x89, 0x50, 0x4E, 0x47, 1, 2, 3], Token);
 
         Assert.True(Changed(collection));
         var reread = await ReopenAsync(collection);

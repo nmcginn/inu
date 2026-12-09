@@ -112,7 +112,7 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         var saved = await (Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root }).RunAsync("save", id, "--to", "api/IPv6");
 
         Assert.True(saved.ExitCode == 0 && saved.StderrBytes.Length == 0, saved.ToString());
-        Assert.Contains($"  url: http://[::1]:{Server.Ipv6Port}/echo?q=犬\n", File.ReadAllText(Path.Join(root, "api", "IPv6.yml")), StringComparison.Ordinal);
+        Assert.Contains($"  url: http://[::1]:{Server.Ipv6Port}/echo?q=犬\n", await File.ReadAllTextAsync(Path.Join(root, "api", "IPv6.yml"), Token), StringComparison.Ordinal);
         Assert.Equal(echoed, await SendSavedAsync(root, Path.Join(root, "api", "IPv6.yml")));
     }
 
@@ -221,7 +221,7 @@ public sealed class SaveCommandTests(ServerFixture fixture)
 
         Assert.Equal(0, saved.ExitCode);
         var file = Path.Join(root, "api", "Not a form.yml");
-        var text = File.ReadAllText(file);
+        var text = await File.ReadAllTextAsync(file, Token);
         Assert.DoesNotContain("Content-Length", text, StringComparison.Ordinal);
         Assert.Contains("    - name: Content-Type\n      value: application/x-www-form-urlencoded\n  body:\n    type: text\n    data: '{\"name\":\"Ada\"}'\n", text, StringComparison.Ordinal);
         Assert.Equal("inu: note: Its headers go in a different order: Host, User-Agent, Accept, Content-Type, Content-Length.\n", saved.Stderr);
@@ -248,7 +248,7 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         var after = Snapshot(root);
         var added = Path.Join(root, "users", "Echo.yml");
         Assert.Equal(before, after.Where(f => f.Key != added).ToDictionary());
-        Assert.StartsWith("info:\n  name: Echo\n  type: http\n  seq: 4\n\nhttp:\n", File.ReadAllText(added), StringComparison.Ordinal);
+        Assert.StartsWith("info:\n  name: Echo\n  type: http\n  seq: 4\n\nhttp:\n", await File.ReadAllTextAsync(added, Token), StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(Path.Join(root, "users"), "*.tmp"));
     }
 
@@ -311,7 +311,7 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         Assert.Equal(Path.Join(root, "api", "Binary.yml") + "\n", saved.Stdout);
         Assert.Equal($"inu: note: Its body isn't UTF-8 text, so its {body.Length} bytes are saved as {dataFile}, from the collection's root, and the request sends that file.\n", saved.Stderr);
         Assert.Equal(body, await File.ReadAllBytesAsync(Path.Join(root, dataFile), Token));
-        Assert.Contains($"    type: file\n    data:\n      - filePath: {dataFile}\n", File.ReadAllText(Path.Join(root, "api", "Binary.yml")), StringComparison.Ordinal);
+        Assert.Contains($"    type: file\n    data:\n      - filePath: {dataFile}\n", await File.ReadAllTextAsync(Path.Join(root, "api", "Binary.yml"), Token), StringComparison.Ordinal);
         Assert.Equal(echoed, await SendSavedAsync(root, Path.Join(root, "api", "Binary.yml")));
     }
 

@@ -47,7 +47,7 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
     /// <see cref="WriteAsync"/> without yielding to the dispatcher, for a test that must not let a
     /// queued check run between the write and its next step.
     /// </summary>
-    private static void Write(string root, string relative, string text)
+    private static void WriteWithoutYielding(string root, string relative, string text)
     {
         var path = Path.Join(root, relative);
         var before = File.GetLastWriteTimeUtc(path);
@@ -403,7 +403,7 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
         // here yields to the dispatcher before SetActive(false), or a queued tick would rightly
         // take the change in while the window is still visible.
         Thread.Sleep(100);
-        Write(root, "health.yml", $"info:\n  name: Health 3\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: {url}\n");
+        WriteWithoutYielding(root, "health.yml", $"info:\n  name: Health 3\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: {url}\n");
         var inFlight = vm.Collections.CheckForChangesAsync();
         vm.Collections.SetActive(false);
         await inFlight;
@@ -430,7 +430,7 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
         files.HoldNextListingOf(Path.Join(root, "users"));
         var running = vm.Collections.CheckForChangesAsync();
         await WaitUntilAsync(() => files.IsHolding, because: "the running check to list the files");
-        Write(root, "users/get-user.yml", GetUser(url, "Get user", "v2"));
+        WriteWithoutYielding(root, "users/get-user.yml", GetUser(url, "Get user", "v2"));
         var asked = vm.Collections.CheckForChangesAsync();
         Assert.False(asked.IsCompleted);
         files.Release();
@@ -451,7 +451,7 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
         files.HoldNextListingOf(Path.Join(root, "users"));
         var running = vm.Collections.CheckForChangesAsync();
         await WaitUntilAsync(() => files.IsHolding, because: "the running check to list the files");
-        Write(root, "users/get-user.yml", GetUser(url, "Get user", "v2"));
+        WriteWithoutYielding(root, "users/get-user.yml", GetUser(url, "Get user", "v2"));
         var asked = vm.Collections.CheckForChangesAsync();
         vm.Collections.SetActive(false);
         files.Release();

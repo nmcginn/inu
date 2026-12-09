@@ -41,7 +41,7 @@ public sealed partial class RequestTabView : UserControl
     /// Pastes through the view-model, which keeps text too large to edit out of the editor; anything
     /// else is pasted as AvaloniaEdit would paste it.
     /// </summary>
-    private async void OnBodyKeyDown(object? sender, KeyEventArgs e)
+    private void OnBodyKeyDown(object? sender, KeyEventArgs e)
     {
         var top = TopLevel.GetTopLevel(this);
         var gestures = this.GetPlatformSettings()?.HotkeyConfiguration.Paste;
@@ -50,7 +50,13 @@ public sealed partial class RequestTabView : UserControl
             return;
         }
 
+        // Before the clipboard is read, so AvaloniaEdit's own paste never sees the key.
         e.Handled = true;
+        UiWork.Start(() => PasteAsync(tab, clipboard));
+    }
+
+    private async Task PasteAsync(RequestTabViewModel tab, IClipboard clipboard)
+    {
         var text = await clipboard.TryGetTextAsync().ConfigureAwait(true);
         if (string.IsNullOrEmpty(text))
         {

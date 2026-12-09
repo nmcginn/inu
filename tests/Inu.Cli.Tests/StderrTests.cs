@@ -87,7 +87,7 @@ public sealed class StderrTests(ServerFixture fixture)
         using var compressed = new MemoryStream();
         using (var gzip = new System.IO.Compression.GZipStream(compressed, System.IO.Compression.CompressionLevel.Optimal))
         {
-            gzip.Write(System.Text.Encoding.ASCII.GetBytes(payload));
+            await gzip.WriteAsync(System.Text.Encoding.ASCII.GetBytes(payload), TestContext.Current.CancellationToken);
         }
 
         Server.RouteBytes("/stderr/gzip", compressed.ToArray(), ("Content-Encoding", "gzip"));

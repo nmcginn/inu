@@ -245,7 +245,7 @@ public sealed class ResponsePaneTests(ServerFixture fixture)
         using var compressed = new MemoryStream();
         using (var gzip = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
         {
-            gzip.Write(json);
+            await gzip.WriteAsync(json, Token);
         }
 
         fixture.Server.RouteBytes("/pane-save-json", compressed.ToArray(), ("Content-Type", "application/json"), ("Content-Encoding", "gzip"), ("Content-Disposition", "attachment; filename=\"data.json\""));
@@ -321,7 +321,7 @@ public sealed class ResponsePaneTests(ServerFixture fixture)
         tab.Url = fixture.Server.Url(path);
         await tab.SendAsync();
         window.UpdateLayout();
-        window.Closed += async (_, _) => await vm.DisposeAsync();
+        window.Closed += (_, _) => UiWork.Start(() => vm.DisposeAsync().AsTask());
         return (window, tab);
     }
 

@@ -24,17 +24,19 @@ internal static class FootprintProbe
 
     public static void Attach(Window window, MainWindowViewModel viewModel, IClassicDesktopStyleApplicationLifetime desktop)
     {
-        window.Opened += async (_, _) =>
-        {
-            await NextFramesRenderedAsync(window);
-            // Interactive: the first frame is on screen and the UI thread has nothing queued
-            // ahead of input. Background is below input and rendering.
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Say("ready");
+        window.Opened += (_, _) => UiWork.Start(() => ReportReadyAsync(window, viewModel, desktop));
+    }
 
-            var commands = new Thread(() => ReadCommands(window, viewModel, desktop)) { IsBackground = true, Name = "footprint commands" };
-            commands.Start();
-        };
+    private static async Task ReportReadyAsync(Window window, MainWindowViewModel viewModel, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        await NextFramesRenderedAsync(window);
+        // Interactive: the first frame is on screen and the UI thread has nothing queued
+        // ahead of input. Background is below input and rendering.
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Say("ready");
+
+        var commands = new Thread(() => ReadCommands(window, viewModel, desktop)) { IsBackground = true, Name = "footprint commands" };
+        commands.Start();
     }
 
     private static void ReadCommands(Window window, MainWindowViewModel viewModel, IClassicDesktopStyleApplicationLifetime desktop)
@@ -46,7 +48,7 @@ internal static class FootprintProbe
             if (line.StartsWith("send ", StringComparison.Ordinal))
             {
                 var url = line["send ".Length..];
-                Dispatcher.UIThread.Post(async () => await SendAndReportAsync(window, viewModel, url));
+                Dispatcher.UIThread.Post(() => UiWork.Start(() => SendAndReportAsync(window, viewModel, url)));
             }
             else if (line == "quit")
             {

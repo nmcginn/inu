@@ -171,7 +171,7 @@ public sealed class ContentDecoderLimitTests
         using var compressed = new MemoryStream();
         using (var gzip = new GZipStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
         {
-            gzip.Write(new byte[10 * 1024 * 1024]);
+            await gzip.WriteAsync(new byte[10 * 1024 * 1024], TestContext.Current.CancellationToken);
         }
 
         var encoded = compressed.ToArray();

@@ -169,7 +169,7 @@ public sealed class SpilledBodyTests : IDisposable
         var bytes = BodyPresenterTests.LargeJson(5 * 1024 * 1024);
         var file = await InFileAsync(bytes);
         using var cancel = new CancellationTokenSource();
-        cancel.Cancel();
+        await cancel.CancelAsync();
 
         Assert.ThrowsAny<OperationCanceledException>(() => BodyPresenter.Present(file, bytes.Length, "application/json", BodyViewOptions.Default, cancel.Token));
     }
