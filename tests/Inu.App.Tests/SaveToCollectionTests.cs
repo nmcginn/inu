@@ -216,7 +216,7 @@ public sealed class SaveToCollectionTests(ServerFixture fixture)
     public async Task A_tab_offers_it_only_once_history_has_its_send_and_never_on_a_collection_s_own_request()
     {
         var root = NewCollection();
-        File.WriteAllText(Path.Join(root, "api", "one.yml"), "info:\n  name: One\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: http://api.test/1\n");
+        await File.WriteAllTextAsync(Path.Join(root, "api", "one.yml"), "info:\n  name: One\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: http://api.test/1\n", Token);
         await using var vm = await StartedWithAsync(Services(), root);
         var tab = vm.SelectedTab!;
         Assert.True(tab.OffersSaveToCollection);
@@ -286,7 +286,7 @@ public sealed class SaveToCollectionTests(ServerFixture fixture)
     public async Task The_suggested_name_is_the_method_and_last_path_segment_and_never_one_the_folder_has()
     {
         var root = NewCollection();
-        File.WriteAllText(Path.Join(root, "api", "GET users.yml"), "info:\n  name: Users\n  type: http\n\nhttp:\n  method: GET\n  url: http://api.test/users\n");
+        await File.WriteAllTextAsync(Path.Join(root, "api", "GET users.yml"), "info:\n  name: Users\n  type: http\n\nhttp:\n  method: GET\n  url: http://api.test/users\n", Token);
         await using var vm = await StartedWithAsync(Services(), root);
         var tab = vm.SelectedTab!;
         fixture.Server.Route("/users", context => context.Response.WriteAsync("[]"));
@@ -339,7 +339,7 @@ public sealed class SaveToCollectionTests(ServerFixture fixture)
         // A .yml typed on the end is the same name.
         panel.Name = "Once.yml";
         Assert.Equal("Saved as api/Once.yml in Saved.", panel.FileHint);
-        File.WriteAllText(Path.Join(root, "api", "Once.yml"), "already here\n");
+        await File.WriteAllTextAsync(Path.Join(root, "api", "Once.yml"), "already here\n", Token);
         await panel.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal($"{Path.Join(root, "api", "Once.yml")} already exists, and saving never replaces a request. Choose another name.", panel.Error);

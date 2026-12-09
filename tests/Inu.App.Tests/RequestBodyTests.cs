@@ -226,7 +226,7 @@ public sealed class RequestBodyTests(ServerFixture fixture)
         var window = new MainWindow { DataContext = vm, Width = 1100, Height = 800 };
         window.Show();
         await vm.StartAsync();
-        window.Closed += async (_, _) => await vm.DisposeAsync();
+        window.Closed += (_, _) => UiWork.Start(() => vm.DisposeAsync().AsTask());
         window.Named<Avalonia.Controls.TabItem>("BodyTab").IsSelected = true;
         window.UpdateLayout();
         var editor = window.Named<TextEditor>("BodyEditor");

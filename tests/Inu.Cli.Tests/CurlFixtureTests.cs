@@ -49,7 +49,7 @@ public sealed class CurlFixtureTests
         {
             foreach (var file in files.EnumerateObject())
             {
-                File.WriteAllBytes(Path.Combine(workingDirectory, file.Name), Encoding.UTF8.GetBytes(file.Value.GetString()!));
+                await File.WriteAllBytesAsync(Path.Combine(workingDirectory, file.Name), Encoding.UTF8.GetBytes(file.Value.GetString()!), TestContext.Current.CancellationToken);
             }
         }
 

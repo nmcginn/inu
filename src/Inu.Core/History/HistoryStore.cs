@@ -176,9 +176,9 @@ public sealed class HistoryStore
                         Url: reader.GetString(4),
                         Host: reader.GetString(5),
                         Outcome: HistoryNames.Outcome(reader.GetString(6)),
-                        StatusCode: reader.IsDBNull(7) ? null : reader.GetInt32(7),
+                        StatusCode: await reader.IsDBNullAsync(7, cancellationToken).ConfigureAwait(false) ? null : reader.GetInt32(7),
                         Total: TimeSpan.FromMilliseconds(reader.GetDouble(8)),
-                        ResponseBodySizeBytes: reader.IsDBNull(9) ? null : reader.GetInt64(9)));
+                        ResponseBodySizeBytes: await reader.IsDBNullAsync(9, cancellationToken).ConfigureAwait(false) ? null : reader.GetInt64(9)));
                 }
             }
 
@@ -223,7 +223,7 @@ public sealed class HistoryStore
                 startedAt = DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1));
                 source = HistoryNames.Source(reader.GetString(2));
                 outcome = HistoryNames.Outcome(reader.GetString(3));
-                error = reader.IsDBNull(4) ? null : reader.GetString(4);
+                error = await reader.IsDBNullAsync(4, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(4);
                 detailText = reader.GetString(5);
             }
 
@@ -241,7 +241,7 @@ public sealed class HistoryStore
                         var hash = reader.GetString(0);
                         if (reader.GetInt64(1) == 0)
                         {
-                            blobs[hash] = reader.IsDBNull(2) ? MessageBody.Empty : MessageBody.FromBytes((byte[])reader.GetValue(2));
+                            blobs[hash] = await reader.IsDBNullAsync(2, cancellationToken).ConfigureAwait(false) ? MessageBody.Empty : MessageBody.FromBytes((byte[])reader.GetValue(2));
                         }
                         else if (reader.GetInt64(3) <= _options.MemoryBodyLimitBytes)
                         {

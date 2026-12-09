@@ -235,11 +235,11 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
         await Store(directory).SaveAsync(Record());
 
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Join(directory, "history.db")};Pooling=False");
-        connection.Open();
+        await connection.OpenAsync(Token);
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA journal_mode";
 
-        Assert.Equal("wal", command.ExecuteScalar());
+        Assert.Equal("wal", await command.ExecuteScalarAsync(Token));
     }
 
     [Fact]
@@ -324,7 +324,7 @@ public sealed class HistoryRoundTripTests(ServerFixture fixture)
         await store.SaveAsync(Record(responseBody: large));
         var file = Assert.Single(BodyFiles(directory));
         Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(large)), Path.GetFileName(file));
-        Assert.Equal(large, File.ReadAllBytes(file));
+        Assert.Equal(large, await File.ReadAllBytesAsync(file, Token));
     }
 
     [Fact]

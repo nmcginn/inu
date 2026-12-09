@@ -74,13 +74,13 @@ public sealed class CollectionEditorTests
         return (value.Start.Offset, value.EndOffset);
     }
 
-    public static TheoryData<string, string> EveryFixtureRequest()
+    public static async Task<TheoryData<string, string>> EveryFixtureRequest()
     {
         var data = new TheoryData<string, string>();
         foreach (var collection in new[] { "orders-api", "hand-edited", "saved" })
         {
             var root = Path.Combine(OpenCollectionTests.Fixtures, collection);
-            var tree = CollectionFormats.OpenAsync(root, Disk, CancellationToken.None).GetAwaiter().GetResult().Collection!;
+            var tree = (await CollectionFormats.OpenAsync(root, Disk, CancellationToken.None)).Collection!;
             foreach (var request in All(tree.Root).OfType<CollectionRequest>())
             {
                 data.Add(collection, Relative(root, request.Path));

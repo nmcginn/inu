@@ -119,7 +119,7 @@ public sealed class JsonOutputTests(ServerFixture fixture)
         var run = await (Cli.Piped with { WorkingDirectory = directory }).RunAsync("send", "--json-result", "-o", "echo.txt", Server.Url("/echo"));
 
         Assert.Equal(0, run.ExitCode);
-        Assert.StartsWith("GET /echo HTTP/1.1\r\n", File.ReadAllText(Path.Combine(directory, "echo.txt")), StringComparison.Ordinal);
+        Assert.StartsWith("GET /echo HTTP/1.1\r\n", await File.ReadAllTextAsync(Path.Combine(directory, "echo.txt"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
         using var json = JsonDocument.Parse(run.StdoutBytes);
         Assert.Equal(200, json.RootElement.GetProperty("statusCode").GetInt32());
     }

@@ -1,0 +1,49 @@
+is_global = true
+
+# The third-party analyzer rules every project builds under (decision 115). Each package's rules are
+# all off, and only the ones listed as errors below are on: each catches a bug class this codebase
+# can actually have, and none is a matter of style, which the SDK's code-style rules already cover
+# (EnforceCodeStyleInBuild). A rule is added here deliberately, with its findings fixed in the same
+# change, never by turning a package's defaults back on.
+
+# Async correctness (Microsoft.VisualStudio.Threading.Analyzers).
+# Sync-over-async: .Result, .Wait(), and GetAwaiter().GetResult() on an unfinished task (CLAUDE.md).
+dotnet_diagnostic.VSTHRD002.severity = error
+# async void methods: an exception they don't catch ends the process, the GUI included.
+dotnet_diagnostic.VSTHRD100.severity = error
+# An async lambda given where a void delegate is expected: the same, as a lambda.
+dotnet_diagnostic.VSTHRD101.severity = error
+# A blocking call inside an async method that has an async version.
+dotnet_diagnostic.VSTHRD103.severity = error
+
+# Async correctness (Meziantou.Analyzer; MeziantouAnalysisMode=None turns the rest off).
+# An async method passed where a void delegate is expected, as a method group.
+dotnet_diagnostic.MA0147.severity = error
+
+# The rest of Microsoft.VisualStudio.Threading.Analyzers, which has no switch of its own. Most of its
+# rules are for JoinableTaskFactory, which INU doesn't use.
+dotnet_diagnostic.VSTHRD001.severity = none
+dotnet_diagnostic.VSTHRD003.severity = none
+dotnet_diagnostic.VSTHRD004.severity = none
+dotnet_diagnostic.VSTHRD010.severity = none
+dotnet_diagnostic.VSTHRD011.severity = none
+dotnet_diagnostic.VSTHRD012.severity = none
+dotnet_diagnostic.VSTHRD013.severity = none
+dotnet_diagnostic.VSTHRD102.severity = none
+dotnet_diagnostic.VSTHRD104.severity = none
+dotnet_diagnostic.VSTHRD105.severity = none
+dotnet_diagnostic.VSTHRD106.severity = none
+dotnet_diagnostic.VSTHRD107.severity = none
+dotnet_diagnostic.VSTHRD108.severity = none
+dotnet_diagnostic.VSTHRD109.severity = none
+dotnet_diagnostic.VSTHRD110.severity = none
+dotnet_diagnostic.VSTHRD111.severity = none
+dotnet_diagnostic.VSTHRD112.severity = none
+dotnet_diagnostic.VSTHRD113.severity = none
+dotnet_diagnostic.VSTHRD114.severity = none
+dotnet_diagnostic.VSTHRD115.severity = none
+dotnet_diagnostic.VSTHRD116.severity = none
+dotnet_diagnostic.VSTHRD117.severity = none
+dotnet_diagnostic.VSTHRD200.severity = none
+dotnet_diagnostic.VSTHRD201.severity = none
+dotnet_diagnostic.VSTHRD202.severity = none

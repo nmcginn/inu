@@ -174,11 +174,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     /// <summary>On the listener's thread: an id from <c>inu open</c>, opened on the UI thread.</summary>
     private void OnHandedOff(string id) =>
-        Dispatcher.UIThread.Post(async () =>
+        Dispatcher.UIThread.Post(() => UiWork.Start(() =>
         {
             ActivationRequested?.Invoke(this, EventArgs.Empty);
-            await OpenHistoryIdAsync(id).ConfigureAwait(true);
-        });
+            return OpenHistoryIdAsync(id);
+        }));
 
     public async Task<HistorySaveResult?> SaveAsync(HistoryRecord record)
     {

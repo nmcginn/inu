@@ -58,16 +58,18 @@ internal static class HistoryCommand
             {
                 var json = Json(listed.Entries);
                 var color = host.StdoutSupportsColor && string.IsNullOrEmpty(host.GetEnvironmentVariable("NO_COLOR")) && host.GetEnvironmentVariable("TERM") != "dumb";
+                // Not cancellable: the list is already read, and a Ctrl+C here has nowhere to land
+                // (only a send turns it into exit 130), so it ends the write as it always has.
                 if (host.StdoutIsTerminal && JsonPrettyPrinter.TryFormat(json, color, out var pretty))
                 {
-                    host.Stdout.Write(pretty.WrittenSpan);
+                    await host.Stdout.WriteAsync(pretty.WrittenMemory, CancellationToken.None).ConfigureAwait(false);
                 }
                 else
                 {
-                    host.Stdout.Write(json);
+                    await host.Stdout.WriteAsync(json, CancellationToken.None).ConfigureAwait(false);
                 }
 
-                host.Stdout.Flush();
+                await host.Stdout.FlushAsync(CancellationToken.None).ConfigureAwait(false);
             }
             else if (host.StdoutIsTerminal)
             {

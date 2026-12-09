@@ -19,8 +19,8 @@ public sealed partial class App : Application
             var window = new MainWindow { DataContext = viewModel };
 
             // Settings and history load after the window is up, so neither delays it (PLAN §4.9).
-            window.Opened += async (_, _) => await viewModel.StartAsync(StartupArguments.OpenId(desktop.Args));
-            desktop.ShutdownRequested += async (_, _) => await viewModel.DisposeAsync();
+            window.Opened += (_, _) => UiWork.Start(() => viewModel.StartAsync(StartupArguments.OpenId(desktop.Args)));
+            desktop.ShutdownRequested += new ShutdownAfterCleanup(viewModel.DisposeAsync, () => desktop.Shutdown()).OnShutdownRequested;
             desktop.MainWindow = window;
 
             // Only for the footprint harness (decision 73); the window is the same either way.

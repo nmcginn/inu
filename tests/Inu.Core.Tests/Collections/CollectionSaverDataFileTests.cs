@@ -65,7 +65,7 @@ public sealed class CollectionSaverDataFileTests
         Assert.True(saved.Saved, saved.Error);
         Assert.Equal(["api/Upload.yml", "data/Upload.png", "opencollection.yml"], FilesIn(root));
         Assert.Equal(Png, await File.ReadAllBytesAsync(Path.Join(root, "data", "Upload.png"), Token));
-        Assert.Contains("  body:\n    type: file\n    data:\n      - filePath: data/Upload.png\n        contentType: image/png\n        selected: true\n", File.ReadAllText(saved.FilePath!), StringComparison.Ordinal);
+        Assert.Contains("  body:\n    type: file\n    data:\n      - filePath: data/Upload.png\n        contentType: image/png\n        selected: true\n", await File.ReadAllTextAsync(saved.FilePath!, Token), StringComparison.Ordinal);
         Assert.Equal(["Its body isn't UTF-8 text, so its 10 bytes are saved as data/Upload.png, from the collection's root, and the request sends that file."], saved.Notes);
         var prepared = await PrepareAsync(root, "api/Upload.yml");
         Assert.Equal(Png, prepared.Body.ToArray());
@@ -79,12 +79,12 @@ public sealed class CollectionSaverDataFileTests
         byte[] other = [0xFF, 0xFE, 0x00, 0x01];
         var first = await CollectionSaver.SaveHistoryEntryAsync(await EntryAsync(Png, new HttpHeader("Content-Type", "image/png")), Path.Join(root, "api"), "Upload", Disk, Token);
         // Another case on a case-sensitive disk is still the same name where the collection is checked out on Windows or macOS.
-        File.WriteAllBytes(Path.Join(root, "data", "upload 2.png"), [1]);
+        await File.WriteAllBytesAsync(Path.Join(root, "data", "upload 2.png"), [1], Token);
 
         var second = await CollectionSaver.SaveHistoryEntryAsync(await EntryAsync(other, new HttpHeader("Content-Type", "image/png")), Path.Join(root, "other"), "Upload", Disk, Token);
 
         Assert.True(first.Saved && second.Saved, first.Error ?? second.Error);
-        Assert.Contains("filePath: data/Upload 3.png\n", File.ReadAllText(second.FilePath!), StringComparison.Ordinal);
+        Assert.Contains("filePath: data/Upload 3.png\n", await File.ReadAllTextAsync(second.FilePath!, Token), StringComparison.Ordinal);
         Assert.Equal(Png, (await PrepareAsync(root, "api/Upload.yml")).Body.ToArray());
         Assert.Equal(other, (await PrepareAsync(root, "other/Upload.yml")).Body.ToArray());
         Assert.Equal([1], await File.ReadAllBytesAsync(Path.Join(root, "data", "upload 2.png"), Token));
@@ -131,7 +131,7 @@ public sealed class CollectionSaverDataFileTests
         var saved = await CollectionSaver.SaveHistoryEntryAsync(await EntryAsync(gzip, new HttpHeader("Content-Type", sentType)), Path.Join(root, "api"), "Body", Disk, Token);
 
         Assert.True(saved.Saved, saved.Error);
-        Assert.Contains($"      - filePath: data/{file}\n        contentType: {contentType}\n", File.ReadAllText(saved.FilePath!), StringComparison.Ordinal);
+        Assert.Contains($"      - filePath: data/{file}\n        contentType: {contentType}\n", await File.ReadAllTextAsync(saved.FilePath!, Token), StringComparison.Ordinal);
         Assert.Equal(gzip, (await PrepareAsync(root, "api/Body.yml")).Body.ToArray());
     }
 
@@ -143,7 +143,7 @@ public sealed class CollectionSaverDataFileTests
         var saved = await CollectionSaver.SaveHistoryEntryAsync(await EntryAsync(Png), Path.Join(root, "api"), "Bare", Disk, Token);
 
         Assert.True(saved.Saved, saved.Error);
-        Assert.Contains("      - filePath: data/Bare.bin\n        contentType: \"\"\n        selected: true\n", File.ReadAllText(saved.FilePath!), StringComparison.Ordinal);
+        Assert.Contains("      - filePath: data/Bare.bin\n        contentType: \"\"\n        selected: true\n", await File.ReadAllTextAsync(saved.FilePath!, Token), StringComparison.Ordinal);
         Assert.Contains("It sends Content-Type, which INU adds to every collection request; the request sent went without it.", saved.Notes);
     }
 
@@ -152,7 +152,7 @@ public sealed class CollectionSaverDataFileTests
     {
         var root = NewCollection();
         Directory.CreateDirectory(Path.Join(root, "data"));
-        File.WriteAllBytes(Path.Join(root, "data", "avatar.bin"), [7]);
+        await File.WriteAllBytesAsync(Path.Join(root, "data", "avatar.bin"), [7], Token);
 
         var saved = await CollectionSaver.SaveHistoryEntryAsync(await EntryAsync(Png, new HttpHeader("Content-Type", "image/png")), Path.Join(root, "api"), "Upload", Disk, Token);
 
@@ -207,14 +207,14 @@ public sealed class CollectionSaverDataFileTests
     public async Task A_file_called_data_at_the_root_is_reported_and_left_alone()
     {
         var root = NewCollection();
-        File.WriteAllText(Path.Join(root, "data"), "notes\n");
+        await File.WriteAllTextAsync(Path.Join(root, "data"), "notes\n", Token);
 
         var saved = await CollectionSaver.SaveHistoryEntryAsync(await EntryAsync(Png, new HttpHeader("Content-Type", "image/png")), Path.Join(root, "api"), "Upload", Disk, Token);
 
         Assert.False(saved.Saved);
         Assert.StartsWith($"couldn't make the folder {Path.Join(root, "data")} for the request's body, which isn't text: ", saved.Error, StringComparison.Ordinal);
         Assert.Equal(["data", "opencollection.yml"], FilesIn(root));
-        Assert.Equal("notes\n", File.ReadAllText(Path.Join(root, "data")));
+        Assert.Equal("notes\n", await File.ReadAllTextAsync(Path.Join(root, "data"), Token));
     }
 
     [Fact]

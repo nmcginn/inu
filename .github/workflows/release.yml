@@ -1,11 +1,11 @@
 name: release
 
 # Decision 72: the release build for one platform, on that platform, because NativeAOT can't build
-# for another operating system. Called by ci.yml (Linux and Windows, every pull request) and
-# macos.yml (the Intel Mac, decisions 93 and 113). Off Linux it runs the test suite first, where Linux can't
-# stand in for it; then it builds both binaries with zero AOT warnings, lays them out as an install,
-# measures them against PLAN §4.9 and the committed baseline, and attaches the archive and the
-# reports to the run. Unsigned (decision 44).
+# for another operating system. Called by ci.yml: Linux on every run, Windows on master and by hand
+# (decision 116). Off Linux it runs the test suite first, where Linux can't stand in for it; then
+# it builds both binaries with zero AOT warnings, lays them out as an install, measures them against
+# PLAN §4.9 and the committed baseline, and attaches the archive and the reports to the run.
+# Unsigned (decision 44).
 #
 # What fails the job (decision 93): the build, a functional test, an AOT warning, packaging, and a
 # packaged app that can't be measured at all. What only reports: every timing, the performance
