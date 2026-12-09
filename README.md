@@ -15,7 +15,7 @@ Fire a request from your terminal with the curl flags you already know (`inu sen
 
 ## Installing a build
 
-There are no releases yet. CI attaches unsigned builds to each run's summary page, under **Artifacts**: `inu-win-x64` from every [CI](https://github.com/nmcginn/inu/actions/workflows/ci.yml?query=branch%3Amaster) run, and `inu-osx-arm64` and `inu-osx-x64` from every [macOS](https://github.com/nmcginn/inu/actions/workflows/macos.yml?query=branch%3Amaster) run on `master`. Each holds the desktop app with the `inu` CLI beside it.
+There are no releases yet. CI attaches unsigned builds to each run's summary page, under **Artifacts**: `inu-win-x64` from every [CI](https://github.com/nmcginn/inu/actions/workflows/ci.yml?query=branch%3Amaster) run, and `inu-osx-x64` from every [macOS](https://github.com/nmcginn/inu/actions/workflows/macos.yml?query=branch%3Amaster) run on `master`. Each holds the desktop app with the `inu` CLI beside it. CI doesn't build for Apple silicon; `make package RID=osx-arm64` on a Mac does.
 
 **Windows.** Unzip `inu-<version>-win-x64.zip` wherever you keep tools; you get `INU\INU.exe` and `INU\bin\inu.exe`. Add `INU\bin` to your `PATH` for `inu`, and keep it inside `INU`: `inu open` starts the app from the folder above its own. The files aren't signed, so SmartScreen may stop the first launch: choose **More info**, then **Run anyway**. Right-clicking the zip and ticking **Unblock** in its properties before unzipping avoids that.
 

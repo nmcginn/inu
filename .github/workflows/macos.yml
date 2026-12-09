@@ -1,8 +1,8 @@
 name: macOS
 
-# Both Macs' release builds and test suites (release.yml), off the pull-request path (decision 93).
-# GitHub's macOS runners can queue for a quarter of an hour, and an Apple silicon job queued that
-# long and was cancelled without ever starting in about one run in four. Runs:
+# The Intel Mac's release build and test suite (release.yml), off the pull-request path (decision
+# 93). Apple silicon isn't run here: its runners queued too often, and it is built and tested on the
+# maintainer's Mac mini instead (decision 113). Runs:
 #   - on every push to master, so a macOS-only failure shows within a day of the merge;
 #   - by hand from the Actions tab (workflow_dispatch), on any branch;
 #   - on a pull request labelled `macos`, for a change to code that differs on macOS (launching and
@@ -38,9 +38,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Pinned rather than macos-latest, the label whose jobs sat unstarted (decision 93).
-          - { rid: osx-arm64, os: macos-15 }
-          - { rid: osx-x64, os: macos-15-intel }
+          # Pinned rather than macos-latest (decision 93), on macOS 26 (decision 113).
+          - { rid: osx-x64, os: macos-26-intel }
     uses: ./.github/workflows/release.yml
     with:
       rid: ${{ matrix.rid }}
