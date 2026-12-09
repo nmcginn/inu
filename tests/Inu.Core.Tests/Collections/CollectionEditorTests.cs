@@ -69,7 +69,7 @@ public sealed class CollectionEditorTests
     /// <summary>The name's text in the file as written, from the value's start to its end.</summary>
     private static (int Start, int End) NameSpan(CollectionRequest request)
     {
-        var info = (YamlMapping)((YamlMapping)request.File.Document.Root)["info"]!;
+        var info = (YamlMapping)((YamlMapping)request.File.Document!.Root)["info"]!;
         var value = info["name"]!;
         return (value.Start.Offset, value.EndOffset);
     }
@@ -97,7 +97,7 @@ public sealed class CollectionEditorTests
         var root = CopyFixture(fixture);
         var collection = await OpenAsync(root);
         var request = Request(collection, file);
-        var original = request.File.Document.Source;
+        var original = request.File.Source;
         var originalName = request.Name;
         var (start, end) = NameSpan(request);
         var before = Snapshot(root);
@@ -172,7 +172,7 @@ public sealed class CollectionEditorTests
         Assert.Equal("Fetch user", reread.Name);
         Assert.Equal(
             Encoding.UTF8.GetString(before["users/get-user.yml"]).Replace("name: Get user", "name: Fetch user", StringComparison.Ordinal),
-            reread.File.Document.Source);
+            reread.File.Source);
         Assert.False(File.Exists(Path.Join(root, "users", "Get user.yml")));
         Assert.Empty(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories));
     }

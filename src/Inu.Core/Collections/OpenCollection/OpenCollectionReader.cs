@@ -68,7 +68,7 @@ internal sealed class OpenCollectionReader
         }
     }
 
-    private CollectionFile File() => new() { Path = _path, Document = _document, UnknownBlocks = [.. _unknown.OrderBy(u => u.Line)] };
+    private CollectionFile File() => new() { Path = _path, Source = _document.Source, Document = _document, UnknownBlocks = [.. _unknown.OrderBy(u => u.Line)] };
 
     private CollectionRequest Request(YamlMapping root)
     {
@@ -376,9 +376,3 @@ internal sealed class OpenCollectionReader
         public YamlNode At { get; } = at;
     }
 }
-
-/// <summary>What a <c>folder.yml</c> says.</summary>
-internal sealed record FolderSettings(string? Name, double? Seq, CollectionDefaults Defaults, CollectionFile File);
-
-/// <summary>What <c>opencollection.yml</c> says.</summary>
-internal sealed record CollectionSettings(string Name, string? Version, CollectionDefaults Defaults, IReadOnlyList<string> Ignore, CollectionFile File);

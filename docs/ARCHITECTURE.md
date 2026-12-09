@@ -78,11 +78,14 @@ src/
       HistoryLocation.cs    #     the platform data directory
       HistoryIds.cs         #     what an id looks like (1 to 32 of 0-9a-f), checked before an id from outside is used
       HistoryRecord.cs, HistoryEntry.cs, HistoryQueries.cs, HistoryStoreOptions.cs, HistoryNames.cs
-    Collections/            #   Bruno collections (decisions 43, 82, 83):
-      ICollectionFormat.cs  #     a format on disk, and CollectionFormats: open a directory in whichever it's in; whether
-                            #     an open one's files changed, listing them and reading none, and reading it again
-                            #     with every unchanged request taken from the last read (decision 96)
-      CollectionModel.cs    #     CollectionTree, folders, requests, broken files with file/line/column, unknown blocks;
+    Collections/            #   Bruno collections (decisions 43, 82, 83, 118):
+      ICollectionFormat.cs  #     a format on disk, and CollectionFormats: open a directory in whichever it's in (YAML,
+                            #     then .bru); whether an open one's files changed, listing them and reading none, and
+                            #     reading it again with every unchanged request taken from the last read (decision 96)
+      DirectoryLayout.cs    #     the walk both formats share, as Bruno's CLI walks: folders, requests, the ignore list,
+                            #     Bruno's order, broken files as rows, snapshots and reading again (82, 96, 118)
+      CollectionModel.cs    #     CollectionTree (and why INU won't write it, 118), folders, requests, broken files with
+                            #     file/line/column, unknown blocks; every file's text kept exactly;
                             #     CollectionSnapshot, every file's stamp as listed before it was read (decision 96)
       CollectionRequestPreparer.cs  # a request and its folders -> PreparedRequest: rows, body bytes, options, notes;
                             #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it; whether two
@@ -111,7 +114,11 @@ src/
                             #     OpenCollectionWriter (a new request file, laid out as Bruno lays it out), and
                             #     OpenCollectionEdits (info.name and info.seq, and a tab's edits, set in a file's own
                             #     text: values in place, list rows aligned and changed one by one, the rest kept, 117)
-                            #   (planned: .bru M15, variables M10, GraphQL schema logic M12)
+      Bru/                  #     classic .bru, read only (decision 118): BruParser, @usebruno/lang 0.42.0's grammars
+                            #     by hand, located errors; BruReader, blocks into the model as filestore 0.15.0 reads
+                            #     them; BruFormat, bruno.json and collection.bru at the root; JsText, JavaScript's
+                            #     trim, Number(), and parseInt
+                            #   (planned: writing .bru M23, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
     CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working and temporary
@@ -228,8 +235,8 @@ bench/
   footprint/<rid>.json      # the committed baselines, one per platform CI builds (decision 73)
 fixtures/
   curl/                     # argv per shell (bash, pwsh 7.3, Windows PowerShell 5.1, cmd) -> expected request; README.md
-  bruno/                    # OpenCollection YAML collections pinned to Bruno's Nov 2026 serializer: Bruno's own shape,
-                            # hand-edited, broken, a broken root, a .bru one, and the files INU writes (saved/);
+  bruno/                    # Bruno collections pinned to Bruno's Nov 2026 serializer, in YAML and in .bru (bru-*):
+                            # Bruno's own shape, hand-edited, broken, a broken root, and the files INU writes (saved/);
                             # checked out byte for byte; README.md
 ```
 
@@ -265,7 +272,7 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **`inu open` handoff:** a real pipe per test (`HandoffPipes.UniqueEndpoint`, never the user's own): ids delivered and acknowledged, malformed and oversized messages dropped with the listener still answering, a silent client timed out, a stuck GUI reported, a second listener refused, a stale socket file replaced; the CLI in-process with the launch recorded, each platform's launch command built on every platform, and a stand-in script started for real on macOS and Linux; the GUI headless, with the entry opened in a selected tab and a minimised window restored.
-- **Collections:** every collection in `fixtures/bruno` opens, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte. Written files (M9): the writer against Bruno's own output and `fixtures/bruno/saved`, every string in an awkward corpus read back as itself, and `inu save` entries sent to `/echo` and compared byte for byte with the original send. Edited in place (decision 117): every Bruno-written fixture request edited in every field, saved, read back as edited, and saved back to its original, byte for byte; hand-edited fixtures keep their comments, flow style, line endings, and unknown blocks.
+- **Collections:** every collection in `fixtures/bruno` opens, in either format, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte, and every `.bru` request prepares exactly as its YAML twin (M15). Written files (M9): the writer against Bruno's own output and `fixtures/bruno/saved`, every string in an awkward corpus read back as itself, and `inu save` entries sent to `/echo` and compared byte for byte with the original send. Edited in place (decision 117): every Bruno-written fixture request edited in every field, saved, read back as edited, and saved back to its original, byte for byte; hand-edited fixtures keep their comments, flow style, line endings, and unknown blocks.
 - **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry, a 2,000-request collection) under a dispatcher-stall probe and fail, in `make perf`, if the UI thread is blocked past the bar (decisions 62, 80, 93); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.

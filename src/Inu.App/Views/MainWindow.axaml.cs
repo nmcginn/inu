@@ -59,7 +59,12 @@ public sealed partial class MainWindow : Window
                         e.Handled = true;
                         break;
                     case Key.F2:
-                        ViewModel.RenameRequestCommand.Execute(row);
+                        // Not for a request INU can't rename, such as one in a .bru collection (decision 118).
+                        if (ViewModel.RenameRequestCommand.CanExecute(row))
+                        {
+                            ViewModel.RenameRequestCommand.Execute(row);
+                        }
+
                         e.Handled = true;
                         break;
                 }

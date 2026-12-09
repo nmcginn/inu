@@ -1,0 +1,19 @@
+meta {
+  name: ユーザーを取得
+  type: http
+  seq: 1
+}
+
+get {
+  url: http://[::1]:8080/ユーザー/:id?名前=値
+  body: none
+  auth: inherit
+}
+
+params:query {
+  名前: 値
+}
+
+params:path {
+  id: 七
+}

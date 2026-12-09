@@ -1,0 +1,19 @@
+meta {
+  name: Orders stream
+  type: grpc
+  seq: 2
+}
+
+grpc {
+  url: localhost:50051
+  method: /orders.Orders/Stream
+  body: grpc
+  auth: none
+}
+
+body:grpc {
+  name: message 1
+  content: '''
+    {}
+  '''
+}

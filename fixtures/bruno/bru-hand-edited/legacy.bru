@@ -1,0 +1,27 @@
+meta {
+  name: Legacy blocks
+  seq: 2
+  owner: payments
+}
+
+get{
+  url: http://localhost:8080/legacy
+  retry: 3
+}
+
+query {
+  page: 2
+  ~draft: true
+}
+
+headers {
+  X-First: 1
+}
+
+headers {
+  X-Second: 2
+}
+
+body {
+  {"legacy": true}
+}

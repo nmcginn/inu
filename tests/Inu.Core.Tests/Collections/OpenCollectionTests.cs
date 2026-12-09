@@ -172,7 +172,7 @@ public sealed class OpenCollectionTests
 
         // Examples are Bruno's, so they are known, not unknown; their text is still in the document.
         var file = Request(collection, "unknown-keys.yml").File;
-        Assert.Contains("data: '{\"ok\":true}'", file.Document.Source, StringComparison.Ordinal);
+        Assert.Contains("data: '{\"ok\":true}'", file.Source, StringComparison.Ordinal);
 
         var root = collection.File.UnknownBlocks;
         Assert.Equal(["x-owner"], root.Select(u => u.KeyPath));
@@ -189,7 +189,7 @@ public sealed class OpenCollectionTests
 
         var onDisk = await File.ReadAllTextAsync(crlf.Path, Token);
         Assert.Contains("\r\n", onDisk, StringComparison.Ordinal);
-        Assert.Equal(onDisk, crlf.File.Document.Source);
+        Assert.Equal(onDisk, crlf.File.Source);
     }
 
     [Theory]
@@ -208,7 +208,7 @@ public sealed class OpenCollectionTests
         {
             var bytes = await File.ReadAllBytesAsync(file.Path, Token);
             var bom = bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? 3 : 0;
-            Assert.Equal(Encoding.UTF8.GetString(bytes, bom, bytes.Length - bom), file.Document.Source);
+            Assert.Equal(Encoding.UTF8.GetString(bytes, bom, bytes.Length - bom), file.Source);
         }
     }
 
@@ -250,13 +250,11 @@ public sealed class OpenCollectionTests
     }
 
     [Fact]
-    public async Task A_classic_bru_collection_or_a_folder_with_no_collection_says_so_by_name()
+    public async Task A_folder_with_no_collection_says_so_by_name()
     {
-        var bru = await CollectionFormats.OpenAsync(Path.Combine(Fixtures, "classic-bru"), new PhysicalFileSystem(), Token);
         var none = await CollectionFormats.OpenAsync(Path.Combine(Fixtures, "orders-api", "users"), new PhysicalFileSystem(), Token);
 
-        Assert.Contains("classic .bru format", bru.Error, StringComparison.Ordinal);
-        Assert.Contains("has no opencollection.yml", none.Error, StringComparison.Ordinal);
+        Assert.Contains("has no opencollection.yml or bruno.json", none.Error, StringComparison.Ordinal);
     }
 
     [Fact]

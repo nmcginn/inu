@@ -12,9 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, and M17 to M22 are merged, and all of M9 but its last piece. In review: M9's Save, a collection tab that edits the request as its file holds it and saves it back in place (decisions 105, 117), which finishes M9. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M15, reading `.bru` collections (needs only M8, decision 106). Once M9's Save merges, M10 (variables and `inu run`) and M23 (writing `.bru`) can start.
-- Open PRs waiting on review: M9's Save through a collection tab (decision 117). It changes what decisions 95 and 96 did with a moved request's tab and with a folder changed outside INU: those tabs now update in place and keep their edits (decision 117 says how).
+- Current: M0 to M9, M14, and M17 to M22 are merged. In review: M15, reading `.bru` collections (decision 118), read-only until M23. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M24, Bruno's `omitHeaders` (found in M15, a wire difference for YAML and `.bru` alike, and small), then M10 (variables and `inu run`). M23 (writing `.bru`) starts once M15 merges.
+- Open PRs waiting on review: M15, reading `.bru` collections (decision 118).
+- For the maintainer, from M15: `fixtures/bruno/bru-orders-api` is `orders-api` as Bruno writes `.bru`, written by hand from Bruno's serializer source because the session couldn't run Bruno's packages. Opening it in Bruno and saving each request should change nothing on disk (as decision 86 did for YAML); any diff is Bruno's truth.
 - For the maintainer, from M9's Save: a file INU saves is a Bruno file changed in its own text. Saving one of `fixtures/bruno/orders-api`'s requests in INU and opening it in Bruno is the check decision 91 asked for, for an edited file; Bruno's own parameters-and-URL behaviour was read from its source, not seen running (decision 117).
 - For the maintainer, from M9's bodies under `data/` (merged): `fixtures/bruno/saved/` has two requests whose bodies are under `data/`. Opening `saved/` in Bruno is the check decision 107 asked for: whether they send their files, and how Bruno shows `data/`, which holds no requests (Bruno's CLI treats it as an empty folder).
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
@@ -39,15 +40,6 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 ## Open
 
-### M15: Bruno `.bru` collections (read)
-
-- [ ] **Open, browse, and send classic `.bru` collections in the GUI, as YAML collections are.**
-  *Needs:* M8. *Decided (decision 43):* YAML comes first, and `.bru` follows behind the same collection-format interface. *Decided (decision 106):* reading doesn't wait for M9. Writing is M23.
-
-  *Acceptance:*
-  - Every `.bru` fixture collection, pinned to a named Bruno version, parses and round-trips byte for byte, including blocks INU doesn't understand.
-  - Everything M8 accepts for YAML collections holds for `.bru`: errors located by file, line, and column; the sidebar; requests prepared as INU sends them (decision 83); and reloading on external change (decision 96).
-
 ### M23: Bruno `.bru` collections (write)
 
 - [ ] **Create, rename, move, save, and promote history entries into `.bru` collections.**
@@ -55,6 +47,15 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
   *Acceptance:*
   - Everything M9 accepts for YAML collections holds for `.bru`: saving one request changes one file, every fixture round-trips through each edit, and promoted history entries send the same request, with secret headers written as `inu save` writes them for YAML (decisions 92, 104).
+
+### M24: Bruno's `omitHeaders` setting
+
+- [ ] **A request's `settings.omitHeaders` leaves out the default headers it names, as Bruno does, or says so.**
+  *Needs:* M8. Found in M15 (decision 118): Bruno's runtime drops the default headers a request lists in `omitHeaders` (`User-Agent`, `Accept`, `Accept-Encoding`, `Connection`), and both readers know the key but INU sends those rows anyway, without a note. It holds for YAML as much as `.bru`.
+
+  *Acceptance:*
+  - A request listing a header INU adds by default (decision 83) prepares with that row unticked and a note naming the setting; one listing a header the request sets itself keeps it, as Bruno keeps explicit headers.
+  - Both formats, and a collection tab's Save leaves the setting as written.
 
 ### M10: Variables, environments, and `inu run`
 
@@ -105,6 +106,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 ## Done
 
+- M15 Bruno `.bru` collections (read): a hand-written reader pinned to `@usebruno/lang` 0.42.0's grammars, quirks included, and `filestore` 0.15.0's reading (blocks merged in order, the body the method block names, Bruno's coercions); located errors for what Bruno can't read or would drop; `bruno.json` and `collection.bru` at the root, the walk shared with YAML (`DirectoryLayout`), changes outside INU seen; `fixtures/bruno/bru-*`, `orders-api` written as `.bru` and sending exactly as its YAML twin; read-only until M23, every write refused and the window's New, Rename, Move, Save, and "Save to collection" off for it (118).
 - M9 Bruno collections (write), and saving from history: new request files written as Bruno writes them (91); `inu save` and the GUI's "Save to collection", a history entry as it was sent, with every difference said and secret headers as variables (92, 94, 108), and a body that isn't text under the collection's `data/` (107, 112); create, rename, and move, one file each (95); reload on change outside INU (96, 111); a collection tab that edits the request as its file holds it, the rest read-only above, parameters in step with the URL, the body by type, and Ctrl+S saving only what changed, in the file's own text (105, 117).
 - M22 Settings in the history database, and a proxy mode: a `settings` table in `history.db`, one JSON row per setting, schema version unchanged, rows a newer INU added kept, retention never touching it; an earlier `settings.json` moved in once by the GUI (once across two INUs starting together) and deleted, read where it is by the CLI until then; the CLI never writes settings and warns only when keep-full-bodies can't be read; the GUI's proxy as "use the environment", "always use" an address (`no_proxy` still applying), or "never", which history records; the history list no longer reloads on a settings save (100, 109, 110).
 - M18 Proxy support in the GUI: Core's `ProxyEnvironment` resolves both front ends' proxy from the same variables (the same cases run against `inu send` and the GUI); a proxy field in Settings overrides them as `-x` does, recorded in history as "INU's proxy setting"; a history entry is re-sent through the proxy resolved now; a proxy's 407 shows the CLI's words (`ProxyAnswers`); the timing table names the proxy beside the tunnel phase. Also: minimising the window overtakes a collection check in flight, the macOS failure on master (98, 99).

@@ -1,0 +1,17 @@
+meta {
+  name: Users
+  seq: 1
+}
+
+headers {
+  X-Team: payments
+  X-Client: users-folder
+}
+
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
