@@ -15,8 +15,14 @@ public sealed class CollectionTree
     /// <summary>The collection's root directory, as opened.</summary>
     public required string Directory { get; init; }
 
-    /// <summary>The format the files are in, as people know it: "OpenCollection YAML".</summary>
+    /// <summary>The format the files are in, as people know it: "OpenCollection YAML", or "Bruno .bru".</summary>
     public required string FormatName { get; init; }
+
+    /// <summary>
+    /// Why INU won't change this collection's files, for people; <c>null</c> when it will. A
+    /// <c>.bru</c> collection is read and sent, not written, until M23 (decision 118).
+    /// </summary>
+    public string? ReadOnlyReason { get; init; }
 
     public string? Version { get; init; }
 
@@ -26,7 +32,10 @@ public sealed class CollectionTree
     /// <summary>The root folder: the collection directory's own folders and requests.</summary>
     public required CollectionFolder Root { get; init; }
 
-    /// <summary>The collection's own file (<c>opencollection.yml</c>), with what INU didn't understand in it.</summary>
+    /// <summary>
+    /// The collection's own file, with what INU didn't understand in it: <c>opencollection.yml</c>,
+    /// or a <c>.bru</c> collection's <c>collection.bru</c> (its <c>bruno.json</c> when it has none).
+    /// </summary>
     public required CollectionFile File { get; init; }
 
     /// <summary>Every file that couldn't be read, wherever it is in the tree.</summary>
@@ -297,14 +306,21 @@ public sealed record CollectionFileError(string Path, int Line, int Column, stri
 }
 
 /// <summary>
-/// A file as read: its parsed document, whose source is kept exactly, and the blocks in it INU
-/// doesn't understand, kept as written (decision 82). Saving (M9) writes from these.
+/// A file as read: its text, kept exactly, its parsed document when INU can change it, and the
+/// blocks in it INU doesn't understand, kept as written (decisions 82, 118). Saving (M9) writes from these.
 /// </summary>
 public sealed class CollectionFile
 {
     public required string Path { get; init; }
 
-    public required YamlDocument Document { get; init; }
+    /// <summary>The file's text exactly as read, after a byte order mark.</summary>
+    public required string Source { get; init; }
+
+    /// <summary>
+    /// The parsed YAML of a file INU can change in place; <c>null</c> for a format INU only reads
+    /// (<c>.bru</c>, decision 118), whose <see cref="CollectionTree.ReadOnlyReason"/> says so.
+    /// </summary>
+    public YamlDocument? Document { get; init; }
 
     public IReadOnlyList<UnknownBlock> UnknownBlocks { get; init; } = [];
 }

@@ -1,0 +1,21 @@
+meta {
+  name: CRLF line endings
+  type: http
+  seq: 4
+}
+
+put {
+  url: http://localhost:8080/crlf
+  body: json
+  auth: none
+}
+
+headers {
+  X-Line-Endings: crlf
+}
+
+body:json {
+  {
+    "endings": "crlf"
+  }
+}

@@ -1,0 +1,23 @@
+meta {
+  name: Upload raw
+  type: http
+  seq: 3
+}
+
+put {
+  url: http://localhost:8080/raw
+  body: file
+  auth: none
+}
+
+body:file {
+  file: @file(forms/data/avatar.bin) @contentType(image/png)
+  ~file: @file(forms/data/other.bin)
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+}

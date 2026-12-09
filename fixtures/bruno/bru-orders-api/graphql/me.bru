@@ -1,0 +1,33 @@
+meta {
+  name: Me
+  type: graphql
+  seq: 1
+}
+
+post {
+  url: http://localhost:8080/graphql
+  body: graphql
+  auth: none
+}
+
+body:graphql {
+  query Me($first: Int) {
+    me { id name orders(first: $first) { id } }
+  }
+}
+
+body:graphql:vars {
+  {
+    // how many orders
+    "first": 10,
+    "note": "ünïcode \"quoted\" <tag>",
+    "ratio": 1.50
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+}

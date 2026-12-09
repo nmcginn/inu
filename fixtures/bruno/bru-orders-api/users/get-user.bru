@@ -1,0 +1,23 @@
+meta {
+  name: Get user
+  type: http
+  seq: 1
+}
+
+get {
+  url: http://localhost:8080/users/:id/orders/:orderId
+  body: none
+  auth: inherit
+}
+
+params:path {
+  id: 42
+  orderId: 
+}
+
+settings {
+  encodeUrl: true
+  timeout: 2500
+  followRedirects: false
+  maxRedirects: 5
+}

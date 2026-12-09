@@ -1,4 +1,5 @@
 using System.Text;
+using Inu.Core.Collections.Bru;
 using Inu.Core.Collections.OpenCollection;
 using Inu.Core.Collections.Yaml;
 using Inu.Core.Storage;
@@ -64,6 +65,11 @@ public static class CollectionEditor
         ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(fileSystem);
 
+        if (collection.ReadOnlyReason is { } readOnly)
+        {
+            return CollectionEditResult.Failed(readOnly);
+        }
+
         fileName = TrimExtension(fileName);
         if ((DisplayNameProblem(name) ?? FileNameProblem(fileName)) is { } problem)
         {
@@ -118,6 +124,11 @@ public static class CollectionEditor
         ArgumentNullException.ThrowIfNull(fileName);
         ArgumentNullException.ThrowIfNull(fileSystem);
 
+        if (ReadOnly(request) is { } readOnly)
+        {
+            return CollectionEditResult.Failed(readOnly);
+        }
+
         fileName = TrimExtension(fileName);
         if ((DisplayNameProblem(name) ?? FileNameProblem(fileName)) is { } problem)
         {
@@ -145,6 +156,11 @@ public static class CollectionEditor
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(fileSystem);
+
+        if ((collection.ReadOnlyReason ?? ReadOnly(request)) is { } readOnly)
+        {
+            return CollectionEditResult.Failed(readOnly);
+        }
 
         if (!ReferenceEquals(folder.PathFromRoot()[0], collection.Root) || !ReferenceEquals(request.Parent?.PathFromRoot()[0], collection.Root))
         {
@@ -180,6 +196,11 @@ public static class CollectionEditor
             return new CollectionEditResult(request.Path, null);
         }
 
+        if (request.File.Document is not { } document)
+        {
+            return CollectionEditResult.Failed(ReadOnly(request)!);
+        }
+
         if (SaveProblem(request, content) is { } problem)
         {
             return CollectionEditResult.Failed(problem);
@@ -191,7 +212,7 @@ public static class CollectionEditor
             return CollectionEditResult.Failed(readError!);
         }
 
-        var (edited, editError) = OpenCollectionEdits.SetContent(request.File.Document, request.Kind, before, content);
+        var (edited, editError) = OpenCollectionEdits.SetContent(document, request.Kind, before, content);
         if (edited is null)
         {
             return CollectionEditResult.Failed($"{Path.GetFileName(request.Path)} couldn't be saved: {editError}");
@@ -210,6 +231,13 @@ public static class CollectionEditor
 
         return new CollectionEditResult(request.Path, null);
     }
+
+    /// <summary>
+    /// Why INU won't change <paramref name="request"/>'s file, or <c>null</c>: a format INU only
+    /// reads keeps no document to edit (decision 118).
+    /// </summary>
+    private static string? ReadOnly(CollectionRequest request) =>
+        request.File.Document is null ? BruFormat.ReadOnlyReason : null;
 
     /// <summary>Why <paramref name="content"/> can't be written as a request file holds it, or <c>null</c>.</summary>
     private static string? SaveProblem(CollectionRequest request, CollectionRequestContent content)
@@ -262,7 +290,7 @@ public static class CollectionEditor
         string? text = null;
         if (name is not null || seq is not null)
         {
-            var (edited, editError) = OpenCollectionEdits.SetInfo(request.File.Document, name, seq);
+            var (edited, editError) = OpenCollectionEdits.SetInfo(request.File.Document!, name, seq);
             if (edited is null)
             {
                 return CollectionEditResult.Failed($"{source} couldn't be changed: {editError}");
@@ -361,7 +389,7 @@ public static class CollectionEditor
             return (null, false, $"{Path.GetFileName(request.Path)} isn't valid UTF-8 text, so writing it again would change bytes INU can't read. Fix its encoding first (Bruno writes UTF-8).");
         }
 
-        return text == request.File.Document.Source
+        return text == request.File.Source
             ? (text, bom, null)
             : (null, false, $"{Path.GetFileName(request.Path)} has changed on disk since INU read it, so INU left it alone.");
     }

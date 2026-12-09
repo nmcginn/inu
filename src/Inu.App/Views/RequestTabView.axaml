@@ -32,7 +32,7 @@
       <!-- Decision 105: a collection's own request saves its edits back to its file. -->
       <Button x:Name="SaveButton" Grid.Column="3" Content="Save" MinWidth="70" HorizontalContentAlignment="Center"
               Command="{Binding SaveCommand}" IsVisible="{Binding IsCollectionRequest}"
-              ToolTip.Tip="{Binding SaveHint}" />
+              ToolTip.Tip="{Binding SaveHint}" ToolTip.ShowOnDisabled="True" />
     </Grid>
 
     <StackPanel Grid.Row="1">

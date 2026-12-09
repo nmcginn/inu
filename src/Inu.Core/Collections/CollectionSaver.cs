@@ -57,13 +57,18 @@ public static class CollectionSaver
         if (FindCollectionRoot(directory, fileSystem) is not { } root)
         {
             return CollectionSaveResult.Failed(
-                $"{directory} isn't in a Bruno collection: neither it nor a folder above it has an {OpenCollectionFormat.CollectionFileName}. Give the request's place as <collection>/<folder>/<name>.");
+                $"{directory} isn't in a Bruno collection: neither it nor a folder above it has an {OpenCollectionFormat.CollectionFileName} or a bruno.json. Give the request's place as <collection>/<folder>/<name>.");
         }
 
         var opened = await CollectionFormats.OpenAsync(root, fileSystem, cancellationToken).ConfigureAwait(false);
         if (opened.Collection is not { } collection)
         {
             return CollectionSaveResult.Failed(opened.Error!);
+        }
+
+        if (collection.ReadOnlyReason is { } readOnly)
+        {
+            return CollectionSaveResult.Failed($"{root} is a .bru collection. {readOnly}");
         }
 
         if (FindFolder(collection.Root, directory) is not { } into)
@@ -343,7 +348,7 @@ public static class CollectionSaver
     {
         for (var current = directory; current is not null; current = Path.GetDirectoryName(current))
         {
-            if (CollectionFormats.All.Any(f => f.IsCollection(current, fileSystem)) || fileSystem.FileExists(Path.Join(current, "bruno.json")))
+            if (CollectionFormats.All.Any(f => f.IsCollection(current, fileSystem)))
             {
                 return current;
             }

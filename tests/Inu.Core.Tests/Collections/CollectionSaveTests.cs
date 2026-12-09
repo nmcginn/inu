@@ -102,7 +102,7 @@ public sealed class CollectionSaveTests
     {
         var (root, _, request) = await OpenRequestAsync("hand-edited", file);
         var originalBytes = await File.ReadAllBytesAsync(request.Path, Token);
-        var original = request.File.Document.Source;
+        var original = request.File.Source;
         var edited = EditEverything(CollectionRequestContent.Of(request));
 
         var text = await SaveAsync(request, edited);
@@ -124,7 +124,7 @@ public sealed class CollectionSaveTests
     public async Task Changing_the_URL_changes_only_the_URL_s_value_and_every_other_byte_stays()
     {
         var (_, _, request) = await OpenRequestAsync("hand-edited", "flow-and-comments.yml");
-        var original = request.File.Document.Source;
+        var original = request.File.Source;
 
         var text = await SaveAsync(request, CollectionRequestContent.Of(request) with { Url = "http://localhost:8080/items/{{id}}" });
 
@@ -203,7 +203,7 @@ public sealed class CollectionSaveTests
     public async Task A_flow_list_is_changed_in_place_keeping_its_line_breaks_and_its_items_as_written()
     {
         var (root, _, request) = await OpenRequestAsync("hand-edited", "flow-and-comments.yml");
-        var original = request.File.Document.Source;
+        var original = request.File.Source;
         var headers = request.Headers.ToList();
 
         // The first two removed, one in the middle removed, one changed, and one added at the end.
@@ -272,7 +272,7 @@ public sealed class CollectionSaveTests
     public async Task A_GraphQL_query_and_its_variables_are_changed_in_place()
     {
         var (root, _, request) = await OpenRequestAsync("orders-api", "graphql/me.yml");
-        var original = request.File.Document.Source;
+        var original = request.File.Source;
         var body = request.Body with { GraphQLQuery = "{ me { id } }" };
 
         var text = await SaveAsync(request, CollectionRequestContent.Of(request) with { Body = body });
@@ -309,7 +309,7 @@ public sealed class CollectionSaveTests
     public async Task A_file_changed_on_disk_since_it_was_read_is_never_overwritten()
     {
         var (_, _, request) = await OpenRequestAsync("orders-api", "health.yml");
-        var outside = request.File.Document.Source.Replace("seq: 1", "seq: 7", StringComparison.Ordinal);
+        var outside = request.File.Source.Replace("seq: 1", "seq: 7", StringComparison.Ordinal);
         await File.WriteAllTextAsync(request.Path, outside, Token);
 
         var result = await CollectionEditor.SaveRequestAsync(request, CollectionRequestContent.Of(request) with { Method = "HEAD" }, Disk, Token);
@@ -327,7 +327,7 @@ public sealed class CollectionSaveTests
     public async Task What_no_request_file_can_hold_is_refused_and_the_file_stays_as_it_was(string what, string because)
     {
         var (_, _, request) = await OpenRequestAsync("orders-api", "health.yml");
-        var original = request.File.Document.Source;
+        var original = request.File.Source;
         var content = CollectionRequestContent.Of(request);
         content = what switch
         {

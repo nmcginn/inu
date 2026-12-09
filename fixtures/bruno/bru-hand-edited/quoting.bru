@@ -1,0 +1,47 @@
+meta {
+  name: Quoting and multiline values
+  type: http
+  seq: 1
+}
+
+post {
+  url: http://localhost:8080/echo?q=a%20b
+  body: text
+  auth: none
+}
+
+headers {
+  "X-Weird: key": colon in the name
+  "say \"hi\"": quoted quotes
+  @description('the request id')
+  X-Request-Id:    padded value   
+  X-Brace: {not a block}
+  X-Multi: '''
+    first line
+    second line
+  '''
+  ~"X Disabled": off
+}
+
+body:text {
+  line one
+    indented line
+  }still text: a brace not at the start of a line
+  
+  after a blank line
+}
+
+settings {
+  encodeUrl: false
+  timeout: 1500.9
+  followRedirects: yes
+  maxRedirects: 0x10
+  omitHeaders: [
+    User-Agent
+    X-Brace
+  ]
+}
+
+docs {
+  Written by hand: quoted names, an annotation, a multiline value, and a list.
+}

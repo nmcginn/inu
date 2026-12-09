@@ -57,7 +57,7 @@
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
               <Button x:Name="OpenCollectionButton" Content="Open collection…" Command="{Binding Collections.PickCommand}"
                       IsVisible="{Binding Collections.CanPick}"
-                      ToolTip.Tip="Open the folder of a Bruno collection, the one with opencollection.yml (Ctrl+O)" />
+                      ToolTip.Tip="Open the folder of a Bruno collection, the one with opencollection.yml or bruno.json (Ctrl+O)" />
               <Button x:Name="NewRequestButton" Content="New request…" Command="{Binding NewRequestCommand}"
                       ToolTip.Tip="A new request in the selected folder, or in the selected request's folder" />
               <Button x:Name="CloseCollectionButton" Content="Close" Command="{Binding Collections.CloseCommand}"
@@ -169,7 +169,7 @@
               <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontSize="14" />
               <!-- Decision 105: a collection tab with edits its file doesn't have yet. -->
               <TextBlock Text="●" VerticalAlignment="Center" FontSize="10" Opacity="0.7"
-                         IsVisible="{Binding HasUnsavedChanges}" ToolTip.Tip="Not saved to its file (Ctrl+S saves)" />
+                         IsVisible="{Binding HasUnsavedChanges}" ToolTip.Tip="{Binding UnsavedHint}" />
               <Button Content="×" Padding="4,0" FontSize="12" VerticalAlignment="Center"
                       ToolTip.Tip="Close tab (Ctrl+W)"
                       Command="{Binding $parent[TabStrip].((vm:MainWindowViewModel)DataContext).CloseTabCommand}"

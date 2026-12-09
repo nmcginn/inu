@@ -1,0 +1,8 @@
+﻿{
+  "version": "1",
+  "name": "Hand-edited (.bru)",
+  "type": "collection",
+  "ignore": ["node_modules", ".git", "scratch"],
+  "scripts": { "moduleWhitelist": ["crypto"] },
+  "presets": { "requestType": "http", "requestUrl": "" }
+}

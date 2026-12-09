@@ -1,0 +1,63 @@
+meta {
+  name: Create user
+  type: http
+  seq: 2
+  tags: [
+    smoke
+  ]
+}
+
+post {
+  url: {{baseUrl}}/users?notify=true
+  body: json
+  auth: inherit
+}
+
+params:query {
+  notify: true
+}
+
+headers {
+  Content-Type: application/json
+  X-Request-Id: abc-123
+  x-dup: 1
+  x-dup: 2
+  ~X-Trace: on
+}
+
+body:json {
+  {
+    "name": "Ada",
+    "tags": ["admin", "ops"]
+  }
+}
+
+vars:pre-request {
+  userName: Ada
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:pre-request {
+  bru.setVar("startedAt", Date.now());
+}
+
+tests {
+  test("created", () => {
+    expect(res.status).to.equal(201);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+}
+
+docs {
+  # Create user
+  Creates a user and returns it.
+}

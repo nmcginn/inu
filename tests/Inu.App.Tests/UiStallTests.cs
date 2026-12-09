@@ -332,14 +332,17 @@ public sealed class UiStallTests(ServerFixture fixture)
 
     /// <summary>
     /// M8's acceptance: a collection of 2,000 requests (1,500 of them in one folder) opens, its big
-    /// folder expands and scrolls to the end, and a request opens in a tab, with no stall.
+    /// folder expands and scrolls to the end, and a request opens in a tab, with no stall; in
+    /// OpenCollection YAML, and in <c>.bru</c> (M15, decision 118).
     /// </summary>
-    [AvaloniaFact]
-    public async Task A_collection_of_2000_requests_opens_expands_scrolls_and_opens_a_request_without_blocking_for_50_ms()
+    [AvaloniaTheory]
+    [InlineData("yml")]
+    [InlineData("bru")]
+    public async Task A_collection_of_2000_requests_opens_expands_scrolls_and_opens_a_request_without_blocking_for_50_ms(string format)
     {
         StartFromACollectedHeap();
-        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
-        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50, format);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5, format);
         await WarmUpAsync(fixture.Server.Url("/echo"));
         await using (var warmed = await CollectionWindowAsync())
         {
@@ -353,8 +356,8 @@ public sealed class UiStallTests(ServerFixture fixture)
         probe.Dispose();
 
         Assert.Equal(2_000, shown.Vm.Collections.Open.Single().RequestCount);
-        Report("2,000-request collection: open, expand 1,500, scroll, open one", probe);
-        Frames.Measured($"2,000-request collection read and listed in {opened.TotalMilliseconds:0} ms");
+        Report($"2,000-request .{format} collection: open, expand 1,500, scroll, open one", probe);
+        Frames.Measured($"2,000-request .{format} collection read and listed in {opened.TotalMilliseconds:0} ms");
 
         // What an open collection holds: every file's text and parsed nodes, kept for saving (M9).
         // Measured once the probe has stopped, since a forced collection blocks the UI thread.
@@ -364,7 +367,7 @@ public sealed class UiStallTests(ServerFixture fixture)
         await shown.Vm.Collections.OpenAsync(large, save: false);
         await SettleAsync();
         var after = GC.GetTotalMemory(forceFullCollection: true);
-        Frames.Measured($"2,000-request collection held open: {(after - before) / (1024.0 * 1024):0.0} MB of managed heap");
+        Frames.Measured($"2,000-request .{format} collection held open: {(after - before) / (1024.0 * 1024):0.0} MB of managed heap");
         Assert.Equal("request 1500", shown.Vm.SelectedTab!.RequestName);
         Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
         AssertNoStall(probe);
@@ -730,15 +733,26 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     /// <summary>A collection on disk: <paramref name="bulk"/> requests in one folder, and <paramref name="folders"/> more of <paramref name="perFolder"/> each.</summary>
-    private static async Task<string> WriteCollectionAsync(int bulk, int folders, int perFolder)
+    private static async Task<string> WriteCollectionAsync(int bulk, int folders, int perFolder, string format = "yml")
     {
+        var bru = format == "bru";
+        Func<string, int, string> request = bru ? BruRequestFile : RequestFile;
         var directory = NewDirectory();
         Directory.CreateDirectory(Path.Combine(directory, "bulk"));
-        await File.WriteAllTextAsync(Path.Combine(directory, "opencollection.yml"), "opencollection: 1.0.0\n\ninfo:\n  name: Large\n", Token);
-        await File.WriteAllTextAsync(Path.Combine(directory, "bulk", "folder.yml"), "info:\n  name: bulk\n  type: folder\n  seq: 1\n", Token);
+        if (bru)
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "bruno.json"), "{\n  \"version\": \"1\",\n  \"name\": \"Large\",\n  \"type\": \"collection\"\n}\n", Token);
+            await File.WriteAllTextAsync(Path.Combine(directory, "bulk", "folder.bru"), "meta {\n  name: bulk\n  seq: 1\n}\n", Token);
+        }
+        else
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "opencollection.yml"), "opencollection: 1.0.0\n\ninfo:\n  name: Large\n", Token);
+            await File.WriteAllTextAsync(Path.Combine(directory, "bulk", "folder.yml"), "info:\n  name: bulk\n  type: folder\n  seq: 1\n", Token);
+        }
+
         for (var i = 1; i <= bulk; i++)
         {
-            await File.WriteAllTextAsync(Path.Combine(directory, "bulk", $"request-{i:0000}.yml"), RequestFile($"request {i}", i), Token);
+            await File.WriteAllTextAsync(Path.Combine(directory, "bulk", $"request-{i:0000}.{format}"), request($"request {i}", i), Token);
         }
 
         for (var f = 1; f <= folders; f++)
@@ -747,12 +761,47 @@ public sealed class UiStallTests(ServerFixture fixture)
             Directory.CreateDirectory(folder);
             for (var i = 1; i <= perFolder; i++)
             {
-                await File.WriteAllTextAsync(Path.Combine(folder, $"r-{i:000}.yml"), RequestFile($"folder {f} request {i}", i), Token);
+                await File.WriteAllTextAsync(Path.Combine(folder, $"r-{i:000}.{format}"), request($"folder {f} request {i}", i), Token);
             }
         }
 
         return directory;
     }
+
+    /// <summary>The same request as <see cref="RequestFile"/>, as Bruno writes it in <c>.bru</c>.</summary>
+    private static string BruRequestFile(string name, int seq) => $$$"""
+        meta {
+          name: {{{name}}}
+          type: http
+          seq: {{{seq}}}
+        }
+
+        post {
+          url: {{baseUrl}}/items/{{{seq}}}?expand=owner
+          body: json
+          auth: inherit
+        }
+
+        headers {
+          Content-Type: application/json
+          X-Request-Id: {{{seq}}}
+        }
+
+        body:json {
+          {
+            "name": "item {{{seq}}}",
+            "tags": ["a", "b", "c"]
+          }
+        }
+
+        settings {
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+        }
+
+        """;
 
     private static string RequestFile(string name, int seq) => $$$"""
         info:

@@ -1,0 +1,18 @@
+meta {
+  name: Ticker
+  type: ws
+  seq: 1
+}
+
+ws {
+  url: ws://localhost:8080/ticker
+  body: ws
+  auth: none
+}
+
+body:ws {
+  name: message 1
+  content: '''
+    {}
+  '''
+}

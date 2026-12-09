@@ -303,7 +303,7 @@ public sealed partial class RequestFileViewModel : ObservableObject
             return;
         }
 
-        if (_item is CollectionRequest before && found is CollectionRequest now && before.File.Document.Source != now.File.Document.Source)
+        if (_item is CollectionRequest before && found is CollectionRequest now && before.File.Source != now.File.Source)
         {
             Error += " The collection has been read again, so you can try once more.";
         }

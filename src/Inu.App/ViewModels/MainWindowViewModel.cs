@@ -260,9 +260,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
     }
 
-    private bool CanNewRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is not null;
+    // A .bru collection is read and sent, not written, until M23 (decision 118), so these are off for its rows.
+    private bool CanNewRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is { Collection.ReadOnlyReason: null };
 
-    private bool IsRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is { Item: CollectionRequest };
+    private bool IsRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is { Item: CollectionRequest, Collection.ReadOnlyReason: null };
 
     /// <summary>"Rename…", or F2 in the collections list: the request chosen, or the one selected.</summary>
     [RelayCommand(CanExecute = nameof(IsRequest))]
@@ -457,7 +458,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     /// <summary>Which file's change made the request send something else, for people: the request's own, a folder's, the collection's, or its body's.</summary>
     private static string WhatChanged(CollectionTree old, CollectionTree collection, CollectionRequest request)
     {
-        if (old.FindItem(request.Path) is not CollectionRequest before || before.File.Document.Source != request.File.Document.Source)
+        if (old.FindItem(request.Path) is not CollectionRequest before || before.File.Source != request.File.Source)
         {
             return Path.GetFileName(request.Path);
         }
@@ -466,14 +467,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         for (var i = folders.Count - 1; i >= 1; i--)
         {
             var folder = folders[i];
-            if ((old.FindItem(folder.Path) as CollectionFolder)?.File?.Document.Source != folder.File?.Document.Source)
+            if ((old.FindItem(folder.Path) as CollectionFolder)?.File?.Source != folder.File?.Source)
             {
-                return $"the folder.yml of {folder.Name}";
+                return $"the {Path.GetFileName(folder.File?.Path) ?? "folder file"} of {folder.Name}";
             }
         }
 
-        return old.File.Document.Source != collection.File.Document.Source
-            ? $"the opencollection.yml of {collection.Name}"
+        return old.File.Source != collection.File.Source
+            ? $"the {Path.GetFileName(collection.File.Path)} of {collection.Name}"
             : "the file its body sends";
     }
 

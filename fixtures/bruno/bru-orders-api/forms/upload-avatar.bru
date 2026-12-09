@@ -1,0 +1,23 @@
+meta {
+  name: Upload avatar
+  type: http
+  seq: 2
+}
+
+post {
+  url: http://localhost:8080/avatar
+  body: multipartForm
+  auth: none
+}
+
+body:multipart-form {
+  caption: me
+  file: @file(data/avatar.bin)
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+}

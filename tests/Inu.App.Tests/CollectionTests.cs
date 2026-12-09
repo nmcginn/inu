@@ -191,8 +191,8 @@ public sealed class CollectionTests(ServerFixture fixture)
 
         await vm.Collections.OpenAsync(Path.Combine(Fixtures, "broken-root"));
         Assert.StartsWith("Couldn't open the collection: opencollection.yml, line 4, column 4:", vm.Collections.Error, StringComparison.Ordinal);
-        await vm.Collections.OpenAsync(Path.Combine(Fixtures, "classic-bru"));
-        Assert.Contains("classic .bru format", vm.Collections.Error, StringComparison.Ordinal);
+        await vm.Collections.OpenAsync(Path.Combine(Fixtures, "orders-api", "users"));
+        Assert.Contains("isn't a Bruno collection", vm.Collections.Error, StringComparison.Ordinal);
         Assert.Single(vm.Collections.Open);
     }
 

@@ -424,7 +424,7 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         var trailingSpace = await cli.RunAsync("save", id, "--to", "api/name ");
         var noName = await cli.RunAsync("save", id, "--to", "api/");
 
-        Assert.Equal($"inu: {outside} isn't in a Bruno collection: neither it nor a folder above it has an opencollection.yml. Give the request's place as <collection>/<folder>/<name>.\n", notCollection.Stderr);
+        Assert.Equal($"inu: {outside} isn't in a Bruno collection: neither it nor a folder above it has an opencollection.yml or a bruno.json. Give the request's place as <collection>/<folder>/<name>.\n", notCollection.Stderr);
         Assert.Equal($"inu: there's no folder missing in the collection 'Saved' ({root}). Create it first (in Bruno, or as a new directory), or choose a folder that exists.\n", noFolder.Stderr);
         Assert.Equal($"inu: Bruno doesn't read requests from {Path.Join(root, "environments")}: it skips environments/, node_modules, .git, and the folders the collection's opencollection.yml ignores. Choose another folder.\n", ignored.Stderr);
         Assert.Equal("inu: a request can't be called 'folder': Bruno reads folder.yml as the folder's or collection's own settings. Choose another name.\n", folderFile.Stderr);
@@ -435,6 +435,23 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         Assert.Equal("inu: the request needs a name: give its place as <collection>/<folder>/<name>.\n", noName.Stderr);
         Assert.All(new[] { notCollection, noFolder, ignored, folderFile, badName, device, trailingDot, trailingSpace, noName }, r => Assert.Equal(1, r.ExitCode));
         Assert.Equal(["opencollection.yml"], Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task Saving_into_a_bru_collection_is_refused_by_name_and_writes_nothing()
+    {
+        var history = TempDirectory.CreateEmpty();
+        var root = TempDirectory.CreateEmpty();
+        await File.WriteAllTextAsync(Path.Join(root, "bruno.json"), "{\n  \"version\": \"1\",\n  \"name\": \"Classic\",\n  \"type\": \"collection\"\n}\n", TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(Path.Join(root, "api"));
+        var (id, _) = await SendAsync(history, Server.Url("/echo"));
+        var cli = Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root };
+
+        var run = await cli.RunAsync("save", id, "--to", "api/Name");
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal($"inu: {root} is a .bru collection. INU opens and sends .bru collections, but doesn't change their files yet. Make this change in Bruno for now, or save into a collection in Bruno's YAML format.\n", run.Stderr);
+        Assert.Equal(["bruno.json"], Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(Path.GetFileName));
     }
 
     [Fact]

@@ -278,6 +278,10 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
         {
             Error = error;
         }
+        else if (opened?.ReadOnlyReason is { } readOnly)
+        {
+            Error = $"{opened.Name} is a .bru collection. {readOnly}";
+        }
     }
 
     /// <summary>Cancel, Escape, or Done: stops anything under way and gives the entry back.</summary>
@@ -319,11 +323,14 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
         }
     }
 
-    /// <summary>Every folder of every open collection, in the sidebar's order, keeping the one chosen.</summary>
+    /// <summary>
+    /// Every folder of every open collection INU can write (not a .bru one, decision 118), in the
+    /// sidebar's order, keeping the one chosen.
+    /// </summary>
     private void RefreshFolders(string? select)
     {
         var choices = new List<CollectionFolderChoice>();
-        foreach (var collection in _collections.Open)
+        foreach (var collection in _collections.Open.Where(c => c.ReadOnlyReason is null))
         {
             Walk(collection, collection.Root, collection.Name);
         }
