@@ -385,9 +385,13 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
         await WriteAsync(root, "health.yml", $"info:\n  name: Health 2\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: {url}\n");
         await WaitUntilAsync(() => vm.Collections.ChangesTakenIn == 1, because: "the timer's check");
 
-        vm.Collections.SetActive(false);
-        await WaitUntilAsync(() => true);
+        // The window is minimised with ticks still queued behind the UI thread and a check part
+        // way through: neither takes in what changes after it (the race macOS's runner found).
+        Thread.Sleep(100);
         await WriteAsync(root, "health.yml", $"info:\n  name: Health 3\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: {url}\n");
+        var inFlight = vm.Collections.CheckForChangesAsync();
+        vm.Collections.SetActive(false);
+        await inFlight;
         var waited = DateTime.UtcNow;
         await WaitUntilAsync(() => DateTime.UtcNow - waited > TimeSpan.FromMilliseconds(300), because: "several ticks to pass");
         Assert.Equal(1, vm.Collections.ChangesTakenIn);

@@ -288,13 +288,22 @@ public sealed partial class CollectionsViewModel : ObservableObject, IAsyncDispo
         }
     }
 
-    /// <summary>Pauses checking while the window is minimised; resuming checks at once.</summary>
+    /// <summary>
+    /// Pauses checking while the window is minimised; resuming checks at once. Call on the UI thread.
+    /// A check part way through when the window is minimised applies nothing, as with any other
+    /// check something overtook; the one on restoring will find the same change.
+    /// </summary>
     public void SetActive(bool active)
     {
+        Dispatcher.UIThread.VerifyAccess();
         _active = active;
         if (active)
         {
             CheckSoon();
+        }
+        else
+        {
+            _generation++;
         }
     }
 
@@ -427,8 +436,15 @@ public sealed partial class CollectionsViewModel : ObservableObject, IAsyncDispo
             if (woken || _active)
             {
                 // Posted rather than awaited: the check runs on the UI thread and skips itself if
-                // one is still going, so this loop never waits on the window.
-                Dispatcher.UIThread.Post(() => _ = CheckForChangesAsync());
+                // one is still going, so this loop never waits on the window. A tick posted just
+                // before the window was minimised runs after it, so it asks again there.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (woken || _active)
+                    {
+                        _ = CheckForChangesAsync();
+                    }
+                });
             }
         }
     }
