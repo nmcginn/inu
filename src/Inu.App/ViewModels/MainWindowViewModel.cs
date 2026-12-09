@@ -30,6 +30,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         History = new HistoryViewModel(store, services.Unavailable, services.Time, services.HistoryPollInterval);
         Settings = new SettingsViewModel(services.Settings);
         Collections = new CollectionsViewModel(services.Folders, services.CollectionFiles, Settings.SaveOpenCollections);
+        Collections.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CollectionsViewModel.SelectedRow))
+            {
+                NewRequestCommand.NotifyCanExecuteChanged();
+                RenameRequestCommand.NotifyCanExecuteChanged();
+                MoveRequestCommand.NotifyCanExecuteChanged();
+            }
+        };
         Tabs = [new RequestTabViewModel(this)];
         SelectedTab = Tabs[0];
     }
@@ -72,10 +81,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     /// <summary>"Save to collection", while it's open over the window (decision 94).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSaveToCollectionOpen))]
+    [NotifyPropertyChangedFor(nameof(IsSaveToCollectionOpen), nameof(IsPanelOpen))]
     public partial SaveToCollectionViewModel? SaveToCollection { get; private set; }
 
     public bool IsSaveToCollectionOpen => SaveToCollection is not null;
+
+    /// <summary>New request, Rename, or Move, while it's open over the window (decision 95).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRequestFileOpen), nameof(IsPanelOpen))]
+    public partial RequestFileViewModel? RequestFile { get; private set; }
+
+    public bool IsRequestFileOpen => RequestFile is not null;
+
+    /// <summary>A panel over the window has the keyboard, so the window's shortcuts are off.</summary>
+    public bool IsPanelOpen => SaveToCollection is not null || RequestFile is not null;
 
     /// <summary>Raised when <c>inu open</c> hands this window an id: the window comes to the front.</summary>
     public event EventHandler? ActivationRequested;
@@ -199,7 +218,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     private void OpenSaveToCollection(string id, (RequestSpec Request, SendOptions Options)? editor, bool fromTab)
     {
-        if (_services.History is not { } options || SaveToCollection is not null)
+        if (_services.History is not { } options || IsPanelOpen)
         {
             return;
         }
@@ -213,6 +232,115 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         };
         SaveToCollection = new SaveToCollectionViewModel(
             id, new HistoryStore(options), _services.CollectionFiles, Collections, Time.LocalTimeZone, editor, fromTab, startIn, closed => SaveToCollection = SaveToCollection == closed ? null : SaveToCollection);
+    }
+
+    /// <summary>
+    /// The collections sidebar's "New request…": a request in the folder chosen (or the selected
+    /// row's), or in the folder of the request chosen.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanNewRequest))]
+    private void NewRequest(CollectionRowViewModel? row)
+    {
+        row ??= Collections.SelectedRow;
+        var folder = row switch
+        {
+            null => null,
+            { Kind: CollectionRowKind.Request or CollectionRowKind.Broken } => row.Item.Parent,
+            _ => row.Folder,
+        };
+        if (row is not null && folder is not null)
+        {
+            OpenRequestFile(RequestFileAction.Create, row.Collection, folder);
+        }
+    }
+
+    private bool CanNewRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is not null;
+
+    private bool IsRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is { Item: CollectionRequest };
+
+    /// <summary>"Rename…", or F2 in the collections list: the request chosen, or the one selected.</summary>
+    [RelayCommand(CanExecute = nameof(IsRequest))]
+    private void RenameRequest(CollectionRowViewModel? row)
+    {
+        row ??= Collections.SelectedRow;
+        if (row is { Item: CollectionRequest request })
+        {
+            OpenRequestFile(RequestFileAction.Rename, row.Collection, request);
+        }
+    }
+
+    /// <summary>"Move to…": the request chosen, or the one selected, into another folder of its collection.</summary>
+    [RelayCommand(CanExecute = nameof(IsRequest))]
+    private void MoveRequest(CollectionRowViewModel? row)
+    {
+        row ??= Collections.SelectedRow;
+        if (row is { Item: CollectionRequest request })
+        {
+            OpenRequestFile(RequestFileAction.Move, row.Collection, request);
+        }
+    }
+
+    private void OpenRequestFile(RequestFileAction action, CollectionTree collection, CollectionItem item)
+    {
+        if (IsPanelOpen)
+        {
+            return;
+        }
+
+        RequestFile = new RequestFileViewModel(
+            action, collection, item, Collections, _services.CollectionFiles, OnRequestFileChangedAsync, closed => RequestFile = RequestFile == closed ? null : RequestFile);
+    }
+
+    /// <summary>
+    /// A request file was created, renamed, or moved: a new one opens in a tab, ready to fill in,
+    /// and the tabs of a renamed or moved one follow it. A tab of a moved request that hasn't been
+    /// touched opens again from its new folder, so its rows are what that folder gives it.
+    /// </summary>
+    private async Task OnRequestFileChangedAsync(RequestFileChange change)
+    {
+        var request = change.Request;
+        if (change.OldPath is null)
+        {
+            await OpenCollectionRequestAsync(change.Collection, request).ConfigureAwait(true);
+            return;
+        }
+
+        var folders = request.Parent?.PathFromRoot().Skip(1).Select(f => f.Name) ?? [];
+        var source = string.Join(" › ", new[] { change.Collection.Name }.Concat(folders).Append(Path.GetFileName(request.Path)));
+        var moved = change.Action == RequestFileAction.Move;
+        foreach (var tab in Tabs.Where(t => t.CollectionPath == change.OldPath).ToList())
+        {
+            if (moved && tab.IsAsOpened)
+            {
+                var files = _services.CollectionFiles;
+                var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(change.Collection, request, files, CancellationToken.None)).ConfigureAwait(true);
+                if (prepared.Request is not null && tab.IsAsOpened)
+                {
+                    var fresh = await RequestTabViewModel.FromCollectionAsync(this, prepared.Request, request.Path).ConfigureAwait(true);
+
+                    // Where the tab is now, and whether it's still as opened, after the awaits.
+                    var index = Tabs.IndexOf(tab);
+                    if (index < 0 || !tab.IsAsOpened)
+                    {
+                        fresh.Release();
+                        tab.Relocate(request.Path, request.Name, source, folderChanged: index >= 0);
+                        continue;
+                    }
+
+                    var selected = SelectedTab == tab;
+                    Tabs[index] = fresh;
+                    tab.Release();
+                    if (selected)
+                    {
+                        SelectedTab = fresh;
+                    }
+
+                    continue;
+                }
+            }
+
+            tab.Relocate(request.Path, request.Name, source, folderChanged: moved);
+        }
     }
 
     [RelayCommand]
@@ -357,11 +485,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             return;
         }
 
-        if (row.Item is not CollectionRequest request)
+        if (row.Item is CollectionRequest request)
         {
-            return;
+            await OpenCollectionRequestAsync(row.Collection, request).ConfigureAwait(true);
         }
+    }
 
+    /// <summary>Opens a collection's request in a tab, or selects the tab it's already in.</summary>
+    private async Task OpenCollectionRequestAsync(CollectionTree collection, CollectionRequest request)
+    {
         var existing = Tabs.FirstOrDefault(t => t.CollectionPath == request.Path && !t.IsSending);
         if (existing is not null)
         {
@@ -370,7 +502,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         var files = _services.CollectionFiles;
-        var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(row.Collection, request, files, CancellationToken.None)).ConfigureAwait(true);
+        var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(collection, request, files, CancellationToken.None)).ConfigureAwait(true);
         if (prepared.Request is null)
         {
             OpenError = prepared.Error;
@@ -394,6 +526,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     public async ValueTask DisposeAsync()
     {
         SaveToCollection?.CloseCommand.Execute(null);
+        RequestFile?.CloseCommand.Execute(null);
         foreach (var tab in Tabs.Where(t => t.SendCancelCommand.CanExecute(null)))
         {
             tab.SendCancelCommand.Execute(null);

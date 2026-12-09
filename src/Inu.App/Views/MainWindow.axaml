@@ -58,6 +58,8 @@
               <Button x:Name="OpenCollectionButton" Content="Open collection…" Command="{Binding Collections.PickCommand}"
                       IsVisible="{Binding Collections.CanPick}"
                       ToolTip.Tip="Open the folder of a Bruno collection, the one with opencollection.yml (Ctrl+O)" />
+              <Button x:Name="NewRequestButton" Content="New request…" Command="{Binding NewRequestCommand}"
+                      ToolTip.Tip="A new request in the selected folder, or in the selected request's folder" />
               <Button x:Name="CloseCollectionButton" Content="Close" Command="{Binding Collections.CloseCommand}"
                       IsEnabled="{Binding Collections.HasSelection}"
                       ToolTip.Tip="Close the selected row's collection. Its files are left as they are." />
@@ -77,6 +79,14 @@
                   <Setter Property="Padding" Value="8,4" />
                 </Style>
               </ListBox.Styles>
+              <!-- Decision 95: each changes one request file, and no other. -->
+              <ListBox.ContextMenu>
+                <ContextMenu x:Name="CollectionMenu">
+                  <MenuItem x:Name="NewRequestItem" Header="New request…" Command="{Binding NewRequestCommand}" />
+                  <MenuItem x:Name="RenameRequestItem" Header="Rename…" InputGesture="F2" Command="{Binding RenameRequestCommand}" />
+                  <MenuItem x:Name="MoveRequestItem" Header="Move to…" Command="{Binding MoveRequestCommand}" />
+                </ContextMenu>
+              </ListBox.ContextMenu>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:CollectionRowViewModel">
                   <!-- Few elements per row: expanding a folder of 1,500 requests realises a screenful of these. -->
@@ -156,6 +166,17 @@
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:SaveToCollectionViewModel">
           <views:SaveToCollectionView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Panel>
+
+  <!-- New request, Rename, and Move over the window (decision 95). -->
+  <Panel x:Name="RequestFileOverlay" IsVisible="{Binding IsRequestFileOpen}" Background="#66000000">
+    <ContentControl Content="{Binding RequestFile}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:RequestFileViewModel">
+          <views:RequestFileView />
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>

@@ -12,12 +12,12 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, and M19 to M21 are merged, and M9's `inu save`. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: the rest of M9, editing and saving a collection's own requests (save, create, rename, move, and reloading on external change), once "Save to collection" is merged.
-- Open PRs waiting on review: M9's "Save to collection" in the GUI: a history entry, from the sidebar or a tab's last send, into a folder of an open collection through the same `CollectionSaver` as `inu save`, with the same file and notes (decision 94). It asks Q3.
+- Current: M0 to M8, M14, and M19 to M21 are merged, and M9's `inu save` and "Save to collection". CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M9's reload on external change, with a conflict prompt for a tab with unsaved edits. Saving a collection tab's edits waits on Q4.
+- Open PRs waiting on review: M9's create, rename, and move in the collections sidebar, each changing one request file in its own text (decision 95). It asks Q4.
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- Two questions are open. Q2: how to save a history entry whose body isn't text. Q3: whether the GUI's "Save to collection" should save a tab's edits that haven't been sent.
+- Three questions are open. Q2: how to save a history entry whose body isn't text. Q3: whether the GUI's "Save to collection" should save a tab's edits that haven't been sent. Q4: how Save writes a collection tab back to its file, which blocks M9's Save.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run has `inu-win-x64`, and of a macOS run on `master` `inu-osx-arm64` and `inu-osx-x64`; the README says how to open them unsigned.
 - For the maintainer, not blocking: the idle GUI is over the 120 MB budget on Apple silicon (122.8 and 126.2 MB on CI's runner, against 70 MB on Intel macOS and 80 MB on Windows) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL). Decision 23 names the Fluent theme as the first thing to try; the go/no-go run on a real Mac will say whether the runner's number holds.
 - For the maintainer, not blocking: on Windows, saving to history costs about 41 ms of `inu send`'s 61 ms on CI's runner (8 to 11 ms on Linux); decision 54 expected fsync to cost more on real disks. Within the 75 ms budget there, but with little room on an older laptop. A Ctrl+C mid-save waits for it (decision 77).
@@ -44,6 +44,14 @@ PLAN §4.7 says a history entry can be saved into a collection, so the GUI saves
 
 *Recommendation:* A for now. B or C needs a request that was never sent to become a collection file, and the editing half of M9 (Ctrl+S on a collection's own request) is where that belongs; C can follow it.
 
+**Q4. How should Save (Ctrl+S) write a collection tab's edits back to its file?** *Blocks:* M9's "Save an edited request". Nothing else: reloading on external change can go ahead.
+A collection tab shows the request as INU will send it (decision 83), not as the file has it: the collection's and folders' headers and curl's defaults (`Host`, `User-Agent`, `Accept`) are rows beside the request's own, path parameters are filled into the URL, and a form or GraphQL body is the bytes it sends. Bruno's file can't say everything such a tab can: a request can't remove a header its folder gives it, or curl's `User-Agent`.
+- **A.** Map the tab back, and refuse what the file can't hold. Rows the folder, collection, or curl gave, unchanged, are left out; a row added or changed is the request's own header; a removed or unticked inherited row is refused by name. An unchanged URL keeps the file's `:params`; an edited one is written as typed. A JSON, text, XML, or SPARQL body is written as its text; an edited form or GraphQL body is refused.
+- **B.** Make a collection tab edit the request as Bruno shows it: its own headers as rows, with what the folder and collection give shown read-only above them; the URL with its `:params` and a parameters table; the body by its type (form fields, or a GraphQL query and variables). Save writes exactly that, and sending prepares it as today. A larger change to the tab, and the shape M10's variables and M11's auth would edit in too.
+- **C.** Save only what maps one to one (method, URL without path parameters, the request's own rows, a text body), and make the rest of a collection tab read-only until B.
+
+*Recommendation:* B. It is what a Bruno user expects Save to mean, and M10 to M12 need the same tab. A is quicker, but its refusals would come as surprises at the moment of saving; C is A with the surprises moved earlier.
+
 ---
 
 ## Open
@@ -52,14 +60,15 @@ PLAN §4.7 says a history entry can be saved into a collection, so the GUI saves
 
 - [ ] **Edit and save requests, and promote history entries into collections from either front end.**
   *Needs:* M8, M3.
-  *Landed (decisions 91, 92, 94):* Core writes a new request file exactly as Bruno's serializer would (`OpenCollectionWriter`, `YamlScalarWriter`), and saves a history entry into a collection through `CollectionSaver`, listing every way the saved request differs from the entry; `inu save <id> --to …` and the GUI's "Save to collection" are built on it. What's left is editing a collection's own requests, below.
-  - Save, create, rename, and move requests.
-  - Reload on external change, with a conflict prompt when there are unsaved edits.
+  *Landed (decisions 91, 92, 94, 95):* Core writes a new request file exactly as Bruno's serializer would (`OpenCollectionWriter`, `YamlScalarWriter`), and saves a history entry into a collection through `CollectionSaver`, listing every way the saved request differs from the entry; `inu save <id> --to …` and the GUI's "Save to collection" are built on it. The collections sidebar creates, renames, and moves requests through `CollectionEditor`, each changing one file in its own text. What's left is below.
+  - Save an edited request back to its file (Ctrl+S on a collection's own tab). *Waiting on Q4:* how a tab that shows the request as INU sends it maps back to the file.
+  - Reload on external change, with a conflict prompt when there are unsaved edits. A tab can already tell whether it still sends what it opened with (`IsAsOpened`, decision 95).
+  - ~~Create, rename, and move requests.~~ Done (decision 95).
   - ~~"Save to collection" in the GUI, through `CollectionSaver`. `inu save <id> --to …` in the CLI.~~ Done (decisions 92, 94).
 
   *Acceptance:*
-  - Every fixture round-trips byte for byte, including files with blocks INU doesn't understand.
-  - Saving an edited request changes only that request's file.
+  - Every fixture round-trips byte for byte, including files with blocks INU doesn't understand. Done for rename (every fixture request renamed and renamed back) and move; still to hold for Save.
+  - Saving an edited request changes only that request's file. Done for create, rename, and move (decision 95).
   - ~~A promoted history entry produces the same request on the echo fixture as the original send.~~ Done for `inu save`, with every exception a collection file forces said on stderr (decision 92), and for the GUI's "Save to collection", in its panel (decision 94).
   - ~~Secret header values are written as variable references, never in plain text.~~ Done (decision 92).
 

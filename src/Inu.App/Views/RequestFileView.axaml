@@ -1,0 +1,82 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             x:Class="Inu.App.Views.RequestFileView"
+             x:DataType="vm:RequestFileViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+  </UserControl.KeyBindings>
+  <!-- New request, Rename, and Move in a collection (decision 95): one request file changed, no other.
+       Tab stays inside it while it's open; Enter does it. -->
+  <Border x:Name="RequestFilePanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="16"
+          HorizontalAlignment="Center" VerticalAlignment="Top"
+          CornerRadius="6" BorderThickness="1"
+          Background="{DynamicResource FlyoutPresenterBackground}"
+          BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
+          KeyboardNavigation.TabNavigation="Cycle">
+    <StackPanel Spacing="6">
+      <TextBlock x:Name="RequestFileHeading" Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock x:Name="RequestFileWhere" Text="{Binding Where}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+
+      <!-- A new request's method and URL, as Bruno's New Request asks for them. -->
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="6" Margin="0,4,0,0" IsVisible="{Binding IsCreate}">
+        <ComboBox x:Name="RequestFileMethod" Grid.Column="0" IsEditable="True" HorizontalAlignment="Stretch"
+                  ItemsSource="{x:Static vm:RequestFileViewModel.CommonMethods}"
+                  Text="{Binding Method}" FontFamily="{StaticResource MonoFont}" />
+        <TextBox x:Name="RequestFileUrl" Grid.Column="1" Text="{Binding Url}"
+                 PlaceholderText="{}{{baseUrl}}/users (optional)" FontFamily="{StaticResource MonoFont}">
+          <TextBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
+          </TextBox.KeyBindings>
+        </TextBox>
+      </Grid>
+
+      <StackPanel Spacing="6" IsVisible="{Binding HasNames}">
+        <TextBlock Text="Name" Margin="0,4,0,0" />
+        <TextBox x:Name="RequestFileName" Text="{Binding Name}" PlaceholderText="List users">
+          <TextBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
+          </TextBox.KeyBindings>
+        </TextBox>
+        <TextBlock Text="File name" Margin="0,4,0,0" />
+        <TextBox x:Name="RequestFileFileName" Text="{Binding FileName}" FontFamily="{StaticResource MonoFont}"
+                 ToolTip.Tip="Follows the name until you change it, as in Bruno">
+          <TextBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
+          </TextBox.KeyBindings>
+        </TextBox>
+      </StackPanel>
+
+      <StackPanel Spacing="6" IsVisible="{Binding IsMove}">
+        <TextBlock Text="Folder" Margin="0,4,0,0" />
+        <ComboBox x:Name="RequestFileFolder" HorizontalAlignment="Stretch"
+                  ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:CollectionFolderChoice">
+              <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+          <ComboBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
+          </ComboBox.KeyBindings>
+        </ComboBox>
+        <TextBlock Classes="notice" Opacity="0.8" IsVisible="{Binding HasNoOtherFolder}"
+                   Text="This collection has no other folder to move it to. Make one in Bruno, or as a new directory, and open the collection again." />
+      </StackPanel>
+
+      <TextBlock x:Name="RequestFileHint" Text="{Binding FileHint}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+      <Border Classes="error" IsVisible="{Binding HasNameProblem}">
+        <TextBlock x:Name="RequestFileNameProblem" Classes="notice" Text="{Binding NameProblem}" />
+      </Border>
+      <Border Classes="error" IsVisible="{Binding HasError}">
+        <TextBlock x:Name="RequestFileError" Classes="notice" Text="{Binding Error}" />
+      </Border>
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+        <TextBlock Text="Working…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding IsWorking}" />
+        <Button x:Name="RequestFileCancel" Content="Cancel" Command="{Binding CloseCommand}" ToolTip.Tip="Close without changing anything (Esc)" />
+        <Button x:Name="RequestFileCommit" Content="{Binding CommitText}" Classes="accent" MinWidth="80" HorizontalContentAlignment="Center"
+                Command="{Binding CommitCommand}" ToolTip.Tip="Change the file (Enter)" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

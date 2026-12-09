@@ -76,18 +76,23 @@ src/
       CollectionModel.cs    #     CollectionTree, folders, requests, broken files with file/line/column, unknown blocks
       CollectionRequestPreparer.cs  # a request and its folders -> PreparedRequest: rows, body bytes, options, notes;
                             #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it
-      NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91)
+      NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91),
+                            #     or a new request's inherited auth (decision 95)
       HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, the body type whose bytes match,
                             #     secrets as {{variables}}, notes for what a collection request can't say (decision 92)
       CollectionSaver.cs    #     find the collection and folder, write a new file without replacing any, read it back,
                             #     prepare it, and list every difference from the entry (decision 92); a name's
-                            #     problems and a suggested name, for the GUI (decision 94)
+                            #     problems and a suggested name, for the GUI (decision 94); a name's file name (95)
+      CollectionEditor.cs   #     create, rename, and move a request, one file each: a file changed on disk since it
+                            #     was read, or not UTF-8, is left alone; an edit is read back before it counts, and a
+                            #     move undone if the write after it fails (decision 95)
       Yaml/                 #     the hand-written YAML reader: nodes with positions, the kept source, located errors;
                             #     YamlCoreSchema, plain values as JavaScript's String() makes them; YamlScalarWriter,
                             #     a string as the yaml library Bruno uses writes it (decision 91)
       OpenCollection/       #     OpenCollectionFormat (the walk, Bruno's order and ignore rules),
                             #     OpenCollectionReader (request, folder.yml, opencollection.yml), and
-                            #     OpenCollectionWriter (a new request file, laid out as Bruno lays it out)
+                            #     OpenCollectionWriter (a new request file, laid out as Bruno lays it out), and
+                            #     OpenCollectionEdits (info.name and info.seq set in a file's own text, the rest kept)
                             #   (planned: .bru M15, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
@@ -139,9 +144,13 @@ src/
       SaveToCollectionViewModel.cs # "Save to collection" (decision 94): a history entry into a folder of an open
                               # collection through Core's CollectionSaver; the entry read, compared with the tab's
                               # editor, and the file written off the UI thread; the new request revealed in the sidebar
+      RequestFileViewModel.cs # New request, Rename, and Move in the collections sidebar (decision 95), through Core's
+                              # CollectionEditor off the UI thread; the collection read again either way, the request
+                              # revealed, and the window told, so a new request opens and open tabs follow a move
       SettingsViewModel.cs    # the settings flyout over SettingsStore
     Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
-                            #   Save to collection panel over it, SaveToCollectionView), RequestTabView (and its paste
+                            #   Save to collection and request file panels over it, SaveToCollectionView and
+                            #   RequestFileView; the collections list's menu and F2), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68)
 tests/

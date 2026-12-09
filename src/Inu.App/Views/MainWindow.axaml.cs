@@ -33,7 +33,7 @@ public sealed partial class MainWindow : Window
         SaveEntryToCollection.InputGesture = new KeyGesture(Key.S, Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control);
 
         // Collections: a tap or Enter opens a request or opens and closes a folder; the arrow keys
-        // expand and collapse, as in a tree.
+        // expand and collapse, as in a tree; F2 renames a request.
         CollectionList.Tapped += (_, _) => OpenSelectedRow();
         CollectionList.AddHandler(
             KeyDownEvent,
@@ -56,6 +56,10 @@ public sealed partial class MainWindow : Window
                         break;
                     case Key.Left:
                         ViewModel.Collections.SetExpanded(row, false);
+                        e.Handled = true;
+                        break;
+                    case Key.F2:
+                        ViewModel.RenameRequestCommand.Execute(row);
                         e.Handled = true;
                         break;
                 }
@@ -118,8 +122,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        // While "Save to collection" is open, the keyboard is its own: Ctrl+Enter mustn't send the tab under it.
-        if (vm.IsSaveToCollectionOpen)
+        // While a panel is open, the keyboard is its own: Ctrl+Enter mustn't send the tab under it.
+        if (vm.IsPanelOpen)
         {
             return;
         }
