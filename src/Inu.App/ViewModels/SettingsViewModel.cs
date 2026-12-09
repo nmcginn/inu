@@ -4,7 +4,10 @@ using Inu.Core.Settings;
 
 namespace Inu.App.ViewModels;
 
-/// <summary>The settings flyout. A change is saved at once, off the UI thread; a failure is shown, never thrown.</summary>
+/// <summary>
+/// The settings flyout. A change is saved at once, off the UI thread, to the history database
+/// (decision 100); a failure is shown, never thrown, and the change applies until INU quits.
+/// </summary>
 public sealed partial class SettingsViewModel(SettingsStore? store) : ObservableObject
 {
     private bool _loading;
@@ -12,25 +15,54 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
     /// <summary>How messages, <c>-v</c>-style traces, and history name the proxy setting, where curl's would name <c>-x</c>.</summary>
     public const string ProxySettingName = "INU's proxy setting";
 
-    /// <summary>Counts saves, so only the latest of several queued behind a slow one writes the file.</summary>
+    /// <summary>Counts saves, so only the latest of several queued behind a slow one writes.</summary>
     private int _saves;
 
     /// <summary>
-    /// The proxy for every URL, overriding the proxy variables (decision 63). Empty uses the
-    /// environment. Applies to the next send; saved as it is typed.
+    /// How the proxy is chosen (decision 100): the variables (the default), <see cref="Proxy"/> for
+    /// every URL, or none. Applies to the next send.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UsesEnvironmentProxy), nameof(AlwaysUsesProxy), nameof(NeverUsesProxy), nameof(ProxyError), nameof(HasProxyError))]
+    public partial ProxyMode ProxyMode { get; set; }
+
+    /// <summary>The "use the environment" choice, for its radio button.</summary>
+    public bool UsesEnvironmentProxy
+    {
+        get => ProxyMode == ProxyMode.Environment;
+        set => Choose(ProxyMode.Environment, value);
+    }
+
+    /// <summary>The "always use this proxy" choice, which also enables the address.</summary>
+    public bool AlwaysUsesProxy
+    {
+        get => ProxyMode == ProxyMode.Always;
+        set => Choose(ProxyMode.Always, value);
+    }
+
+    /// <summary>The "never use a proxy" choice.</summary>
+    public bool NeverUsesProxy
+    {
+        get => ProxyMode == ProxyMode.Never;
+        set => Choose(ProxyMode.Never, value);
+    }
+
+    /// <summary>
+    /// The proxy's address for "always use", as typed; kept under the other modes so switching back
+    /// doesn't lose it. Saved as it is typed.
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ProxyError), nameof(HasProxyError))]
     public partial string Proxy { get; set; } = "";
 
-    /// <summary>Why the proxy typed can't be used, as a send through it would say; <c>null</c> when it can, or is empty.</summary>
+    /// <summary>
+    /// Why the address can't be used, as a send through it would say, when the mode uses it;
+    /// <c>null</c> when it can, or the mode doesn't use it.
+    /// </summary>
     public string? ProxyError =>
-        ProxyOverride is { } address && !ProxyServer.TryParse(address, ProxySettingName, null, out _, out var error) ? error : null;
+        ProxyMode == ProxyMode.Always && !ProxyServer.TryParse(Proxy.Trim(), ProxySettingName, null, out _, out var error) ? error : null;
 
     public bool HasProxyError => ProxyError is not null;
-
-    /// <summary>The proxy setting as an override of the environment, or <c>null</c> when it is blank.</summary>
-    public string? ProxyOverride => string.IsNullOrWhiteSpace(Proxy) ? null : Proxy.Trim();
 
     /// <summary>Keep history bodies over 8 MB whole (decision 55). Applies to the next send.</summary>
     [ObservableProperty]
@@ -42,6 +74,13 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
 
     public bool HasError => Error is not null;
 
+    /// <summary>What happened to an earlier INU's <c>settings.json</c>, said once, by the start that moved it in.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNotice))]
+    public partial string? Notice { get; private set; }
+
+    public bool HasNotice => Notice is not null;
+
     public bool CanSave => store is not null;
 
     /// <summary>The collection folders open when INU last saved them (decision 84).</summary>
@@ -49,6 +88,10 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
 
     /// <summary>The task of the latest save, for tests.</summary>
     internal Task Saving { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The proxy a send uses now, from this setting and <paramref name="environment"/> (decision 100).</summary>
+    public ProxySettings? ResolveProxy(Func<string, string?> environment) =>
+        ProxyEnvironment.ForSetting(ProxyMode, Proxy, ProxySettingName, environment);
 
     public async Task LoadAsync()
     {
@@ -64,6 +107,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
             KeepFullHistoryBodies = loaded.Settings.KeepFullHistoryBodies;
             OpenCollections = loaded.Settings.OpenCollections;
             Proxy = loaded.Settings.Proxy;
+            ProxyMode = loaded.Settings.ProxyMode;
         }
         finally
         {
@@ -71,27 +115,23 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
         }
 
         Error = loaded.Error is null ? null : $"Settings: {loaded.Error}";
+        Notice = loaded.Notice;
     }
 
-    partial void OnKeepFullHistoryBodiesChanged(bool value)
+    private void Choose(ProxyMode mode, bool chosen)
     {
-        if (_loading || store is null)
+        // A radio button reports being cleared as well as chosen; only the choice matters.
+        if (chosen)
         {
-            return;
+            ProxyMode = mode;
         }
-
-        Saving = SaveAsync(Current());
     }
 
-    partial void OnProxyChanged(string value)
-    {
-        if (_loading || store is null)
-        {
-            return;
-        }
+    partial void OnKeepFullHistoryBodiesChanged(bool value) => SaveChange();
 
-        Saving = SaveAsync(Current());
-    }
+    partial void OnProxyChanged(string value) => SaveChange();
+
+    partial void OnProxyModeChanged(ProxyMode value) => SaveChange();
 
     /// <summary>Saves which collections are open, as they change.</summary>
     public void SaveOpenCollections(IReadOnlyList<string> paths)
@@ -109,7 +149,23 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
         }
     }
 
-    private AppSettings Current() => new() { KeepFullHistoryBodies = KeepFullHistoryBodies, OpenCollections = OpenCollections, Proxy = Proxy };
+    private void SaveChange()
+    {
+        if (_loading || store is null)
+        {
+            return;
+        }
+
+        Saving = SaveAsync(Current());
+    }
+
+    private AppSettings Current() => new()
+    {
+        KeepFullHistoryBodies = KeepFullHistoryBodies,
+        OpenCollections = OpenCollections,
+        ProxyMode = ProxyMode,
+        Proxy = Proxy,
+    };
 
     private async Task SaveAsync(AppSettings settings)
     {
@@ -119,11 +175,11 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
         if (save != _saves)
         {
             // A later change is queued behind this one and saves everything this would have:
-            // typing a proxy address writes the file once or twice, not once a key.
+            // typing a proxy address writes once or twice, not once a key.
             return;
         }
 
         var error = await Task.Run(() => store!.SaveAsync(settings, CancellationToken.None)).ConfigureAwait(true);
-        Error = error is null ? null : $"Settings: {error}";
+        Error = error is null ? null : $"Settings: {error} The change applies until INU quits.";
     }
 }

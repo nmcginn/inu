@@ -637,7 +637,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
             // Pretty or raw, as the last response in this tab was shown; always a preview to start.
             var view = BodyViewOptions.Default with { Format = Response?.Options.Format ?? true };
             // The response owns the result, and with it any temporary file its body is in (decision 69).
-            var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(result), CancellationToken.None, _host.SaveFiles, view, owner: result).ConfigureAwait(true);
+            var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(result, options.Proxy), CancellationToken.None, _host.SaveFiles, view, owner: result).ConfigureAwait(true);
             Response = response;
             IsSending = false;
 

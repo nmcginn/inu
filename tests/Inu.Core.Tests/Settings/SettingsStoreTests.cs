@@ -1,90 +1,270 @@
 using System.Text;
+using Inu.Core.History;
+using Inu.Core.Http;
 using Inu.Core.Settings;
 using Inu.Core.Storage;
-using Inu.Testing;
+using Microsoft.Data.Sqlite;
 using static Inu.Core.Tests.History.HistoryTestKit;
 
 namespace Inu.Core.Tests.Settings;
 
-/// <summary><c>settings.json</c> (decision 58): defaults when absent, never a crash when damaged, and nothing of a newer INU's lost on save.</summary>
+/// <summary>
+/// Settings in the history database (decision 100): defaults when there are none, never a crash
+/// when something is damaged, nothing of a newer INU's lost on save, and history's retention never
+/// touching them.
+/// </summary>
 public sealed class SettingsStoreTests
 {
-    [Fact]
-    public async Task With_no_settings_file_the_defaults_are_used_and_nothing_is_reported()
-    {
-        var loaded = await new SettingsStore(NewDirectory(), new PhysicalFileSystem()).LoadAsync(Token);
+    private static SettingsStore Settings(string directory, IFileSystem? fileSystem = null) =>
+        new(new HistoryStoreOptions { Directory = directory, FileSystem = fileSystem ?? new PhysicalFileSystem() });
 
-        Assert.Null(loaded.Error);
-        Assert.Equal(AppSettings.Default, loaded.Settings);
-        Assert.False(loaded.Settings.KeepFullHistoryBodies);
+    private static async Task<Dictionary<string, string>> RowsAsync(string directory)
+    {
+        await using var connection = new SqliteConnection($"Data Source={Path.Join(directory, HistoryLocation.DatabaseFileName)};Pooling=False");
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name, value FROM settings";
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var rows = new Dictionary<string, string>();
+        while (await reader.ReadAsync(Token))
+        {
+            rows[reader.GetString(0)] = reader.GetString(1);
+        }
+
+        return rows;
     }
 
-    [Fact]
-    public async Task A_saved_setting_reads_back_and_the_directory_is_created_for_it()
+    private static async Task SetRowAsync(string directory, string name, string value)
     {
-        var directory = NewDirectory();
-        var store = new SettingsStore(directory, new PhysicalFileSystem());
-
-        Assert.Null(await store.SaveAsync(new AppSettings { KeepFullHistoryBodies = true }, Token));
-        var loaded = await new SettingsStore(directory, new PhysicalFileSystem()).LoadAsync(Token);
-
-        Assert.Null(loaded.Error);
-        Assert.True(loaded.Settings.KeepFullHistoryBodies);
-        Assert.Equal([store.FilePath], AllFiles(directory));
+        await using var connection = new SqliteConnection($"Data Source={Path.Join(directory, HistoryLocation.DatabaseFileName)};Pooling=False");
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO settings (name, value) VALUES ($n, $v) ON CONFLICT (name) DO UPDATE SET value = excluded.value";
+        command.Parameters.AddWithValue("$n", name);
+        command.Parameters.AddWithValue("$v", value);
+        await command.ExecuteNonQueryAsync(Token);
     }
 
-    [Fact]
-    public async Task Saving_keeps_properties_this_version_does_not_know_with_their_values_intact()
+    private static async Task<string> LegacyFileAsync(string content)
     {
         var directory = NewDirectory();
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, SettingsStore.FileName);
-        await File.WriteAllTextAsync(path, """{"theme":"dark","keepFullHistoryBodies":false,"window":{"size":"1100x750","panes":["a","b"]}}""", Token);
-        var store = new SettingsStore(directory, new PhysicalFileSystem());
-
-        Assert.Null(await store.SaveAsync(new AppSettings { KeepFullHistoryBodies = true }, Token));
-
-        using var written = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(path, Token));
-        Assert.True(written.RootElement.GetProperty("keepFullHistoryBodies").GetBoolean());
-        Assert.Equal("dark", written.RootElement.GetProperty("theme").GetString());
-        using var window = System.Text.Json.JsonDocument.Parse("""{"size":"1100x750","panes":["a","b"]}""");
-        Assert.True(System.Text.Json.JsonElement.DeepEquals(window.RootElement, written.RootElement.GetProperty("window")));
+        await File.WriteAllBytesAsync(Path.Join(directory, SettingsStore.LegacyFileName), Encoding.UTF8.GetBytes(content), Token);
+        return directory;
     }
 
     [Fact]
-    public async Task Open_collections_read_back_in_order_beside_the_other_settings()
+    public async Task With_no_settings_anywhere_the_defaults_are_used_nothing_is_reported_and_nothing_is_created()
     {
         var directory = NewDirectory();
-        var store = new SettingsStore(directory, new PhysicalFileSystem());
-        string[] paths = ["/work/orders-api", "C:\\Users\\shiba\\コレクション", "/work/orders-api 2"];
 
-        Assert.Null(await store.SaveAsync(new AppSettings { KeepFullHistoryBodies = true, OpenCollections = paths }, Token));
-        var loaded = await store.LoadAsync(Token);
-        Assert.Null(await store.SaveAsync(loaded.Settings with { OpenCollections = [] }, Token));
-        var emptied = await store.LoadAsync(Token);
-
-        Assert.Equal(paths, loaded.Settings.OpenCollections);
-        Assert.True(loaded.Settings.KeepFullHistoryBodies);
-        Assert.Empty(emptied.Settings.OpenCollections);
-        Assert.True(emptied.Settings.KeepFullHistoryBodies);
-    }
-
-    [Fact]
-    public async Task The_proxy_reads_back_exactly_as_typed_credentials_and_spaces_included_and_is_empty_by_default()
-    {
-        var directory = NewDirectory();
-        var store = new SettingsStore(directory, new PhysicalFileSystem());
-        const string Typed = " http://alice:p@ss w0rd@proxy.corp.test:3128 ";
-
-        Assert.Equal("", AppSettings.Default.Proxy);
-        Assert.Null(await store.SaveAsync(new AppSettings { Proxy = Typed, KeepFullHistoryBodies = true }, Token));
-        var loaded = await store.LoadAsync(Token);
+        var loaded = await Settings(directory).LoadAsync(Token);
 
         Assert.Null(loaded.Error);
-        Assert.Equal(Typed, loaded.Settings.Proxy);
+        Assert.Null(loaded.Notice);
+        Assert.Equal(AppSettings.Default, loaded.Settings);
+        Assert.False(loaded.Settings.KeepFullHistoryBodies);
+        Assert.Equal(ProxyMode.Environment, loaded.Settings.ProxyMode);
+        Assert.Empty(AllFiles(directory));
+    }
+
+    [Fact]
+    public async Task A_history_with_no_settings_saved_yet_gives_the_defaults_quietly()
+    {
+        var directory = NewDirectory();
+        await Store(directory).SaveAsync(Record());
+
+        var loaded = await Settings(directory).LoadAsync(Token);
+        var read = await Settings(directory).ReadAsync(Token);
+
+        Assert.Equal((AppSettings.Default, (string?)null, (string?)null), (loaded.Settings, loaded.Error, loaded.Notice));
+        Assert.Equal((AppSettings.Default, (string?)null), (read.Settings, read.Error));
+    }
+
+    [Fact]
+    public async Task A_saved_setting_reads_back_from_the_history_database_and_no_settings_file_is_written()
+    {
+        var directory = NewDirectory();
+
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { KeepFullHistoryBodies = true }, Token));
+        var loaded = await Settings(directory).LoadAsync(Token);
+
+        Assert.Null(loaded.Error);
         Assert.True(loaded.Settings.KeepFullHistoryBodies);
-        using var written = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(store.FilePath, Token));
-        Assert.Equal(Typed, written.RootElement.GetProperty("proxy").GetString());
+        Assert.False(File.Exists(Path.Join(directory, SettingsStore.LegacyFileName)));
+        Assert.Equal("true", (await RowsAsync(directory))["keepFullHistoryBodies"]);
+
+        // The same database history uses: the settings didn't stop it being a history.
+        var id = await Store(directory).SaveAsync(Record());
+        Assert.Equal(id, Assert.Single(await Store(directory).ListAsync()).Id);
+    }
+
+    [Fact]
+    public async Task Every_setting_reads_back_exactly_as_saved_the_proxy_with_its_credentials_and_spaces()
+    {
+        var directory = NewDirectory();
+        var saved = new AppSettings
+        {
+            KeepFullHistoryBodies = true,
+            OpenCollections = ["/work/orders-api", "C:\\Users\\shiba\\コレクション", "/work/orders-api 2"],
+            ProxyMode = ProxyMode.Always,
+            Proxy = " http://alice:p@ss w0rd@proxy.corp.test:3128 ",
+        };
+
+        Assert.Null(await Settings(directory).SaveAsync(saved, Token));
+        var loaded = await Settings(directory).LoadAsync(Token);
+        var read = await Settings(directory).ReadAsync(Token);
+
+        Assert.Null(loaded.Error);
+        Assert.Equal(saved, loaded.Settings);
+        Assert.Equal(saved, read.Settings);
+        Assert.Equal(saved.OpenCollections, loaded.Settings.OpenCollections);
+        Assert.Equal("\"always\"", (await RowsAsync(directory))["proxyMode"]);
+    }
+
+    [Theory]
+    [InlineData(ProxyMode.Environment)]
+    [InlineData(ProxyMode.Always)]
+    [InlineData(ProxyMode.Never)]
+    public async Task Each_proxy_mode_reads_back_and_keeps_the_address_typed_for_always(ProxyMode mode)
+    {
+        var directory = NewDirectory();
+
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { ProxyMode = mode, Proxy = "http://proxy.test:3128" }, Token));
+        var loaded = await Settings(directory).LoadAsync(Token);
+
+        Assert.Equal(mode, loaded.Settings.ProxyMode);
+        Assert.Equal("http://proxy.test:3128", loaded.Settings.Proxy);
+    }
+
+    [Fact]
+    public async Task Saving_leaves_settings_this_version_does_not_know_exactly_as_they_were()
+    {
+        var directory = NewDirectory();
+        Assert.Null(await Settings(directory).SaveAsync(AppSettings.Default, Token));
+        const string Window = """{"size":"1100x750","panes":["a","b"]}""";
+        await SetRowAsync(directory, "window", Window);
+        await SetRowAsync(directory, "theme", "\"dark\"");
+
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { KeepFullHistoryBodies = true, ProxyMode = ProxyMode.Never }, Token));
+        var loaded = await Settings(directory).LoadAsync(Token);
+
+        Assert.Null(loaded.Error);
+        Assert.True(loaded.Settings.KeepFullHistoryBodies);
+        var rows = await RowsAsync(directory);
+        Assert.Equal(Window, rows["window"]);
+        Assert.Equal("\"dark\"", rows["theme"]);
+    }
+
+    [Fact]
+    public async Task History_retention_never_prunes_settings()
+    {
+        var directory = NewDirectory();
+        var settings = new AppSettings { KeepFullHistoryBodies = true, OpenCollections = ["/work/a"], ProxyMode = ProxyMode.Always, Proxy = "http://p.test:1" };
+        Assert.Null(await Settings(directory).SaveAsync(settings, Token));
+        var tight = new HistoryStore(new HistoryStoreOptions { Directory = directory, MaxEntries = 2, MaxTotalBytes = 1 });
+
+        for (var i = 0; i < 6; i++)
+        {
+            await tight.SaveAsync(Record(url: $"http://api.test/{i}", startedAt: DateTimeOffset.UnixEpoch.AddMinutes(i)));
+        }
+
+        Assert.Single(await Store(directory).ListAsync());
+        Assert.Equal(settings, (await Settings(directory).LoadAsync(Token)).Settings);
+    }
+
+    public static TheoryData<string, string> DamagedRows() => new()
+    {
+        { "keepFullHistoryBodies", "\"yes\"" },
+        { "keepFullHistoryBodies", "{oops" },
+        { "openCollections", "\"/one/path\"" },
+        { "openCollections", "[\"/a\", 2]" },
+        { "proxyMode", "\"system\"" },
+        { "proxyMode", "2" },
+        { "proxy", "{\"url\":\"http://p:3128\"}" },
+        { "proxy", "null" },
+        { "proxy", "" },
+    };
+
+    [Theory]
+    [MemberData(nameof(DamagedRows))]
+    public async Task A_setting_that_cant_be_read_is_its_default_named_in_one_message_and_the_rest_still_apply(string name, string value)
+    {
+        var directory = NewDirectory();
+        var saved = new AppSettings { KeepFullHistoryBodies = true, OpenCollections = ["/work/a"], ProxyMode = ProxyMode.Never, Proxy = "http://p.test:1" };
+        Assert.Null(await Settings(directory).SaveAsync(saved, Token));
+        await SetRowAsync(directory, name, value);
+
+        var loaded = await Settings(directory).LoadAsync(Token);
+
+        var expected = name switch
+        {
+            "keepFullHistoryBodies" => saved with { KeepFullHistoryBodies = false },
+            "openCollections" => saved with { OpenCollections = [] },
+            "proxyMode" => saved with { ProxyMode = ProxyMode.Environment },
+            _ => saved with { Proxy = "" },
+        };
+        Assert.Equal(expected, loaded.Settings);
+        Assert.Equal([name], loaded.Unread);
+        Assert.Equal(
+            $"INU's database, '{Path.Join(directory, HistoryLocation.DatabaseFileName)}', has a setting it can't read ({name}), so that one is at the default. Changing a setting will replace it.",
+            loaded.Error);
+
+        // Saving replaces it, and the message goes.
+        Assert.Null(await Settings(directory).SaveAsync(loaded.Settings, Token));
+        Assert.Null((await Settings(directory).LoadAsync(Token)).Error);
+    }
+
+    [Fact]
+    public async Task An_earlier_INUs_settings_file_is_moved_in_once_with_a_message_and_deleted()
+    {
+        var directory = await LegacyFileAsync("""
+            {
+              "keepFullHistoryBodies": true,
+              "openCollections": ["/work/orders-api", "/work/コレクション"],
+              "proxy": "http://alice:pw@proxy.corp.test:3128",
+              "theme": {"name": "dark", "sizes": [1, 2]}
+            }
+            """);
+        var legacy = Path.Join(directory, SettingsStore.LegacyFileName);
+
+        var first = await Settings(directory).LoadAsync(Token);
+        var second = await Settings(directory).LoadAsync(Token);
+
+        var expected = new AppSettings
+        {
+            KeepFullHistoryBodies = true,
+            OpenCollections = ["/work/orders-api", "/work/コレクション"],
+            ProxyMode = ProxyMode.Always,
+            Proxy = "http://alice:pw@proxy.corp.test:3128",
+        };
+        Assert.Equal(expected, first.Settings);
+        Assert.Null(first.Error);
+        Assert.Empty(first.Unread);
+        Assert.Equal(
+            $"Settings from '{legacy}' are now kept in INU's database, '{Path.Join(directory, HistoryLocation.DatabaseFileName)}', and the file has been deleted.",
+            first.Notice);
+        Assert.False(File.Exists(legacy));
+        Assert.Equal(expected, second.Settings);
+        Assert.Null(second.Notice);
+        Assert.Null(second.Error);
+
+        // A property this version doesn't know moved in too, as its JSON.
+        Assert.Equal("""{"name": "dark", "sizes": [1, 2]}""", (await RowsAsync(directory))["theme"]);
+    }
+
+    [Theory]
+    [InlineData("""{"proxy":""}""")]
+    [InlineData("""{"proxy":"   "}""")]
+    [InlineData("""{"keepFullHistoryBodies":false}""")]
+    public async Task An_earlier_blank_proxy_setting_becomes_use_the_environment(string content)
+    {
+        var directory = await LegacyFileAsync(content);
+
+        var loaded = await Settings(directory).LoadAsync(Token);
+
+        Assert.Equal(ProxyMode.Environment, loaded.Settings.ProxyMode);
+        Assert.NotNull(loaded.Notice);
     }
 
     [Theory]
@@ -96,35 +276,156 @@ public sealed class SettingsStoreTests
     [InlineData("""{"proxy":{"url":"http://p:3128"}}""")]
     [InlineData("""{"proxy":null}""")]
     [InlineData("")]
-    public async Task A_damaged_settings_file_gives_the_defaults_and_a_message_naming_the_file(string content)
+    public async Task A_damaged_settings_file_gives_the_defaults_and_one_message_once_and_is_deleted(string content)
     {
-        var directory = NewDirectory();
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, SettingsStore.FileName);
-        await File.WriteAllBytesAsync(path, Encoding.UTF8.GetBytes(content), Token);
+        var directory = await LegacyFileAsync(content);
+        var legacy = Path.Join(directory, SettingsStore.LegacyFileName);
 
-        var loaded = await new SettingsStore(directory, new PhysicalFileSystem()).LoadAsync(Token);
+        var first = await Settings(directory).LoadAsync(Token);
+        var second = await Settings(directory).LoadAsync(Token);
 
-        Assert.Equal(AppSettings.Default, loaded.Settings);
-        Assert.NotNull(loaded.Error);
-        Assert.Contains(path, loaded.Error, StringComparison.Ordinal);
-        Assert.Contains("defaults", loaded.Error, StringComparison.Ordinal);
+        Assert.Equal(AppSettings.Default, first.Settings);
+        Assert.Equal($"'{legacy}' isn't a settings file INU can read, so the defaults are in use. It has been deleted.", first.Error);
+        Assert.Equal(SettingNames.All, first.Unread);
+        Assert.Null(first.Notice);
+        Assert.False(File.Exists(legacy));
+        Assert.Equal((AppSettings.Default, (string?)null, (string?)null), (second.Settings, second.Error, second.Notice));
     }
 
     [Fact]
-    public async Task A_full_disk_is_a_failure_value_and_the_old_file_survives_untouched()
+    public async Task A_settings_file_beside_a_database_that_has_settings_is_never_read()
     {
         var directory = NewDirectory();
-        var disk = new SettingsStore(directory, new PhysicalFileSystem());
-        Assert.Null(await disk.SaveAsync(new AppSettings { KeepFullHistoryBodies = true }, Token));
-        var before = await File.ReadAllBytesAsync(disk.FilePath, Token);
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { ProxyMode = ProxyMode.Never }, Token));
+        var legacy = Path.Join(directory, SettingsStore.LegacyFileName);
+        await File.WriteAllTextAsync(legacy, """{"keepFullHistoryBodies":true,"proxy":"http://old.test:1"}""", Token);
 
-        var error = await new SettingsStore(directory, new FullDiskFileSystem()).SaveAsync(AppSettings.Default, Token);
+        var loaded = await Settings(directory).LoadAsync(Token);
 
-        Assert.NotNull(error);
-        Assert.Contains(disk.FilePath, error, StringComparison.Ordinal);
-        Assert.Equal(before, await File.ReadAllBytesAsync(disk.FilePath, Token));
-        Assert.Equal([disk.FilePath], AllFiles(directory));
+        Assert.Equal(new AppSettings { ProxyMode = ProxyMode.Never }, loaded.Settings);
+        Assert.Null(loaded.Notice);
+        Assert.Null(loaded.Error);
+        Assert.True(File.Exists(legacy));
+    }
+
+    [Fact]
+    public async Task Two_INUs_starting_at_once_move_the_file_in_once_and_both_get_its_settings()
+    {
+        for (var round = 0; round < 10; round++)
+        {
+            var directory = await LegacyFileAsync("""{"keepFullHistoryBodies":true,"proxy":"http://p.test:3128","openCollections":["/a"]}""");
+
+            var loads = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => Settings(directory).LoadAsync(Token), Token)));
+
+            Assert.All(loads, l => Assert.Null(l.Error));
+            Assert.All(loads, l => Assert.Equal(new AppSettings { KeepFullHistoryBodies = true, ProxyMode = ProxyMode.Always, Proxy = "http://p.test:3128", OpenCollections = ["/a"] }, l.Settings));
+            Assert.Single(loads, l => l.Notice is not null);
+            Assert.False(File.Exists(Path.Join(directory, SettingsStore.LegacyFileName)));
+        }
+    }
+
+    [Fact]
+    public async Task The_CLIs_read_takes_an_earlier_settings_file_where_it_is_and_writes_nothing()
+    {
+        var directory = await LegacyFileAsync("""{"keepFullHistoryBodies":true,"proxy":"http://p.test:3128"}""");
+        var legacy = Path.Join(directory, SettingsStore.LegacyFileName);
+        var before = await File.ReadAllBytesAsync(legacy, Token);
+
+        var read = await Settings(directory).ReadAsync(Token);
+
+        Assert.Equal(new AppSettings { KeepFullHistoryBodies = true, ProxyMode = ProxyMode.Always, Proxy = "http://p.test:3128" }, read.Settings);
+        Assert.Null(read.Error);
+        Assert.Null(read.Notice);
+        Assert.Equal([legacy], AllFiles(directory));
+        Assert.Equal(before, await File.ReadAllBytesAsync(legacy, Token));
+    }
+
+    [Fact]
+    public async Task The_CLIs_read_of_a_damaged_settings_file_is_the_defaults_and_a_message_and_leaves_the_file()
+    {
+        var directory = await LegacyFileAsync("{oops");
+        var legacy = Path.Join(directory, SettingsStore.LegacyFileName);
+
+        var read = await Settings(directory).ReadAsync(Token);
+
+        Assert.Equal(AppSettings.Default, read.Settings);
+        Assert.Equal($"'{legacy}' isn't a settings file INU can read, so the defaults are in use.", read.Error);
+        Assert.True(File.Exists(legacy));
+    }
+
+    [Fact]
+    public async Task A_settings_file_that_cant_be_moved_in_is_used_where_it_is_kept_and_tried_again_next_start()
+    {
+        var directory = await LegacyFileAsync("""{"keepFullHistoryBodies":true}""");
+        var database = Path.Join(directory, HistoryLocation.DatabaseFileName);
+        await File.WriteAllTextAsync(database, new string('x', 4096), Token);
+
+        var loaded = await Settings(directory).LoadAsync(Token);
+
+        Assert.True(loaded.Settings.KeepFullHistoryBodies);
+        Assert.StartsWith($"couldn't read settings from '{database}': '{database}' isn't a readable history database.", loaded.Error, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Join(directory, SettingsStore.LegacyFileName)));
+
+        // Once the database is moved aside, as the message says, the next start moves the file in.
+        File.Delete(database);
+        var next = await Settings(directory).LoadAsync(Token);
+        Assert.True(next.Settings.KeepFullHistoryBodies);
+        Assert.NotNull(next.Notice);
+    }
+
+    [Fact]
+    public async Task A_database_locked_past_the_timeout_fails_the_save_with_a_message_and_the_load_with_the_defaults()
+    {
+        var directory = NewDirectory();
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { KeepFullHistoryBodies = true }, Token));
+        var impatient = new SettingsStore(new HistoryStoreOptions { Directory = directory, BusyTimeoutMs = 200 });
+
+        await using var holder = new SqliteConnection($"Data Source={Path.Join(directory, HistoryLocation.DatabaseFileName)};Pooling=False");
+        await holder.OpenAsync(Token);
+        await using var hold = holder.BeginTransaction(deferred: false);
+        var error = await impatient.SaveAsync(AppSettings.Default, Token);
+
+        Assert.StartsWith($"couldn't save settings to '{Path.Join(directory, HistoryLocation.DatabaseFileName)}': the database stayed locked by another process", error, StringComparison.Ordinal);
+
+        // Readers never wait for a writer (WAL), so the load still sees what was saved.
+        Assert.True((await impatient.LoadAsync(Token)).Settings.KeepFullHistoryBodies);
+    }
+
+    [Fact]
+    public async Task A_database_that_isnt_one_is_the_defaults_and_a_message_on_load_and_a_failure_value_on_save()
+    {
+        var directory = NewDirectory();
+        Directory.CreateDirectory(directory);
+        var database = Path.Join(directory, HistoryLocation.DatabaseFileName);
+        await File.WriteAllTextAsync(database, new string('x', 4096), Token);
+
+        var loaded = await Settings(directory).LoadAsync(Token);
+        var error = await Settings(directory).SaveAsync(AppSettings.Default, Token);
+
+        Assert.Equal(AppSettings.Default, loaded.Settings);
+        Assert.Equal(SettingNames.All, loaded.Unread);
+        Assert.Equal($"couldn't read settings from '{database}': '{database}' isn't a readable history database. It may be damaged; move it aside to start a new history. The defaults are in use.", loaded.Error);
+        Assert.StartsWith($"couldn't save settings to '{database}': '{database}' isn't a readable history database.", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_database_written_by_a_newer_INU_is_left_alone()
+    {
+        var directory = NewDirectory();
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { KeepFullHistoryBodies = true }, Token));
+        await using (var connection = new SqliteConnection($"Data Source={Path.Join(directory, HistoryLocation.DatabaseFileName)};Pooling=False"))
+        {
+            await connection.OpenAsync(Token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version = 99";
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        var loaded = await Settings(directory).LoadAsync(Token);
+        var error = await Settings(directory).SaveAsync(AppSettings.Default, Token);
+
+        Assert.Contains("written by a newer version of INU", loaded.Error, StringComparison.Ordinal);
+        Assert.Contains("written by a newer version of INU", error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -136,9 +437,38 @@ public sealed class SettingsStoreTests
         var blocker = Path.Combine(parent, "file");
         await File.WriteAllTextAsync(blocker, "x", Token);
 
-        var error = await new SettingsStore(Path.Combine(blocker, "inu"), new PhysicalFileSystem()).SaveAsync(AppSettings.Default, Token);
+        var error = await Settings(Path.Combine(blocker, "inu")).SaveAsync(AppSettings.Default, Token);
 
         Assert.NotNull(error);
-        Assert.Contains("couldn't save settings", error, StringComparison.Ordinal);
+        Assert.StartsWith("couldn't save settings", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Settings_saved_while_history_is_written_all_land_and_lose_no_entry()
+    {
+        var directory = NewDirectory();
+
+        var history = Task.Run(
+            async () =>
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    await Store(directory).SaveAsync(Record(url: $"http://api.test/{i}"));
+                }
+            },
+            Token);
+        var settings = Task.Run(
+            async () =>
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    Assert.Null(await Settings(directory).SaveAsync(new AppSettings { KeepFullHistoryBodies = i % 2 == 0, OpenCollections = [$"/work/{i}"] }, Token));
+                }
+            },
+            Token);
+        await Task.WhenAll(history, settings);
+
+        Assert.Equal(100, (await Store(directory).ListAsync()).Count);
+        Assert.Equal(new AppSettings { KeepFullHistoryBodies = false, OpenCollections = ["/work/99"] }, (await Settings(directory).LoadAsync(Token)).Settings);
     }
 }

@@ -8,9 +8,10 @@ namespace Inu.Cli.Tests;
 
 /// <summary>
 /// <c>inu send</c> keeps bodies over 8 MB whole when the GUI's setting says so, and
-/// <c>INU_HISTORY_FULL_BODIES</c> overrides the setting for a run (decision 64). The settings file is
-/// read only for a send with a body over the cut (decision 97), and a missing or damaged one never
-/// fails a send or changes what it prints.
+/// <c>INU_HISTORY_FULL_BODIES</c> overrides the setting for a run (decision 64). The setting is in
+/// the history database (decision 100), or, before the GUI has moved it in, in an earlier INU's
+/// <c>settings.json</c>; it is read only for a send with a body over the cut (decision 97), and a
+/// missing or damaged one never fails a send or changes what it prints.
 /// </summary>
 public sealed class SendHistorySettingTests(ServerFixture fixture)
 {
@@ -53,18 +54,23 @@ public sealed class SendHistorySettingTests(ServerFixture fixture)
         var history = TempDirectory.CreateEmpty();
         if (keepFullHistoryBodies is { } keep)
         {
-            // Written as the GUI writes it, so the test reads the file the user would have.
-            var error = await new SettingsStore(history, new PhysicalFileSystem()).SaveAsync(new AppSettings { KeepFullHistoryBodies = keep }, Token);
+            // Written as the GUI writes it, so the test reads the database the user would have.
+            var error = await Settings(history).SaveAsync(new AppSettings { KeepFullHistoryBodies = keep }, Token);
             Assert.Null(error);
         }
 
         return history;
     }
 
+    private static SettingsStore Settings(string history) => new(new HistoryStoreOptions { Directory = history });
+
+    private static string Database(string history) => Path.Join(history, HistoryLocation.DatabaseFileName);
+
+    /// <summary>An earlier INU's <c>settings.json</c>, which the GUI hasn't moved into the database yet.</summary>
     private static async Task<string> HistoryWithSettingsFileAsync(byte[] contents)
     {
         var history = TempDirectory.CreateEmpty();
-        await File.WriteAllBytesAsync(Path.Join(history, SettingsStore.FileName), contents, Token);
+        await File.WriteAllBytesAsync(Path.Join(history, SettingsStore.LegacyFileName), contents, Token);
         return history;
     }
 
@@ -165,13 +171,13 @@ public sealed class SendHistorySettingTests(ServerFixture fixture)
 
         Assert.Equal(0, run.ExitCode);
         Assert.Equal(LargeBody, run.StdoutBytes);
-        var path = Path.Join(history, SettingsStore.FileName);
+        var path = Path.Join(history, SettingsStore.LegacyFileName);
         Assert.Equal(
-            $"inu: warning: '{path}' isn't a settings file INU can read, so the defaults are in use. Changing a setting will replace it. History kept the first 8 MB of this send's bodies over 8 MB; INU_HISTORY_FULL_BODIES=1 keeps them whole.\n",
+            $"inu: warning: '{path}' isn't a settings file INU can read, so the defaults are in use. History kept the first 8 MB of this send's bodies over 8 MB; INU_HISTORY_FULL_BODIES=1 keeps them whole.\n",
             run.Stderr);
         await AssertResponseBodyKeptAsync(history, whole: false);
 
-        // The file is left as it was: only changing a setting in INU replaces it (decision 58).
+        // The file is left as it was: only the GUI moves it into the database (decision 100).
         Assert.Equal(contents, await File.ReadAllBytesAsync(path, Token));
     }
 
@@ -180,7 +186,7 @@ public sealed class SendHistorySettingTests(ServerFixture fixture)
     {
         // A directory where the file should be: it exists, and reading it fails.
         var history = TempDirectory.CreateEmpty();
-        var path = Path.Join(history, SettingsStore.FileName);
+        var path = Path.Join(history, SettingsStore.LegacyFileName);
         Directory.CreateDirectory(path);
         var disk = new RecordingFileSystem(fileExists: p => p == path || File.Exists(p));
 
@@ -216,7 +222,7 @@ public sealed class SendHistorySettingTests(ServerFixture fixture)
 
         Assert.Equal(0, run.ExitCode);
         Assert.Empty(run.StderrBytes);
-        Assert.DoesNotContain(Path.Join(history, SettingsStore.FileName), disk.Touched);
+        Assert.DoesNotContain(Path.Join(history, SettingsStore.LegacyFileName), disk.Touched);
         await AssertResponseBodyKeptAsync(history, whole: true);
     }
 
@@ -237,10 +243,13 @@ public sealed class SendHistorySettingTests(ServerFixture fixture)
     }
 
     [Fact]
-    public async Task A_send_with_a_body_over_8_MB_reads_the_settings_file_once_after_the_body_is_printed()
+    public async Task A_send_with_a_body_over_8_MB_reads_the_setting_once_after_the_body_is_printed()
     {
         var history = await HistoryWithSettingAsync(true);
-        var path = Path.Join(history, SettingsStore.FileName);
+
+        // Reading settings is the only thing in a send that asks whether the database exists: the
+        // save opens it whether it does or not.
+        var path = Database(history);
         using var stdout = new MemoryStream();
         long? printedWhenRead = null;
         var disk = new RecordingFileSystem(onTouch: p =>
@@ -267,7 +276,8 @@ public sealed class SendHistorySettingTests(ServerFixture fixture)
         Assert.Equal(0, exitCode);
         Assert.Equal(0, stderr.Length);
         Assert.Equal(LargeBody.Length, printedWhenRead);
-        Assert.Equal(1, disk.Reads(path));
+        Assert.Equal(1, disk.Touched.Count(p => p == path));
+        Assert.DoesNotContain(Path.Join(history, SettingsStore.LegacyFileName), disk.Touched);
         await AssertResponseBodyKeptAsync(history, whole: true);
     }
 
@@ -281,7 +291,7 @@ public sealed class SendHistorySettingTests(ServerFixture fixture)
 
     [Theory]
     [MemberData(nameof(SendsThatNeverReadTheSettings))]
-    public async Task A_send_the_setting_cant_change_never_opens_the_settings_file(string send)
+    public async Task A_send_the_setting_cant_change_never_reads_the_settings(string send)
     {
         var history = await HistoryWithSettingAsync(true);
         var disk = new RecordingFileSystem();
@@ -307,7 +317,93 @@ public sealed class SendHistorySettingTests(ServerFixture fixture)
 
         Assert.Equal(0, run.ExitCode);
         Assert.Empty(run.StderrBytes);
-        Assert.DoesNotContain(Path.Join(history, SettingsStore.FileName), disk.Touched);
+        Assert.DoesNotContain(Path.Join(history, SettingsStore.LegacyFileName), disk.Touched);
+        Assert.DoesNotContain(Database(history), disk.Touched);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Before_the_GUI_has_moved_an_earlier_settings_file_in_the_CLI_reads_it_where_it_is_and_leaves_it(bool keep)
+    {
+        var contents = keep ? """{"keepFullHistoryBodies":true}"""u8.ToArray() : """{"keepFullHistoryBodies":false}"""u8.ToArray();
+        var history = await HistoryWithSettingsFileAsync(contents);
+
+        var run = await (Cli.Piped with { HistoryDirectory = history }).RunAsync("send", LargeUrl());
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Empty(run.StderrBytes);
+        await AssertResponseBodyKeptAsync(history, whole: keep);
+        Assert.Equal(contents, await File.ReadAllBytesAsync(Path.Join(history, SettingsStore.LegacyFileName), Token));
+    }
+
+    [Fact]
+    public async Task The_setting_in_the_database_wins_over_a_settings_file_left_beside_it()
+    {
+        var history = await HistoryWithSettingAsync(false);
+        await File.WriteAllTextAsync(Path.Join(history, SettingsStore.LegacyFileName), """{"keepFullHistoryBodies":true}""", Token);
+
+        var run = await (Cli.Piped with { HistoryDirectory = history }).RunAsync("send", LargeUrl());
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Empty(run.StderrBytes);
+        await AssertResponseBodyKeptAsync(history, whole: false);
+    }
+
+    [Fact]
+    public async Task A_keep_full_bodies_setting_the_database_cant_read_keeps_the_cut_and_warns_in_one_line()
+    {
+        var history = await HistoryWithSettingAsync(true);
+        await SetRowAsync(history, SettingNames.KeepFullHistoryBodies, "\"yes\"");
+
+        var run = await (Cli.Piped with { HistoryDirectory = history }).RunAsync("send", LargeUrl());
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(LargeBody, run.StdoutBytes);
+        Assert.Equal(
+            $"inu: warning: INU's database, '{Database(history)}', has a setting it can't read (keepFullHistoryBodies), so that one is at the default. Changing a setting will replace it. History kept the first 8 MB of this send's bodies over 8 MB; INU_HISTORY_FULL_BODIES=1 keeps them whole.\n",
+            run.Stderr);
+        await AssertResponseBodyKeptAsync(history, whole: false);
+    }
+
+    [Fact]
+    public async Task Another_setting_the_database_cant_read_doesnt_stop_keep_full_bodies_applying_or_warn()
+    {
+        var history = await HistoryWithSettingAsync(true);
+        await SetRowAsync(history, SettingNames.ProxyMode, "\"system\"");
+
+        var run = await (Cli.Piped with { HistoryDirectory = history }).RunAsync("send", LargeUrl());
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Empty(run.StderrBytes);
+        await AssertResponseBodyKeptAsync(history, whole: true);
+    }
+
+    [Fact]
+    public async Task A_history_database_that_cant_be_read_keeps_the_cut_and_the_failed_save_is_the_one_warning()
+    {
+        var history = TempDirectory.CreateEmpty();
+        await File.WriteAllTextAsync(Database(history), new string('x', 4096), Token);
+
+        var run = await (Cli.Piped with { HistoryDirectory = history }).RunAsync("send", LargeUrl());
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(LargeBody, run.StdoutBytes);
+        // The settings couldn't be read either, but as decision 97 has it, a failed save says it all.
+        Assert.StartsWith("inu: warning: this request wasn't saved to history: ", run.Stderr, StringComparison.Ordinal);
+        Assert.Contains("isn't a readable history database", run.Stderr, StringComparison.Ordinal);
+        Assert.Single(run.Stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static async Task SetRowAsync(string history, string name, string value)
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Database(history)};Pooling=False");
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE settings SET value = $v WHERE name = $n";
+        command.Parameters.AddWithValue("$n", name);
+        command.Parameters.AddWithValue("$v", value);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
     }
 
     /// <summary>The real disk, recording every path checked or read, so a test can see whether <c>settings.json</c> was.</summary>

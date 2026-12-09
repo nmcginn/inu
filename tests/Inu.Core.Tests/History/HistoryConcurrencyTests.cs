@@ -82,6 +82,45 @@ public sealed class HistoryConcurrencyTests
         Assert.True(bytes.AsSpan().SequenceEqual(entry.Exchanges[0].Response!.Body.Content.ReadAll().Span));
     }
 
+    [Fact]
+    public async Task Two_INU_processes_starting_at_once_move_an_earlier_settings_file_in_once()
+    {
+        for (var round = 0; round < 3; round++)
+        {
+            var directory = NewDirectory();
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Join(directory, Inu.Core.Settings.SettingsStore.LegacyFileName),
+                """{"keepFullHistoryBodies":true,"proxy":"http://p.test:3128","openCollections":["/a","/b"]}""",
+                Token);
+
+            using var first = Probe("load-settings", directory);
+            using var second = Probe("load-settings", directory);
+            var results = await Task.WhenAll(OutcomeAsync(first), OutcomeAsync(second));
+
+            Assert.All(results, r => Assert.True(r.ExitCode == 0 && r.Stderr.Length == 0, $"exit {r.ExitCode}: {r.Stderr}"));
+            Assert.Equal(["notice True Always http://p.test:3128 /a|/b", "quiet True Always http://p.test:3128 /a|/b"], results.Select(r => r.Stdout.Trim()).Order(StringComparer.Ordinal));
+            Assert.False(File.Exists(Path.Join(directory, Inu.Core.Settings.SettingsStore.LegacyFileName)));
+        }
+    }
+
+    [Fact]
+    public async Task A_CLI_process_writing_history_while_the_GUI_saves_settings_loses_nothing_and_sees_no_busy_error()
+    {
+        var directory = NewDirectory();
+
+        using var cli = Probe("write", directory, "cli", WritesPerProcess.ToString(CultureInfo.InvariantCulture));
+        using var gui = Probe("save-settings", directory, "200");
+        var results = await Task.WhenAll(OutcomeAsync(cli), OutcomeAsync(gui));
+
+        Assert.All(results, r => Assert.True(r.ExitCode == 0 && r.Stderr.Length == 0, $"exit {r.ExitCode}: {r.Stderr}"));
+        Assert.Equal(WritesPerProcess, (await Store(directory).ListAsync()).Count);
+        var settings = await new Inu.Core.Settings.SettingsStore(new HistoryStoreOptions { Directory = directory }).LoadAsync(Token);
+        Assert.Null(settings.Error);
+        Assert.Equal(["/work/199"], settings.Settings.OpenCollections);
+        Assert.False(settings.Settings.KeepFullHistoryBodies);
+    }
+
     private static Process Probe(params string[] args)
     {
         var probe = Path.Combine(AppContext.BaseDirectory, "Inu.HistoryProbe.dll");

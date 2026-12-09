@@ -124,6 +124,12 @@ internal static class HistoryDetail
 
         json.WriteBoolean("allowInvalidCertificates", options.AllowInvalidCertificates);
         json.WriteBoolean("decodeContent", options.DecodeContent);
+        if (options.Proxy?.DirectBy is { } directBy)
+        {
+            // Only when a setting turned proxies off (decision 100), so every other record is unchanged.
+            json.WriteString("proxyOff", directBy);
+        }
+
         json.WriteStartArray("defaultHeaderNames");
         foreach (var name in options.DefaultHeaderNames.Order(StringComparer.Ordinal))
         {
@@ -316,6 +322,7 @@ internal static class HistoryDetail
         DefaultHeaderNames = options.GetProperty("defaultHeaderNames").EnumerateArray()
             .Select(n => n.GetString()!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase),
+        Proxy = options.TryGetProperty("proxyOff", out var directBy) ? new ProxySettings { DirectBy = directBy.GetString() } : null,
     };
 
     private static StoredRequest ReadRequest(JsonElement request, Func<string, MessageBody?> body)

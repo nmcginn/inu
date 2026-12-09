@@ -1,7 +1,10 @@
 using System.Buffers;
-using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Inu.Core.History;
+using Inu.Core.Http;
 using Inu.Core.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace Inu.Core.Settings;
 
@@ -22,208 +25,500 @@ public sealed record AppSettings
     /// </summary>
     public IReadOnlyList<string> OpenCollections { get; init; } = [];
 
+    /// <summary>How the GUI chooses its proxy (decision 100): the environment, <see cref="Proxy"/> always, or none.</summary>
+    public ProxyMode ProxyMode { get; init; } = ProxyMode.Environment;
+
     /// <summary>
-    /// The GUI's proxy for every URL, as the user typed it, overriding the proxy variables as
-    /// <c>-x</c> does for the CLI (decision 63); empty or blank means "use the environment". It
-    /// may hold the proxy's credentials (<c>http://user:password@host:port</c>), like the
-    /// variables it stands in for.
+    /// The address the GUI uses for every URL when <see cref="ProxyMode"/> is
+    /// <see cref="ProxyMode.Always"/>, as the user typed it, kept under the other modes so switching
+    /// back doesn't lose it. It may hold the proxy's credentials (<c>http://user:password@host:port</c>),
+    /// stored as typed (decision 100).
     /// </summary>
     public string Proxy { get; init; } = "";
+
+    public bool Equals(AppSettings? other) =>
+        other is not null
+        && KeepFullHistoryBodies == other.KeepFullHistoryBodies
+        && OpenCollections.SequenceEqual(other.OpenCollections, StringComparer.Ordinal)
+        && ProxyMode == other.ProxyMode
+        && string.Equals(Proxy, other.Proxy, StringComparison.Ordinal);
+
+    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy);
 }
 
-/// <summary>The settings, and why the file couldn't be read when it couldn't (the defaults are used then).</summary>
-public sealed record SettingsLoadResult(AppSettings Settings, string? Error);
+/// <summary>
+/// The settings, why some or all of them couldn't be read when they couldn't (their defaults are
+/// used then), and what happened to an earlier INU's <c>settings.json</c> when this load moved it in.
+/// </summary>
+public sealed record SettingsLoadResult(AppSettings Settings, string? Error)
+{
+    /// <summary>Said once, by the load that moved <c>settings.json</c> into the database; otherwise <c>null</c>.</summary>
+    public string? Notice { get; init; }
+
+    /// <summary>
+    /// The settings (by their <see cref="SettingNames"/>) that couldn't be read and are at their
+    /// defaults: every one when the database or the file couldn't be, none when <see cref="Error"/> is <c>null</c>.
+    /// </summary>
+    public IReadOnlyCollection<string> Unread { get; init; } = [];
+}
+
+/// <summary>Each setting's name in the database (decision 100), as it was in <c>settings.json</c> (decision 58).</summary>
+public static class SettingNames
+{
+    public const string KeepFullHistoryBodies = "keepFullHistoryBodies";
+    public const string OpenCollections = "openCollections";
+    public const string ProxyMode = "proxyMode";
+    public const string Proxy = "proxy";
+
+    /// <summary>Every setting this version knows.</summary>
+    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy];
+}
 
 /// <summary>
-/// <c>settings.json</c> in INU's data directory, beside the history database (decision 58). One
-/// small JSON object, read with <see cref="JsonDocument"/> and written with
-/// <see cref="Utf8JsonWriter"/>, so there is no reflection and no generated context to keep in step.
+/// INU's settings, in the <c>settings</c> table of the SQLite database history uses (decision 100),
+/// one row per setting with its value as JSON text. History's retention never touches the table.
 /// </summary>
 /// <remarks>
-/// Saving keeps every property this version doesn't know, so an older INU never throws away a
-/// newer one's settings, and writes to a temporary file that replaces the old one in one step.
-/// Expected failures are values.
+/// <para>
+/// Saving writes only the settings this version knows, so rows a newer INU added survive. The
+/// table is created by the first save, with <c>IF NOT EXISTS</c>, and the schema version stays 1,
+/// so an INU from before decision 100 still reads and writes the same history.
+/// </para>
+/// <para>
+/// An earlier INU kept settings in <c>settings.json</c> beside the database (decision 58).
+/// <see cref="LoadAsync"/> moves that file in once, the first time the database has no settings,
+/// and deletes it; <see cref="ReadAsync"/>, the CLI's, reads it where it is until then. Expected
+/// failures are values.
+/// </para>
 /// </remarks>
 public sealed class SettingsStore
 {
-    public const string FileName = "settings.json";
+    /// <summary>Where settings lived before decision 100.</summary>
+    public const string LegacyFileName = "settings.json";
 
-    private const string KeepFullHistoryBodiesName = "keepFullHistoryBodies";
-    private const string OpenCollectionsName = "openCollections";
-    private const string ProxyName = "proxy";
+    private const string KeepFullHistoryBodiesName = SettingNames.KeepFullHistoryBodies;
+    private const string OpenCollectionsName = SettingNames.OpenCollections;
+    private const string ProxyModeName = SettingNames.ProxyMode;
+    private const string ProxyName = SettingNames.Proxy;
 
-    private static readonly JsonWriterOptions WriterOptions = new() { Indented = true };
+    private const string CreateTable =
+        "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) WITHOUT ROWID;";
 
-    private readonly string _directory;
-    private readonly IFileSystem _fileSystem;
+    private const string Upsert =
+        "INSERT INTO settings (name, value) VALUES ($name, $value) ON CONFLICT (name) DO UPDATE SET value = excluded.value";
 
-    public SettingsStore(string directory, IFileSystem fileSystem)
+    private readonly HistoryStoreOptions _options;
+    private readonly HistoryStore _history;
+
+    public SettingsStore(HistoryStoreOptions options)
     {
-        ArgumentNullException.ThrowIfNull(directory);
-        ArgumentNullException.ThrowIfNull(fileSystem);
-        _directory = directory;
-        _fileSystem = fileSystem;
+        ArgumentNullException.ThrowIfNull(options);
+        _options = options;
+        _history = new HistoryStore(options);
     }
 
-    public string FilePath => Path.Join(_directory, FileName);
+    /// <summary>The database the settings are in: history's.</summary>
+    public string DatabasePath => _history.DatabasePath;
 
-    /// <summary>The saved settings, or the defaults when there is no file yet or it can't be read.</summary>
+    /// <summary>An earlier INU's <c>settings.json</c>, read in once and then deleted.</summary>
+    public string LegacyFilePath => Path.Join(_options.Directory, LegacyFileName);
+
+    private IFileSystem FileSystem => _options.FileSystem;
+
+    /// <summary>
+    /// The GUI's load: the saved settings, or the defaults when there are none or they can't be
+    /// read. The first time the database has no settings and an earlier INU's <c>settings.json</c>
+    /// is there, it is moved in, in one transaction that a second INU starting at the same time
+    /// waits for and then finds done, and deleted.
+    /// </summary>
     public async Task<SettingsLoadResult> LoadAsync(CancellationToken cancellationToken)
     {
-        if (!_fileSystem.FileExists(FilePath))
+        var read = await ReadDatabaseAsync(cancellationToken).ConfigureAwait(false);
+        if (read.Found || !FileSystem.FileExists(LegacyFilePath))
         {
-            return new SettingsLoadResult(AppSettings.Default, null);
+            return read.Result;
         }
 
-        byte[] bytes;
-        try
-        {
-            bytes = await _fileSystem.ReadAllBytesAsync(FilePath, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception e) when (FileFailure.IsExpected(e))
-        {
-            return new SettingsLoadResult(AppSettings.Default, $"couldn't read settings from '{FilePath}': {e.Message} The defaults are in use.");
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(bytes);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return Damaged();
-            }
-
-            var settings = AppSettings.Default;
-            if (document.RootElement.TryGetProperty(KeepFullHistoryBodiesName, out var keep))
-            {
-                if (keep.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                {
-                    return Damaged();
-                }
-
-                settings = settings with { KeepFullHistoryBodies = keep.GetBoolean() };
-            }
-
-            if (document.RootElement.TryGetProperty(OpenCollectionsName, out var open))
-            {
-                if (open.ValueKind != JsonValueKind.Array || open.EnumerateArray().Any(e => e.ValueKind != JsonValueKind.String))
-                {
-                    return Damaged();
-                }
-
-                settings = settings with { OpenCollections = [.. open.EnumerateArray().Select(e => e.GetString()!)] };
-            }
-
-            if (document.RootElement.TryGetProperty(ProxyName, out var proxy))
-            {
-                if (proxy.ValueKind != JsonValueKind.String)
-                {
-                    return Damaged();
-                }
-
-                settings = settings with { Proxy = proxy.GetString()! };
-            }
-
-            return new SettingsLoadResult(settings, null);
-        }
-        catch (JsonException)
-        {
-            return Damaged();
-        }
-
-        SettingsLoadResult Damaged() => new(
-            AppSettings.Default,
-            $"'{FilePath}' isn't a settings file INU can read, so the defaults are in use. Changing a setting will replace it.");
+        return read.Failure is { } failure
+            ? await FromLegacyFileMeanwhileAsync(failure, cancellationToken).ConfigureAwait(false)
+            : await ImportAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Writes <paramref name="settings"/>, keeping anything else in the file. Returns why it failed, or <c>null</c>.</summary>
+    /// <summary>
+    /// The CLI's read, which never writes: the database's settings, or, before the GUI has moved it
+    /// in, an earlier INU's <c>settings.json</c> read where it is.
+    /// </summary>
+    public async Task<SettingsLoadResult> ReadAsync(CancellationToken cancellationToken)
+    {
+        var read = await ReadDatabaseAsync(cancellationToken).ConfigureAwait(false);
+        if (read.Found || !FileSystem.FileExists(LegacyFilePath))
+        {
+            return read.Result;
+        }
+
+        if (read.Failure is { } failure)
+        {
+            return await FromLegacyFileMeanwhileAsync(failure, cancellationToken).ConfigureAwait(false);
+        }
+
+        var legacy = await ReadLegacyFileAsync(cancellationToken).ConfigureAwait(false);
+        return new SettingsLoadResult(legacy.Settings, legacy.Error) { Unread = legacy.Error is null ? [] : SettingNames.All };
+    }
+
+    /// <summary>
+    /// The database can't be read or written, and an earlier INU's <c>settings.json</c> is still
+    /// there: its settings are used where it is, said after <paramref name="failure"/>, and it is
+    /// kept, to be moved in by the first start that can.
+    /// </summary>
+    private async Task<SettingsLoadResult> FromLegacyFileMeanwhileAsync(string failure, CancellationToken cancellationToken)
+    {
+        var legacy = await ReadLegacyFileAsync(cancellationToken).ConfigureAwait(false);
+        return new SettingsLoadResult(
+            legacy.Settings,
+            legacy.Error is { } error ? $"{failure} {error}" : $"{failure} The settings in '{LegacyFilePath}' are in use meanwhile.")
+        {
+            Unread = legacy.Error is null ? [] : SettingNames.All,
+        };
+    }
+
+    /// <summary>
+    /// Writes every setting this version knows, in one transaction, leaving any others alone.
+    /// Returns why it failed, or <c>null</c>.
+    /// </summary>
     public async Task<string?> SaveAsync(AppSettings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var temp = $"{FilePath}.{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}.tmp";
         try
         {
-            _fileSystem.CreateDirectory(_directory);
-            var existing = await ReadOtherPropertiesAsync(cancellationToken).ConfigureAwait(false);
-
-            var buffer = new ArrayBufferWriter<byte>();
-            using (var json = new Utf8JsonWriter(buffer, WriterOptions))
-            {
-                json.WriteStartObject();
-                json.WriteBoolean(KeepFullHistoryBodiesName, settings.KeepFullHistoryBodies);
-                json.WriteStartArray(OpenCollectionsName);
-                foreach (var path in settings.OpenCollections)
-                {
-                    json.WriteStringValue(path);
-                }
-
-                json.WriteEndArray();
-                json.WriteString(ProxyName, settings.Proxy);
-                foreach (var (name, value) in existing)
-                {
-                    json.WritePropertyName(name);
-                    value.WriteTo(json);
-                }
-
-                json.WriteEndObject();
-            }
-
-            await _fileSystem.WriteAllBytesAsync(temp, buffer.WrittenMemory, cancellationToken).ConfigureAwait(false);
-            _fileSystem.Replace(temp, FilePath);
+            await using var connection = await _history.OpenForWriteAsync(cancellationToken).ConfigureAwait(false);
+            await using var transaction = connection.BeginTransaction(deferred: false);
+            await WriteAsync(connection, transaction, Rows(settings), cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return null;
         }
-        catch (Exception e) when (FileFailure.IsExpected(e))
+        catch (Exception e) when (HistoryStore.IsStoreFailure(e))
         {
-            TryDelete(temp);
-            return $"couldn't save settings to '{FilePath}': {e.Message}";
+            return $"couldn't save settings to '{DatabasePath}': {_history.Describe(e)}";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            TryDelete(temp);
-            return $"saving settings to '{FilePath}' was cancelled.";
+            return $"saving settings to '{DatabasePath}' was cancelled.";
         }
     }
 
-    /// <summary>The properties a newer INU (or the user) put in the file, to write back untouched.</summary>
-    private async Task<List<(string Name, JsonElement Value)>> ReadOtherPropertiesAsync(CancellationToken cancellationToken)
-    {
-        if (!_fileSystem.FileExists(FilePath))
-        {
-            return [];
-        }
+    private sealed record DatabaseRead(SettingsLoadResult Result, bool Found, string? Failure);
 
+    /// <summary>The settings rows, when there are any. A database that can't be read is the defaults and why.</summary>
+    private async Task<DatabaseRead> ReadDatabaseAsync(CancellationToken cancellationToken)
+    {
         try
         {
-            var bytes = await _fileSystem.ReadAllBytesAsync(FilePath, cancellationToken).ConfigureAwait(false);
-            using var document = JsonDocument.Parse(bytes);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            await using var connection = await _history.OpenForReadAsync(cancellationToken).ConfigureAwait(false);
+            if (connection is null)
             {
-                return [];
+                return new DatabaseRead(new SettingsLoadResult(AppSettings.Default, null), Found: false, Failure: null);
             }
 
-            return
-            [
-                .. document.RootElement.EnumerateObject()
-                    .Where(p => p.Name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyName))
-                    .Select(p => (p.Name, p.Value.Clone())),
-            ];
+            var rows = await ReadRowsAsync(connection, transaction: null, cancellationToken).ConfigureAwait(false);
+            return rows.Count == 0
+                ? new DatabaseRead(new SettingsLoadResult(AppSettings.Default, null), Found: false, Failure: null)
+                : new DatabaseRead(FromRows(rows), Found: true, Failure: null);
         }
-        catch (JsonException)
+        catch (Exception e) when (HistoryStore.IsStoreFailure(e))
         {
-            // A damaged file has nothing worth keeping; LoadAsync already said so.
-            return [];
+            var failure = $"couldn't read settings from '{DatabasePath}': {_history.Describe(e)}";
+            return new DatabaseRead(new SettingsLoadResult(AppSettings.Default, $"{failure} The defaults are in use.") { Unread = SettingNames.All }, Found: false, Failure: failure);
         }
     }
 
-    private void TryDelete(string path)
+    /// <summary>
+    /// Moves <c>settings.json</c> into the database under the write lock, unless another INU did
+    /// while this one waited for it, then deletes the file. A file that can't be read gives the
+    /// defaults, which are written so it is never read again.
+    /// </summary>
+    private async Task<SettingsLoadResult> ImportAsync(CancellationToken cancellationToken)
     {
+        LegacyRead legacy;
         try
         {
-            _fileSystem.DeleteFile(path);
+            await using var connection = await _history.OpenForWriteAsync(cancellationToken).ConfigureAwait(false);
+            await using var transaction = connection.BeginTransaction(deferred: false);
+            await using (var create = Command(connection, transaction, CreateTable))
+            {
+                await create.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            var rows = await ReadRowsAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            if (rows.Count > 0)
+            {
+                // Another INU moved it in while this one waited for the lock.
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return FromRows(rows);
+            }
+
+            legacy = await ReadLegacyFileAsync(cancellationToken).ConfigureAwait(false);
+            await WriteAsync(connection, transaction, [.. Rows(legacy.Settings), .. legacy.Others], cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (HistoryStore.IsStoreFailure(e))
+        {
+            // The database can't take them: use the file where it is, and try again next start.
+            return await FromLegacyFileMeanwhileAsync(
+                $"couldn't move settings from '{LegacyFilePath}' into '{DatabasePath}': {_history.Describe(e)}",
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var deleted = TryDelete(LegacyFilePath);
+        if (legacy.Error is { } error)
+        {
+            return new SettingsLoadResult(legacy.Settings, deleted ? $"{error} It has been deleted." : error) { Unread = SettingNames.All };
+        }
+
+        return new SettingsLoadResult(legacy.Settings, null)
+        {
+            Notice = deleted
+                ? $"Settings from '{LegacyFilePath}' are now kept in INU's database, '{DatabasePath}', and the file has been deleted."
+                : $"Settings from '{LegacyFilePath}' are now kept in INU's database, '{DatabasePath}'. The file couldn't be deleted, and INU no longer reads it.",
+        };
+    }
+
+    private sealed record LegacyRead(AppSettings Settings, IReadOnlyList<(string Name, string Json)> Others, string? Error);
+
+    /// <summary>
+    /// <c>settings.json</c> as decision 58 wrote it, with the settings this version knows and every
+    /// other property's JSON, so a newer INU's settings move in too. A non-empty <c>proxy</c> becomes
+    /// "always use" it (decision 100). Anything wrong gives the defaults and a message naming the file.
+    /// </summary>
+    private async Task<LegacyRead> ReadLegacyFileAsync(CancellationToken cancellationToken)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = await FileSystem.ReadAllBytesAsync(LegacyFilePath, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (FileFailure.IsExpected(e))
         {
-            // Left behind: a temporary file nothing reads.
+            return new LegacyRead(AppSettings.Default, [], $"couldn't read settings from '{LegacyFilePath}': {e.Message} The defaults are in use.");
+        }
+
+        var damaged = new LegacyRead(AppSettings.Default, [], $"'{LegacyFilePath}' isn't a settings file INU can read, so the defaults are in use.");
+        try
+        {
+            using var document = JsonDocument.Parse(bytes);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return damaged;
+            }
+
+            var settings = AppSettings.Default;
+            var others = new List<(string, string)>();
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Name == ProxyName)
+                {
+                    if (property.Value.ValueKind != JsonValueKind.String)
+                    {
+                        return damaged;
+                    }
+
+                    var proxy = property.Value.GetString()!;
+                    settings = settings with { Proxy = proxy, ProxyMode = string.IsNullOrWhiteSpace(proxy) ? ProxyMode.Environment : ProxyMode.Always };
+                }
+                else if (property.Name is KeepFullHistoryBodiesName or OpenCollectionsName)
+                {
+                    if (!TryApply(settings, property.Name, property.Value, out settings))
+                    {
+                        return damaged;
+                    }
+                }
+                else
+                {
+                    others.Add((property.Name, property.Value.GetRawText()));
+                }
+            }
+
+            return new LegacyRead(settings, others, null);
+        }
+        catch (JsonException)
+        {
+            return damaged;
+        }
+    }
+
+    /// <summary>The settings in <paramref name="rows"/>; one that can't be read keeps its default and is named in the error.</summary>
+    private SettingsLoadResult FromRows(IReadOnlyDictionary<string, string> rows)
+    {
+        var settings = AppSettings.Default;
+        var unreadable = new List<string>();
+        foreach (var (name, json) in rows)
+        {
+            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName))
+            {
+                // A newer INU's setting: kept, untouched.
+                continue;
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(json);
+                if (!TryApply(settings, name, document.RootElement, out var applied))
+                {
+                    unreadable.Add(name);
+                    continue;
+                }
+
+                settings = applied;
+            }
+            catch (JsonException)
+            {
+                unreadable.Add(name);
+            }
+        }
+
+        if (unreadable.Count == 0)
+        {
+            return new SettingsLoadResult(settings, null);
+        }
+
+        unreadable.Sort(StringComparer.Ordinal);
+        var names = string.Join(", ", unreadable);
+        return new SettingsLoadResult(
+            settings,
+            $"INU's database, '{DatabasePath}', has {(unreadable.Count == 1 ? "a setting" : "settings")} it can't read ({names}), so {(unreadable.Count == 1 ? "that one is" : "those are")} at the default. Changing a setting will replace {(unreadable.Count == 1 ? "it" : "them")}.")
+        {
+            Unread = unreadable,
+        };
+    }
+
+    /// <summary>One known setting from its JSON. False when the value isn't that setting's type.</summary>
+    private static bool TryApply(AppSettings settings, string name, JsonElement value, out AppSettings applied)
+    {
+        applied = settings;
+        switch (name)
+        {
+            case KeepFullHistoryBodiesName when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                applied = settings with { KeepFullHistoryBodies = value.GetBoolean() };
+                return true;
+            case OpenCollectionsName when value.ValueKind == JsonValueKind.Array && value.EnumerateArray().All(e => e.ValueKind == JsonValueKind.String):
+                applied = settings with { OpenCollections = [.. value.EnumerateArray().Select(e => e.GetString()!)] };
+                return true;
+            case ProxyName when value.ValueKind == JsonValueKind.String:
+                applied = settings with { Proxy = value.GetString()! };
+                return true;
+            case ProxyModeName when value.ValueKind == JsonValueKind.String && ParseMode(value.GetString()!) is { } mode:
+                applied = settings with { ProxyMode = mode };
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static ProxyMode? ParseMode(string value) => value switch
+    {
+        "environment" => ProxyMode.Environment,
+        "always" => ProxyMode.Always,
+        "never" => ProxyMode.Never,
+        _ => null,
+    };
+
+    private static string ModeName(ProxyMode mode) => mode switch
+    {
+        ProxyMode.Always => "always",
+        ProxyMode.Never => "never",
+        _ => "environment",
+    };
+
+    /// <summary>Every setting this version knows, as a row of JSON text.</summary>
+    private static List<(string Name, string Json)> Rows(AppSettings settings) =>
+    [
+        (KeepFullHistoryBodiesName, Json(w => w.WriteBooleanValue(settings.KeepFullHistoryBodies))),
+        (OpenCollectionsName, Json(w =>
+        {
+            w.WriteStartArray();
+            foreach (var path in settings.OpenCollections)
+            {
+                w.WriteStringValue(path);
+            }
+
+            w.WriteEndArray();
+        })),
+        (ProxyModeName, Json(w => w.WriteStringValue(ModeName(settings.ProxyMode)))),
+        (ProxyName, Json(w => w.WriteStringValue(settings.Proxy))),
+    ];
+
+    private static string Json(Action<Utf8JsonWriter> write)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            write(json);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    private static async Task WriteAsync(SqliteConnection connection, SqliteTransaction transaction, IEnumerable<(string Name, string Json)> rows, CancellationToken cancellationToken)
+    {
+        await using (var create = Command(connection, transaction, CreateTable))
+        {
+            await create.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var upsert = Command(connection, transaction, Upsert);
+        var name = upsert.Parameters.Add("$name", SqliteType.Text);
+        var value = upsert.Parameters.Add("$value", SqliteType.Text);
+        foreach (var row in rows)
+        {
+            name.Value = row.Name;
+            value.Value = row.Json;
+            await upsert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Every settings row, or none when the table doesn't exist yet (a database no settings have been saved in).</summary>
+    private static async Task<Dictionary<string, string>> ReadRowsAsync(SqliteConnection connection, SqliteTransaction? transaction, CancellationToken cancellationToken)
+    {
+        var rows = new Dictionary<string, string>(StringComparer.Ordinal);
+        await using (var exists = connection.CreateCommand())
+        {
+            exists.Transaction = transaction;
+            exists.CommandText = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'settings'";
+            if ((long)(await exists.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))! == 0)
+            {
+                return rows;
+            }
+        }
+
+        await using var select = connection.CreateCommand();
+        select.Transaction = transaction;
+        select.CommandText = "SELECT name, value FROM settings";
+        await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows[reader.GetString(0)] = reader.GetString(1);
+        }
+
+        return rows;
+    }
+
+    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction transaction, string sql)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command;
+    }
+
+    private bool TryDelete(string path)
+    {
+        try
+        {
+            FileSystem.DeleteFile(path);
+            return true;
+        }
+        catch (Exception e) when (FileFailure.IsExpected(e))
+        {
+            return false;
         }
     }
 }

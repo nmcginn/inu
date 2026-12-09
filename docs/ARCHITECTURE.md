@@ -60,8 +60,9 @@ src/
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50);
                             #   files read by offset, and temporary files gone when closed or the process ends (decision 70);
                             #   a folder's files listed with their size and last-write time (FileStamp, decision 96)
-    Settings/               #   SettingsStore: settings.json beside the history database (decision 58); the GUI's
-                            #   keep-full-bodies, open collections, and proxy (decision 98)
+    Settings/               #   SettingsStore: a `settings` table in the history database, one JSON value per row
+                            #   (decisions 100, 109): keep-full-bodies, open collections, the proxy mode and address;
+                            #   an earlier INU's settings.json moved in once by the GUI, read where it is by the CLI
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
       OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
@@ -70,8 +71,9 @@ src/
     History/                #   the shared history store (decisions 48, 49):
       HistoryStore.cs       #     save (bodies hashed and copied a part at a time, one transaction, retention), list
                             #     with filters, get one entry (bodies over 8 MB read from their files)
-      HistoryWatcher.cs     #     one held read connection; PRAGMA data_version says when to reload (decision 60)
-      HistorySchema.cs      #     the SQLite tables and triggers, schema version 1
+      HistoryWatcher.cs     #     one held read connection; PRAGMA data_version says when to look, and the newest entry
+                            #     and the count whether history (not a setting) changed (decisions 60, 109)
+      HistorySchema.cs      #     the SQLite tables and triggers, schema version 1 (settings add their own table, 109)
       HistoryDetail.cs      #     the per-entry JSON: options, request, every hop (Utf8JsonWriter / JsonDocument)
       HistoryLocation.cs    #     the platform data directory
       HistoryIds.cs         #     what an id looks like (1 to 32 of 0-9a-f), checked before an id from outside is used
@@ -158,7 +160,8 @@ src/
       RequestFileViewModel.cs # New request, Rename, and Move in the collections sidebar (decision 95), through Core's
                               # CollectionEditor off the UI thread; the collection read again either way, the request
                               # revealed, and the window told, so a new request opens and open tabs follow a move
-      SettingsViewModel.cs    # the settings flyout over SettingsStore, the proxy field included (decision 98)
+      SettingsViewModel.cs    # the settings flyout over SettingsStore: the proxy as three choices and an address
+                              # (decisions 98, 110), and the message when an earlier settings.json moved in
     Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
                             #   Save to collection and request file panels over it, SaveToCollectionView and
                             #   RequestFileView; the collections list's menu and F2), RequestTabView (and its paste
@@ -173,7 +176,8 @@ tests/
                             #   (proxy variables both front ends' tests send through, decision 98), HandoffPipes
                             #   (a fresh inu open endpoint per test, raw clients, stuck listeners); CiBudgets and
                             #   Timings, where every test's timing is recorded instead of asserted (decision 93)
-  Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes
+  Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes,
+                            # and as INUs loading (moving settings.json in) and saving settings (decision 109)
   Inu.ConsoleProbe/         # plays the user's shell on a Windows console: sets its code page, runs inu, reports it after
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency);
