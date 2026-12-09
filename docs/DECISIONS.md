@@ -64,7 +64,7 @@ Collections stay in git and can be shared with an existing tool, so INU reads an
 
 ### 15. An in-process Kestrel fixture for engine and CLI tests
 
-Tests are deterministic and run offline, and echo endpoints that return the raw request let them assert exactly what was sent over the wire. *Setup default.*
+Tests are deterministic and run offline, and echo endpoints that return the raw request let them assert exactly what was sent over the wire. *Setup default.* *Amended by decision 114:* the server reads no configuration, so the environment can't add endpoints to it.
 
 ### 16. The footprint budgets are targets until M6 measures them
 
@@ -804,3 +804,7 @@ A fix to decision 96 that the Intel macOS runner found (`release (osx-x64)` on 0
 - **What may move on Intel:** the footprint baseline (`bench/footprint/osx-x64.json`) and the stall timings were measured on macOS 15. The trial run's idle GUI was 84.6 MB, 21% over the 69.7 MB baseline and still under 120 MB. Both are reported, never gated (decisions 93, 102). Re-recording the baseline is the maintainer's call.
 - **The binaries are built with the runner's Xcode,** now macOS 26's. `LSMinimumSystemVersion` in `Info.plist` is unchanged, and NativeAOT passes its own minimum macOS version to the linker, so the build should still open on older Intel Macs. M6's go/no-go on the oldest Mac at hand confirms it.
 - **The cost:** a break that shows only on Apple silicon reaches `master` unless it turns up on the maintainer's Mac first. The pull-request label is still `macos`, and it now runs the Intel job.
+
+### 114. The test server reads no configuration
+
+*Found on the maintainer's Mac.* `LoopbackServer` is built with `WebApplication.CreateEmptyBuilder` and `UseKestrelCore`, not `CreateSlimBuilder`, so it reads no environment variables, `appsettings.json`, or command line, and listens only where its code says. The slim builder added whatever Kestrel endpoints the environment named. A shell that sets `Kestrel__Endpoints__Http__Url=http://localhost:62453` for some other ASP.NET Core service made every test project's server bind that fixed port as well: one project won it, and every Core and App test failed before running (1,253 of 1,830, varying with which project started first). The winning project's echo tests failed too, because the port its server reported was the configured one, which has no raw capture. No test may depend on the machine it runs on (CLAUDE.md), and a developer's environment is part of the machine. `LoopbackServerTests` sets the variables, unprefixed and with `ASPNETCORE_` and `DOTNET_`, over ports already taken, and checks the server starts on its own ports with its capture.

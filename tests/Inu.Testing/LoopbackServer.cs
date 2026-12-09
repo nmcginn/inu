@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace Inu.Testing;
 
@@ -69,8 +68,12 @@ public sealed class LoopbackServer : IAsyncDisposable
         var certificate = TestCertificate.CreateSelfSigned();
         var withIpv6 = HasIpv6Loopback;
 
-        var builder = WebApplication.CreateSlimBuilder();
-        builder.Logging.ClearProviders();
+        // The empty builder reads no configuration: no environment variables, appsettings.json, or
+        // command line. Any other builder adds whatever Kestrel endpoints the machine's environment
+        // names (Kestrel__Endpoints__Http__Url, set for some other service) to the ones below, and
+        // then every test project's server binds the same fixed port and all but one fail to start.
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+        builder.WebHost.UseKestrelCore();
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
