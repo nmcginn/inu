@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Inu.Core.Collections;
@@ -44,9 +45,10 @@ public sealed partial class CollectionRowViewModel : ObservableObject
             : "";
     }
 
-    public CollectionTree Collection { get; }
+    /// <summary>The collection as last read; a row that reads the same after a reload is pointed at the new read.</summary>
+    public CollectionTree Collection { get; private set; }
 
-    public CollectionItem Item { get; }
+    public CollectionItem Item { get; private set; }
 
     public CollectionRowKind Kind { get; }
 
@@ -58,13 +60,15 @@ public sealed partial class CollectionRowViewModel : ObservableObject
     public string Method { get; }
 
     /// <summary>Built when first shown, so a row costs little to make.</summary>
-    public string ToolTip => field ??= Item switch
+    public string ToolTip => _toolTip ??= Item switch
     {
         CollectionBrokenFile broken => broken.Error.ToString(),
         CollectionRequest r => $"{r.Method} {r.Url}\n{Path.GetRelativePath(Collection.Directory, r.Path)}",
         _ when Kind == CollectionRowKind.Collection => $"{Collection.Directory}\n{Collection.RequestCount} requests" + (Collection.BrokenFiles.Count > 0 ? $", {Collection.BrokenFiles.Count} files that couldn't be read" : ""),
         _ => Path.GetRelativePath(Collection.Directory, Item.Path),
     };
+
+    private string? _toolTip;
 
     public Avalonia.Thickness Indent => new(Depth * IndentPerLevel, 0, 0, 0);
 
@@ -94,29 +98,78 @@ public sealed partial class CollectionRowViewModel : ObservableObject
 
     /// <summary>The folder whose items are under this row when expanded.</summary>
     internal CollectionFolder? Folder => Kind == CollectionRowKind.Collection ? Collection.Root : Item as CollectionFolder;
+
+    /// <summary>Whether <paramref name="other"/>, built from another read, shows exactly what this row shows, in the same place.</summary>
+    internal bool LooksLike(CollectionRowViewModel other) =>
+        Kind == other.Kind && Depth == other.Depth && IsExpanded == other.IsExpanded && Name == other.Name && Method == other.Method
+        && string.Equals(Item.Path, other.Item.Path, StringComparison.Ordinal) && Error == other.Error;
+
+    /// <summary>Points the row at a new read of its collection, which shows it the same (decision 96).</summary>
+    internal void Retarget(CollectionRowViewModel other)
+    {
+        Collection = other.Collection;
+        Item = other.Item;
+        if (_toolTip is not null)
+        {
+            _toolTip = null;
+            OnPropertyChanged(nameof(ToolTip));
+        }
+    }
 }
 
 /// <summary>
 /// The collections in the sidebar: opening one (off the UI thread), browsing its tree, and closing
 /// it. Which are open is saved in settings, and they open again at the next start (decision 84).
+/// While the window is visible it checks every few seconds, and when the window comes to the
+/// front, whether an open collection's files changed outside INU, and reads one that did again
+/// (decision 96).
 /// </summary>
-public sealed partial class CollectionsViewModel : ObservableObject
+public sealed partial class CollectionsViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly IFolderPicker? _folders;
     private readonly IFileSystem _fileSystem;
     private readonly Action<IReadOnlyList<string>> _saveOpen;
+    private readonly Func<CollectionTree, CollectionTree, Task>? _changedOutside;
     private readonly List<CollectionTree> _open = [];
 
     /// <summary>The folders expanded, by path, so collapsing a parent or reading a collection again keeps them so.</summary>
     private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
     private int _opening;
 
-    public CollectionsViewModel(IFolderPicker? folders, IFileSystem fileSystem, Action<IReadOnlyList<string>> saveOpen)
+    /// <summary>
+    /// Counts every start and end of a read, a close, and a change INU makes, so a check that
+    /// began before one of them never applies what it found (decision 96).
+    /// </summary>
+    private int _generation;
+
+    /// <summary>Changes INU is making to collection files; checking waits until there are none.</summary>
+    private int _paused;
+    private bool _checking;
+
+    /// <summary>A collection that couldn't be read again, what its files looked like then, and why, so it isn't read again until they change.</summary>
+    private readonly Dictionary<CollectionTree, (CollectionSnapshot Seen, string Error)> _failed = new(ReferenceEqualityComparer.Instance);
+
+    private readonly CancellationTokenSource _stopWatching = new();
+    private readonly SemaphoreSlim _wake = new(0, 1);
+    private Task? _watching;
+    private volatile bool _active = true;
+    private volatile bool _closed;
+
+    /// <param name="changedOutside">
+    /// Called on the UI thread after a collection whose files changed outside INU has been read
+    /// again, with the read it replaced and the new one, so the window can bring its tabs up to date.
+    /// </param>
+    public CollectionsViewModel(IFolderPicker? folders, IFileSystem fileSystem, Action<IReadOnlyList<string>> saveOpen, Func<CollectionTree, CollectionTree, Task>? changedOutside = null)
     {
         _folders = folders;
         _fileSystem = fileSystem;
         _saveOpen = saveOpen;
+        _changedOutside = changedOutside;
     }
+
+    /// <summary>How many times a collection has been read again because its files changed outside INU. Tests wait on it.</summary>
+    [ObservableProperty]
+    public partial int ChangesTakenIn { get; private set; }
 
     /// <summary>The rows in view: each open collection, and the folders under it that are expanded.</summary>
     public RowList Rows { get; } = [];
@@ -165,14 +218,28 @@ public sealed partial class CollectionsViewModel : ObservableObject
     /// Opens the collection rooted at <paramref name="directory"/>, reading every file off the UI
     /// thread. One already open is read again and keeps its place. A failure is shown, never thrown.
     /// </summary>
-    public async Task OpenAsync(string directory, bool save = true)
+    public Task OpenAsync(string directory, bool save = true) => OpenCoreAsync(directory, save, reuse: false);
+
+    /// <summary>
+    /// Reads an open collection again after INU changed one of its files, reading only the files
+    /// that changed (decision 96), or opens it if it isn't open. The rows that read the same keep
+    /// their place, selection, and focus.
+    /// </summary>
+    public Task ReadAgainAsync(string directory) => OpenCoreAsync(directory, save: false, reuse: true);
+
+    private async Task OpenCoreAsync(string directory, bool save, bool reuse)
     {
         ArgumentNullException.ThrowIfNull(directory);
         _opening++;
+        _generation++;
         IsOpening = true;
         try
         {
-            var result = await Task.Run(() => CollectionFormats.OpenAsync(directory, _fileSystem, CancellationToken.None)).ConfigureAwait(true);
+            var files = _fileSystem;
+            var previous = reuse ? _open.Find(c => SamePath(c.Directory, Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)))) : null;
+            var result = await Task.Run(() => previous is null
+                ? CollectionFormats.OpenAsync(directory, files, CancellationToken.None)
+                : CollectionFormats.ReopenAsync(previous, files, CancellationToken.None)).ConfigureAwait(true);
             if (result.Collection is not { } collection)
             {
                 Error = result.Error;
@@ -183,15 +250,14 @@ public sealed partial class CollectionsViewModel : ObservableObject
             var index = _open.FindIndex(c => SamePath(c.Directory, collection.Directory));
             if (index >= 0)
             {
-                RemoveRows(_open[index]);
-                _open[index] = collection;
+                Replace(_open[index], collection);
             }
             else
             {
                 _open.Add(collection);
+                InsertRows(collection, Rows.Count);
             }
 
-            InsertRows(collection, index >= 0 ? RowIndexOf(index) : Rows.Count);
             if (save)
             {
                 _saveOpen([.. _open.Select(c => c.Directory)]);
@@ -199,12 +265,255 @@ public sealed partial class CollectionsViewModel : ObservableObject
         }
         finally
         {
+            _generation++;
             if (--_opening == 0)
             {
                 IsOpening = false;
             }
 
             OnPropertyChanged(nameof(IsEmpty));
+        }
+    }
+
+    /// <summary>
+    /// Starts checking open collections for changes made outside INU, every
+    /// <paramref name="interval"/> while the window is visible. Call once, on the UI thread.
+    /// </summary>
+    public void StartWatching(TimeSpan interval)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_watching is null)
+        {
+            _watching = Task.Run(() => WatchAsync(interval, _stopWatching.Token));
+        }
+    }
+
+    /// <summary>Pauses checking while the window is minimised; resuming checks at once.</summary>
+    public void SetActive(bool active)
+    {
+        _active = active;
+        if (active)
+        {
+            CheckSoon();
+        }
+    }
+
+    /// <summary>Checks now rather than at the next tick: the window came to the front, where an edit made elsewhere is most likely.</summary>
+    public void CheckSoon()
+    {
+        try
+        {
+            _wake.Release();
+        }
+        catch (Exception e) when (e is SemaphoreFullException or ObjectDisposedException)
+        {
+            // Already woken, or closing.
+        }
+    }
+
+    /// <summary>
+    /// Holds off checking while INU changes a collection's files itself, until the returned value
+    /// is disposed, so INU's own change is never taken for someone else's. Dispose it on the UI thread.
+    /// </summary>
+    public IDisposable PauseWatching()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        _paused++;
+        _generation++;
+        return new Resume(this);
+    }
+
+    private sealed class Resume(CollectionsViewModel owner) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                owner._paused--;
+                owner._generation++;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Off the UI thread, lists each open collection's files and compares them with what was read
+    /// (decision 96); a collection that changed is read again, taking unchanged requests from the
+    /// last read, and swapped in on the UI thread, keeping the rows that read the same. Then the
+    /// window hears of it, to bring its tabs up to date. A check that overlaps a read, a close, or a
+    /// change INU is making applies nothing; the next one will.
+    /// </summary>
+    public async Task CheckForChangesAsync()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_checking || _paused > 0 || _closed)
+        {
+            return;
+        }
+
+        _checking = true;
+        var closing = _stopWatching.Token;
+        try
+        {
+            var files = _fileSystem;
+            foreach (var collection in _open.ToList())
+            {
+                var generation = _generation;
+                var (changed, seen) = await Task.Run(() => (CollectionFormats.HasChanged(collection, files, out var now), now)).ConfigureAwait(true);
+                if (!changed || generation != _generation || !_open.Contains(collection))
+                {
+                    continue;
+                }
+
+                if (_failed.TryGetValue(collection, out var failed) && seen.SameAs(failed.Seen))
+                {
+                    // Still as it was when it couldn't be read; reading it again would only fail again.
+                    continue;
+                }
+
+                var result = await Task.Run(() => CollectionFormats.ReopenAsync(collection, files, closing), closing).ConfigureAwait(true);
+                if (generation != _generation || !_open.Contains(collection))
+                {
+                    continue;
+                }
+
+                if (result.Collection is not { } reread)
+                {
+                    var error = $"{collection.Name} changed outside INU and can't be read now. {result.Error} The sidebar shows it as it was last read; INU reads it again when it changes.";
+                    _failed[collection] = (seen, error);
+                    Error = error;
+                    continue;
+                }
+
+                if (_failed.Remove(collection, out var cleared) && Error == cleared.Error)
+                {
+                    Error = null;
+                }
+
+                Replace(collection, reread);
+                ChangesTakenIn++;
+                if (_changedOutside is not null)
+                {
+                    await _changedOutside(collection, reread).ConfigureAwait(true);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested)
+        {
+            // The window is closing; what was being read no longer matters.
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+
+    private async Task WatchAsync(TimeSpan interval, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            bool woken;
+            try
+            {
+                woken = await _wake.WaitAsync(interval, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (woken || _active)
+            {
+                // Posted rather than awaited: the check runs on the UI thread and skips itself if
+                // one is still going, so this loop never waits on the window.
+                Dispatcher.UIThread.Post(() => _ = CheckForChangesAsync());
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _closed = true;
+        await _stopWatching.CancelAsync().ConfigureAwait(false);
+        if (_watching is not null)
+        {
+            await _watching.ConfigureAwait(false);
+        }
+
+        _stopWatching.Dispose();
+        _wake.Dispose();
+    }
+
+    /// <summary>
+    /// Swaps a new read of an open collection in for the old one. Every row that reads the same as
+    /// before, in the same order, is kept and pointed at the new read, so the selection, the
+    /// keyboard focus, and the scroll position stay where they are; only the runs of rows between
+    /// them are replaced, each in one change (decision 96).
+    /// </summary>
+    private void Replace(CollectionTree old, CollectionTree collection)
+    {
+        _open[_open.IndexOf(old)] = collection;
+        _failed.Remove(old);
+        _generation++;
+        var start = -1;
+        var end = 0;
+        for (var i = 0; i < Rows.Count; i++)
+        {
+            if (ReferenceEquals(Rows[i].Collection, old))
+            {
+                start = start < 0 ? i : start;
+                end = i + 1;
+            }
+        }
+
+        if (start < 0)
+        {
+            InsertRows(collection, Rows.Count);
+            return;
+        }
+
+        var root = new CollectionRowViewModel(collection, collection.Root, CollectionRowKind.Collection, 0) { IsExpanded = Rows[start].IsExpanded };
+        List<CollectionRowViewModel> fresh = root.IsExpanded ? [root, .. ChildRows(root)] : [root];
+
+        // Rows are one per path, so an unchanged row is found by its path. Taking them in order,
+        // each later in the new rows than the last, keeps every row that didn't change or move.
+        var freshIndex = new Dictionary<(CollectionRowKind, string), int>(fresh.Count);
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            freshIndex.TryAdd((fresh[i].Kind, fresh[i].Item.Path), i);
+        }
+
+        var kept = new List<(int Old, int Fresh)> { (-1, -1) };
+        for (var i = start; i < end; i++)
+        {
+            if (freshIndex.TryGetValue((Rows[i].Kind, Rows[i].Item.Path), out var at) && at > kept[^1].Fresh && Rows[i].LooksLike(fresh[at]))
+            {
+                kept.Add((i - start, at));
+            }
+        }
+
+        kept.Add((end - start, fresh.Count));
+        var selected = SelectedRow is { } row && ReferenceEquals(row.Collection, old) ? (row.Kind, row.Item.Path) : default((CollectionRowKind, string)?);
+
+        // From the last run back, so the indices of the runs before stay as they were.
+        for (var k = kept.Count - 1; k >= 1; k--)
+        {
+            var (oldFrom, freshFrom) = (kept[k - 1].Old + 1, kept[k - 1].Fresh + 1);
+            var (oldTo, freshTo) = kept[k];
+            if (oldTo < end - start)
+            {
+                Rows[start + oldTo].Retarget(fresh[freshTo]);
+            }
+
+            Rows.ReplaceRange(start + oldFrom, oldTo - oldFrom, fresh.GetRange(freshFrom, freshTo - freshFrom));
+        }
+
+        // The selection, if its row was replaced, moves to the row of the same item.
+        if (selected is { } key && (SelectedRow is null || !ReferenceEquals(SelectedRow.Collection, collection)))
+        {
+            SelectedRow = Rows.Skip(start).Take(fresh.Count).FirstOrDefault(r => r.Kind == key.Item1 && string.Equals(r.Item.Path, key.Item2, StringComparison.Ordinal));
         }
     }
 
@@ -244,6 +553,9 @@ public sealed partial class CollectionsViewModel : ObservableObject
         {
             return;
         }
+
+        _generation++;
+        _failed.Remove(collection);
 
         RemoveRows(collection);
         _saveOpen([.. _open.Select(c => c.Directory)]);
@@ -406,21 +718,6 @@ public sealed partial class CollectionsViewModel : ObservableObject
 
             Rows.ReplaceRange(start, end - start, []);
         }
-    }
-
-    /// <summary>The row index where the <paramref name="openIndex"/>th open collection's rows start.</summary>
-    private int RowIndexOf(int openIndex)
-    {
-        var seen = -1;
-        for (var i = 0; i < Rows.Count; i++)
-        {
-            if (Rows[i].IsCollection && ++seen == openIndex)
-            {
-                return i;
-            }
-        }
-
-        return Rows.Count;
     }
 
     /// <summary>The rows under <paramref name="row"/>, with any folders already expanded beneath it.</summary>

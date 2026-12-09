@@ -197,6 +197,8 @@ internal sealed class GatedFileSystem : Inu.Core.Storage.IFileSystem, IDisposabl
 
     public IReadOnlyList<string> ListFiles(string directory) => _disk.ListFiles(directory);
 
+    public IReadOnlyList<Inu.Core.Storage.FileStamp> ListFileStamps(string directory) => _disk.ListFileStamps(directory);
+
     public IReadOnlyList<string> ListDirectories(string directory) => _disk.ListDirectories(directory);
 
     public void Move(string source, string destination) => _disk.Move(source, destination);

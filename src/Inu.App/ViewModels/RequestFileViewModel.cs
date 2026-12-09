@@ -233,6 +233,9 @@ public sealed partial class RequestFileViewModel : ObservableObject
     {
         IsWorking = true;
         Error = null;
+
+        // INU's own change, so the check for changes made outside INU waits until it's done (decision 96).
+        using var paused = _collections.PauseWatching();
         try
         {
             var collection = _collection;
@@ -248,7 +251,7 @@ public sealed partial class RequestFileViewModel : ObservableObject
 
             // Either way the collection is read again: after a change to show it, after a refusal
             // because the file may have changed outside INU.
-            await _collections.OpenAsync(collection.Directory, save: false).ConfigureAwait(true);
+            await _collections.ReadAgainAsync(collection.Directory).ConfigureAwait(true);
             var reread = _collections.Open.FirstOrDefault(c => string.Equals(c.Directory, collection.Directory, StringComparison.Ordinal));
             if (result.FilePath is not { } path)
             {

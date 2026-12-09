@@ -57,6 +57,32 @@ public sealed record PreparedRequest
     /// The request exactly as it goes on the wire: the enabled rows in order, Content-Length only
     /// with a body. A front end that shows the rows unchanged sends these same bytes.
     /// </summary>
+    /// <summary>
+    /// Whether a tab opened from <paramref name="other"/> would show and send exactly what one
+    /// opened from this does: the method, URL, every row, the body, and the options. The name,
+    /// where it came from, and the notes aren't compared; a tab takes those without a reload (decision 96).
+    /// </summary>
+    public bool SendsSameAs(PreparedRequest other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Method == other.Method
+            && Url == other.Url
+            && Headers.SequenceEqual(other.Headers)
+            && Body.Span.SequenceEqual(other.Body.Span)
+            && BodyProblem == other.BodyProblem
+            && SameOptions(Options, other.Options);
+
+        static bool SameOptions(SendOptions a, SendOptions b) =>
+            a.FollowRedirects == b.FollowRedirects
+            && a.KeepMethodOnRedirect == b.KeepMethodOnRedirect
+            && a.MaxRedirects == b.MaxRedirects
+            && a.TimeoutMs == b.TimeoutMs
+            && a.AllowInvalidCertificates == b.AllowInvalidCertificates
+            && a.DecodeContent == b.DecodeContent
+            && a.DefaultHeaderNames.SetEquals(b.DefaultHeaderNames)
+            && Equals(a.Proxy, b.Proxy);
+    }
+
     public RequestSpec ToRequestSpec() =>
         new(Method, Url, [.. Headers.Where(h => h.Enabled && !(h.Role == PreparedHeaderRole.ContentLength && Body.IsEmpty)).Select(h => new HttpHeader(h.Name, h.Value))], Body);
 }
@@ -66,6 +92,25 @@ public sealed record PrepareResult(PreparedRequest? Request, string? Error);
 
 public static class CollectionRequestPreparer
 {
+    /// <summary>
+    /// The file a file body sends, when one is chosen: its path as written, relative to the
+    /// collection's directory. A change to it changes what the request sends (decision 96).
+    /// </summary>
+    public static string? BodyFilePath(string collectionDirectory, CollectionBody body)
+    {
+        ArgumentNullException.ThrowIfNull(collectionDirectory);
+        ArgumentNullException.ThrowIfNull(body);
+        if (body.Kind != CollectionBodyKind.File || body.Files.FirstOrDefault(f => f.Selected) is not { FilePath.Length: > 0 } selected)
+        {
+            return null;
+        }
+
+        return BodyFilePath(collectionDirectory, selected);
+    }
+
+    private static string BodyFilePath(string collectionDirectory, CollectionBodyFile file) =>
+        Path.IsPathFullyQualified(file.FilePath) ? file.FilePath : Path.GetFullPath(Path.Join(collectionDirectory, file.FilePath));
+
     /// <summary>Bruno's default for <c>maxRedirects</c> (<c>@usebruno/common</c>'s DEFAULT_MAX_REDIRECTS).</summary>
     public const int BrunoMaxRedirects = 5;
 
@@ -236,7 +281,7 @@ public static class CollectionRequestPreparer
                     return (ReadOnlyMemory<byte>.Empty, null, "application/octet-stream");
                 }
 
-                var path = Path.IsPathFullyQualified(selected.FilePath) ? selected.FilePath : Path.GetFullPath(Path.Join(collection.Directory, selected.FilePath));
+                var path = BodyFilePath(collection.Directory, selected);
                 var contentType = selected.ContentType.Length > 0 ? selected.ContentType : "application/octet-stream";
                 if (!fileSystem.FileExists(path))
                 {

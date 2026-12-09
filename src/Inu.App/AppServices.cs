@@ -45,6 +45,12 @@ public sealed record AppServices
     /// <summary>How often a window that isn't the one <c>inu open</c> reaches checks whether it can be, once the other INU has closed.</summary>
     public TimeSpan HandoffRetryInterval { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How often open collections are checked for changes made outside INU while the window is
+    /// visible (decision 96); the window coming to the front checks at once.
+    /// </summary>
+    public TimeSpan CollectionPollInterval { get; init; } = TimeSpan.FromSeconds(2);
+
     /// <summary>How often the history list checks for changes (PLAN §4.4: about once a second).</summary>
     public TimeSpan HistoryPollInterval { get; init; } = TimeSpan.FromSeconds(1);
 

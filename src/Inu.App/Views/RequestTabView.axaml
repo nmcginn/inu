@@ -37,6 +37,18 @@
       <Border Classes="warning" IsVisible="{Binding HasNotes}">
         <TextBlock x:Name="RequestNotes" Classes="notice" Text="{Binding Notes}" />
       </Border>
+      <!-- Decision 96: the file changed outside INU since the tab opened; reload it, or keep the tab's edits. -->
+      <Border x:Name="FileChangeBar" Classes="warning" IsVisible="{Binding HasFileChange}">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0,0,0">
+            <Button x:Name="ReloadFromFileButton" Content="Reload from file"
+                    Command="{Binding ReloadFromFileCommand}" IsVisible="{Binding OffersReload}" />
+            <Button x:Name="DismissFileChangeButton" Content="{Binding DismissLabel}"
+                    Command="{Binding DismissFileChangeCommand}" />
+          </StackPanel>
+          <TextBlock x:Name="FileChangeText" Classes="notice" Text="{Binding FileChange}" />
+        </DockPanel>
+      </Border>
       <Border Classes="warning" IsVisible="{Binding AllowInvalidCertificates}">
         <TextBlock x:Name="InsecureWarning" Classes="notice"
                    Text="Invalid TLS certificates are accepted for this request, so anyone between you and the server could read or change it. Turn it off under Options." />

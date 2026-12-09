@@ -269,6 +269,8 @@ public sealed class CollectionEditorTests
 
         public IReadOnlyList<string> ListFiles(string directory) => Disk.ListFiles(directory);
 
+        public IReadOnlyList<FileStamp> ListFileStamps(string directory) => Disk.ListFileStamps(directory);
+
         public IReadOnlyList<string> ListDirectories(string directory) => Disk.ListDirectories(directory);
 
         public void Move(string source, string destination) => Disk.Move(source, destination);

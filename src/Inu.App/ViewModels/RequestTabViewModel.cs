@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Unicode;
 using Avalonia.Threading;
@@ -28,6 +29,12 @@ public interface ISendHost
 
     /// <summary>Offers to save the tab's last send into a collection ("Save to collection", decision 94).</summary>
     Task SaveToCollectionAsync(RequestTabViewModel tab);
+
+    /// <summary>
+    /// The tab's request changed on disk and the user chose to reload it (decision 96): the tab is
+    /// opened again from the file, its edits dropped, its response kept.
+    /// </summary>
+    Task ReloadFromFileAsync(RequestTabViewModel tab);
 }
 
 /// <summary>
@@ -174,7 +181,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle), nameof(ShowResponse), nameof(ShowPrompt))]
-    [NotifyCanExecuteChangedFor(nameof(SaveToCollectionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveToCollectionCommand), nameof(ReloadFromFileCommand))]
     public partial bool IsSending { get; set; }
 
     public bool IsIdle => !IsSending;
@@ -268,6 +275,33 @@ public sealed partial class RequestTabViewModel : ObservableObject
     /// <summary>The request a collection tab sends as it was opened, to tell whether it has been edited since.</summary>
     private (RequestSpec Request, bool FollowRedirects, int? TimeoutMs)? _openedAs;
 
+    /// <summary>What a collection tab showed when it opened, for a request it can't build, to tell whether it has been edited since.</summary>
+    private string? _openedView;
+
+    /// <summary>
+    /// The file's request this tab is up to date with: the one it opened from, or a newer one its
+    /// edits were kept over (decision 96). A change on disk is compared with this.
+    /// </summary>
+    internal PreparedRequest? OpenedFrom { get; private set; }
+
+    /// <summary>The request as the file has it now, offered while the tab's edits stand in the way of reloading it.</summary>
+    internal PreparedRequest? PendingReload { get; private set; }
+
+    /// <summary>What changed on disk since this collection tab opened, and what INU did about it (decision 96).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFileChange), nameof(OffersReload), nameof(DismissLabel))]
+    [NotifyCanExecuteChangedFor(nameof(ReloadFromFileCommand))]
+    public partial string? FileChange { get; private set; }
+
+    public bool HasFileChange => FileChange is not null;
+
+    /// <summary>The file has a request to reload: the tab's edits, or a send, kept it from reloading on its own.</summary>
+    public bool OffersReload => PendingReload is not null;
+
+    public string DismissLabel => PendingReload is null ? "Dismiss" : "Keep my edits";
+
+    private bool _detachingResponse;
+
     public string Title
     {
         get
@@ -358,6 +392,8 @@ public sealed partial class RequestTabViewModel : ObservableObject
             Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes),
         };
         tab._openedAs = tab.TryBuild(out var spec, out var options, out _) ? (spec, options.FollowRedirects, options.TimeoutMs) : null;
+        tab._openedView = tab._openedAs is null ? tab.View() : null;
+        tab.OpenedFrom = prepared;
         return tab;
     }
 
@@ -366,23 +402,119 @@ public sealed partial class RequestTabViewModel : ObservableObject
     /// else worth keeping: no response, and not sending. Such a tab can be opened again from the
     /// file without losing anything.
     /// </summary>
-    internal bool IsAsOpened
+    internal bool IsAsOpened => Response is null && !IsSending && !HasEdits;
+
+    /// <summary>
+    /// Whether the editor differs from what this collection tab opened with: anything that would
+    /// send differently, or, for a request that can't be built as it opened (a body the
+    /// collection can't send, say), anything shown differently. A tab that isn't a collection's has no baseline, and counts as edited.
+    /// </summary>
+    internal bool HasEdits
     {
         get
         {
-            if (_openedAs is not { } opened || Response is not null || IsSending || !TryBuild(out var now, out var options, out _))
+            var built = TryBuild(out var now, out var options, out _);
+            if (_openedAs is not { } opened)
             {
-                return false;
+                return built || _openedView is null || View() != _openedView;
             }
 
-            return now.Method == opened.Request.Method
-                && now.Url == opened.Request.Url
-                && now.Headers.SequenceEqual(opened.Request.Headers)
-                && now.Body.Span.SequenceEqual(opened.Request.Body.Span)
-                && options.FollowRedirects == opened.FollowRedirects
-                && options.TimeoutMs == opened.TimeoutMs
-                && !options.AllowInvalidCertificates;
+            return !built
+                || now.Method != opened.Request.Method
+                || now.Url != opened.Request.Url
+                || !now.Headers.SequenceEqual(opened.Request.Headers)
+                || !now.Body.Span.SequenceEqual(opened.Request.Body.Span)
+                || options.FollowRedirects != opened.FollowRedirects
+                || options.TimeoutMs != opened.TimeoutMs
+                || options.AllowInvalidCertificates;
         }
+    }
+
+    /// <summary>Everything the editor shows, as one string, for a request that can't be built to compare by its bytes.</summary>
+    private string View()
+    {
+        var view = new StringBuilder();
+        view.Append(Method).Append('\n').Append(Url).Append('\n');
+        foreach (var row in Headers)
+        {
+            view.Append(row.IsEnabled ? '+' : '-').Append(row.Name).Append(':').Append(row.Value).Append('\n');
+        }
+
+        view.Append(FollowRedirects).Append(AllowInvalidCertificates).Append(TimeoutSeconds).Append('\n');
+        view.Append(KeptBody is { } kept ? $"kept {RuntimeHelpers.GetHashCode(kept)}" : Body.Text);
+        return view.ToString();
+    }
+
+    /// <summary>
+    /// The file still sends what this tab is up to date with; only its name, where it is, or its
+    /// notes changed (decision 96). The tab takes those, and any file-change notice goes, since the
+    /// file and the tab agree again.
+    /// </summary>
+    internal void TakeDetails(PreparedRequest prepared)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);
+        RequestName = prepared.Name;
+        Source = prepared.Source;
+        Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
+        OpenedFrom = prepared;
+        ShowFileChange(null, pending: null);
+    }
+
+    /// <summary>
+    /// Says what changed on disk. With <paramref name="pending"/>, offers to reload the tab from it,
+    /// or keep the tab as it is; without, the file can't be reloaded from (gone, or unreadable), or
+    /// it already was, and the notice can be dismissed.
+    /// </summary>
+    internal void ShowFileChange(string? message, PreparedRequest? pending)
+    {
+        PendingReload = pending;
+        OnPropertyChanged(nameof(OffersReload));
+        OnPropertyChanged(nameof(DismissLabel));
+        FileChange = message;
+        ReloadFromFileCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>Hands this tab's response to <paramref name="from"/>'s replacement, without closing what it holds.</summary>
+    internal void TakeResponse(RequestTabViewModel from)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        if (from.Response is not { } response)
+        {
+            return;
+        }
+
+        from._detachingResponse = true;
+        try
+        {
+            from.Response = null;
+        }
+        finally
+        {
+            from._detachingResponse = false;
+        }
+
+        Response = response;
+    }
+
+    private bool CanReloadFromFile => PendingReload is not null && !IsSending;
+
+    /// <summary>Reload from file: the tab's edits go, and the request is opened again as the file has it now.</summary>
+    [RelayCommand(CanExecute = nameof(CanReloadFromFile))]
+    private Task ReloadFromFileAsync() => _host.ReloadFromFileAsync(this);
+
+    /// <summary>
+    /// Keep my edits, or Dismiss: the notice goes. Edits kept over a newer file are compared with
+    /// that file from now on, so the same change isn't offered again, and the next one is.
+    /// </summary>
+    [RelayCommand]
+    private void DismissFileChange()
+    {
+        if (PendingReload is { } newer)
+        {
+            OpenedFrom = newer;
+        }
+
+        ShowFileChange(null, pending: null);
     }
 
     /// <summary>
@@ -614,7 +746,13 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     partial void OnUrlChanged(string value) => UpdateAutoHeaders();
 
-    partial void OnResponseChanged(ResponseViewModel? oldValue, ResponseViewModel? newValue) => oldValue?.Release();
+    partial void OnResponseChanged(ResponseViewModel? oldValue, ResponseViewModel? newValue)
+    {
+        if (!_detachingResponse)
+        {
+            oldValue?.Release();
+        }
+    }
 
     /// <summary>The tab is closing: nothing it shows needs to finish loading.</summary>
     internal void Release() => Response?.Release();

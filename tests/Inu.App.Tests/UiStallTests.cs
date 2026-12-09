@@ -512,6 +512,98 @@ public sealed class UiStallTests(ServerFixture fixture)
         return vm.SelectedTab!.CollectionPath!;
     }
 
+    /// <summary>
+    /// M9's reload on external change (decision 96) in a 2,000-request collection, with the last of
+    /// the 1,500 requests in its expanded folder open in a tab: a check that finds nothing, a request
+    /// rewritten and one added outside INU (read again, rows kept, the tab reloaded), and the folder's
+    /// folder.yml changed while the tab has edits (every row's request differs, the tab offers to
+    /// reload), with no stall.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Taking_in_changes_made_outside_INU_to_a_2000_request_collection_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warmed = await CollectionWindowAsync())
+        {
+            await ReloadStepsAsync(warmed, await OpenLastBulkRequestAsync(warmed, warm), warm, probe: null);
+        }
+
+        // Opening the collection and its request is measured by the test above; here it's done, and
+        // its garbage collected, before the probe starts.
+        await using var shown = await CollectionWindowAsync();
+        var last = await OpenLastBulkRequestAsync(shown, large);
+        StartFromACollectedHeap();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var (unchanged, changed) = await ReloadStepsAsync(shown, last, large, probe);
+        probe.Dispose();
+
+        Assert.Equal(2_001, shown.Vm.Collections.Open.Single().RequestCount);
+        Report("Changes outside INU: 2,000-request collection, the last of a 1,500-request folder open", probe);
+        Frames.Measured($"2,000-request collection checked for changes in {unchanged.TotalMilliseconds:0} ms with none, and one change read again and taken in in {changed.TotalMilliseconds:0} ms");
+        Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>Opens the collection, expands its bulk folder, and opens its last request, selected and in view. Returns its row.</summary>
+    private static async Task<CollectionRowViewModel> OpenLastBulkRequestAsync(CollectionWindow shown, string directory)
+    {
+        var (vm, window) = shown;
+        await vm.Collections.OpenAsync(directory, save: false);
+        var bulk = vm.Collections.Rows.Single(r => r.Name == "bulk");
+        vm.Collections.Toggle(bulk);
+        var last = vm.Collections.Rows.Last(r => r.IsRequest && r.Item.Parent?.Name == "bulk");
+        vm.Collections.SelectedRow = last;
+        window.Named<ListBox>("CollectionList").ScrollIntoView(last);
+        await vm.OpenCollectionRowCommand.ExecuteAsync(last);
+        await SettleAsync();
+        return last;
+    }
+
+    /// <summary>
+    /// Changes the collection's files as another program would, with its last bulk request open,
+    /// and has the sidebar check. Returns how long a check that found nothing took, and one that
+    /// read a change again and took it in.
+    /// </summary>
+    private static async Task<(TimeSpan Unchanged, TimeSpan Changed)> ReloadStepsAsync(CollectionWindow shown, CollectionRowViewModel last, string directory, DispatcherStallProbe? probe)
+    {
+        var vm = shown.Vm;
+        var tab = vm.SelectedTab!;
+        var file = tab.CollectionPath!;
+
+        probe?.Mark("check: nothing changed");
+        var clock = Stopwatch.StartNew();
+        await vm.Collections.CheckForChangesAsync();
+        var unchanged = clock.Elapsed;
+        await SettleAsync();
+
+        probe?.Mark("a request rewritten and one added: read again, rows kept, its tab reloaded");
+        var text = await File.ReadAllTextAsync(file, Token);
+        await File.WriteAllTextAsync(file, text.Replace("value: application/json", "value: application/json; charset=utf-8", StringComparison.Ordinal), Token);
+        await File.WriteAllTextAsync(Path.Combine(directory, "bulk", "added.yml"), RequestFile("added", 9_999), Token);
+        var taken = vm.Collections.ChangesTakenIn;
+        clock.Restart();
+        await vm.Collections.CheckForChangesAsync();
+        await WaitUntilAsync(() => vm.Collections.ChangesTakenIn > taken && vm.SelectedTab != tab, because: "the change to be taken in");
+        var changed = clock.Elapsed;
+        Assert.Same(last, vm.Collections.SelectedRow);
+        await SettleAsync();
+
+        probe?.Mark("folder.yml changed with the tab edited: the tab offers to reload");
+        tab = vm.SelectedTab!;
+        tab.Url += "&edited";
+        await File.AppendAllTextAsync(Path.Combine(directory, "bulk", "folder.yml"), "\nrequest:\n  headers:\n    - name: X-Folder\n      value: bulk\n", Token);
+        taken = vm.Collections.ChangesTakenIn;
+        await vm.Collections.CheckForChangesAsync();
+        await WaitUntilAsync(() => vm.Collections.ChangesTakenIn > taken && tab.OffersReload, because: "the folder change to be taken in");
+        await SettleAsync();
+        probe?.Mark("done");
+        return (unchanged, changed);
+    }
+
     private sealed record CollectionWindow(MainWindowViewModel Vm, MainWindow Window) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
