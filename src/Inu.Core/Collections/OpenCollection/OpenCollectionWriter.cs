@@ -87,6 +87,7 @@ public static class OpenCollectionWriter
             CollectionBodyKind.Xml => "xml",
             CollectionBodyKind.Sparql => "sparql",
             CollectionBodyKind.FormUrlEncoded => "form-urlencoded",
+            CollectionBodyKind.File => "file",
             _ => throw new ArgumentException($"A new request can't have a {body.Kind} body.", nameof(body)),
         };
         if (type is null)
@@ -96,7 +97,22 @@ public static class OpenCollectionWriter
 
         yaml.Append("  body:\n");
         yaml.Append("    type: ").Append(type).Append('\n');
-        if (body.Kind != CollectionBodyKind.FormUrlEncoded)
+        if (body.Kind == CollectionBodyKind.File)
+        {
+            // filestore's FileBodyVariant: filePath, contentType, and selected, each always written
+            // (an empty type as ""), and no data at all when there are no files.
+            if (body.Files.Count > 0)
+            {
+                yaml.Append("    data:\n");
+                foreach (var file in body.Files)
+                {
+                    yaml.Append("      - filePath: ").Append(YamlScalarWriter.Write(file.FilePath, "          ")).Append('\n');
+                    yaml.Append("        contentType: ").Append(YamlScalarWriter.Write(file.ContentType, "          ")).Append('\n');
+                    yaml.Append("        selected: ").Append(file.Selected ? "true" : "false").Append('\n');
+                }
+            }
+        }
+        else if (body.Kind != CollectionBodyKind.FormUrlEncoded)
         {
             Pair(yaml, 2, "data", body.Data);
         }

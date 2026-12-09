@@ -12,7 +12,38 @@ namespace Inu.Core.Collections;
 /// Each variable written in place of a secret header's value, and that value. Kept in memory only,
 /// so the saved request can be compared with the one sent; never written anywhere.
 /// </param>
-public sealed record PromotedRequest(NewHttpRequest Request, IReadOnlyList<string> Notes, IReadOnlyDictionary<string, string> SecretValues);
+/// <param name="DataFile">
+/// A body that isn't UTF-8 text, to write as a file under the collection's <c>data/</c> folder
+/// (decision 107). <see cref="Request"/>'s body is then a <c>file</c> body whose path the saver
+/// fills in with <see cref="WithDataFilePath"/>, once it knows which name is free.
+/// </param>
+public sealed record PromotedRequest(NewHttpRequest Request, IReadOnlyList<string> Notes, IReadOnlyDictionary<string, string> SecretValues, PromotedDataFile? DataFile = null)
+{
+    /// <summary>The request with its <c>file</c> body naming <paramref name="relativePath"/>, relative to the collection's root as Bruno reads it.</summary>
+    public PromotedRequest WithDataFilePath(string relativePath)
+    {
+        ArgumentNullException.ThrowIfNull(relativePath);
+        if (DataFile is null)
+        {
+            throw new InvalidOperationException("Only a request whose body isn't text has a data file.");
+        }
+
+        return this with
+        {
+            Request = Request with { Body = DataFile.Body(relativePath) },
+        };
+    }
+}
+
+/// <summary>The bytes of a body that isn't text, and the <c>Content-Type</c> it was sent with (empty when none was).</summary>
+public sealed record PromotedDataFile(ReadOnlyMemory<byte> Bytes, string ContentType)
+{
+    /// <summary>The extension its file gets: one a person's tools recognise for its <c>Content-Type</c>, or <c>.bin</c>.</summary>
+    public string Extension => HistoryPromotion.ExtensionFor(ContentType);
+
+    internal CollectionBody Body(string relativePath) =>
+        new(CollectionBodyKind.File) { Files = [new CollectionBodyFile(relativePath, ContentType, true)] };
+}
 
 /// <summary>A promoted request, or why the entry can't be saved into a collection.</summary>
 public sealed record PromoteResult(PromotedRequest? Promoted, string? Error);
@@ -27,7 +58,9 @@ public sealed record PromoteResult(PromotedRequest? Promoted, string? Error);
 /// one version of INU; anywhere else, they are written as rows, to keep the order sent. A
 /// <c>Content-Length</c> that fits the body is always left out.</item>
 /// <item>The body type is the one whose bytes are exactly the bytes sent: a form when the body
-/// encodes back to itself, JSON, XML, or SPARQL by its <c>Content-Type</c>, otherwise text.</item>
+/// encodes back to itself, JSON, XML, or SPARQL by its <c>Content-Type</c>, otherwise text. A body
+/// that isn't UTF-8 is a <c>file</c> body, its bytes written under the collection's <c>data/</c>
+/// folder by the saver (decision 107).</item>
 /// <item>The value of <c>Authorization</c>, <c>Proxy-Authorization</c>, and <c>Cookie</c> becomes a
 /// variable reference, never plain text (decision 51).</item>
 /// </list>
@@ -53,20 +86,24 @@ public static class HistoryPromotion
         }
 
         var bodyBytes = request.Body.Content.ReadAll();
-        string bodyText;
+        string? bodyText;
         try
         {
             bodyText = StrictUtf8.GetString(bodyBytes.Span);
         }
         catch (DecoderFallbackException)
         {
-            return Failed($"entry {entry.Id}'s request body isn't UTF-8 text ({bodyBytes.Length:N0} bytes), and a collection file holds a body as text. Binary bodies can't be saved into a collection yet.");
+            bodyText = null;
         }
 
         var notes = new List<string>();
         var headers = request.Headers.ToList();
         var contentType = headers.FirstOrDefault(h => h.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)).Value;
-        var body = ChooseBody(bodyText, contentType);
+
+        // A collection file holds a body as text, so one that isn't goes in a file of its own,
+        // sent with the Content-Type that was sent (decision 107). The path is the saver's to choose.
+        var dataFile = bodyText is null ? new PromotedDataFile(bodyBytes, contentType ?? "") : null;
+        var body = dataFile is not null ? dataFile.Body("") : ChooseBody(bodyText!, contentType);
 
         LeaveOutDefaults(headers, request.Url, bodyBytes.Length, BodyContentType(body));
 
@@ -86,7 +123,7 @@ public static class HistoryPromotion
             notes.Add($"{header.Name} is saved as {{{{{variable}}}}}, not its value. Set {variable} in an environment to send it.");
         }
 
-        NoteVariableLookalikes(request.Url, headers, bodyText, notes);
+        NoteVariableLookalikes(request.Url, headers, bodyText ?? "", notes);
         NoteOptions(entry, notes);
 
         return new PromoteResult(
@@ -106,7 +143,8 @@ public static class HistoryPromotion
                     MaxRedirects = options.MaxRedirects,
                 },
                 notes,
-                secrets),
+                secrets,
+                dataFile),
             null);
     }
 
@@ -177,8 +215,48 @@ public static class HistoryPromotion
         CollectionBodyKind.Xml => "application/xml",
         CollectionBodyKind.Sparql => "application/sparql-query",
         CollectionBodyKind.FormUrlEncoded => "application/x-www-form-urlencoded",
+        CollectionBodyKind.File => body.Files[0].ContentType.Length > 0 ? body.Files[0].ContentType : "application/octet-stream",
         _ => null,
     };
+
+    /// <summary>
+    /// File extensions for the media types a body that isn't text is most often sent as, so a
+    /// person browsing <c>data/</c> can open the file with the right tool. Anything else is
+    /// <c>.bin</c>; the request's <c>contentType</c>, not the extension, is what is sent.
+    /// </summary>
+    private static readonly Dictionary<string, string> Extensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["image/png"] = ".png",
+        ["image/jpeg"] = ".jpg",
+        ["image/gif"] = ".gif",
+        ["image/webp"] = ".webp",
+        ["image/avif"] = ".avif",
+        ["image/bmp"] = ".bmp",
+        ["image/tiff"] = ".tiff",
+        ["image/x-icon"] = ".ico",
+        ["image/vnd.microsoft.icon"] = ".ico",
+        ["application/pdf"] = ".pdf",
+        ["application/zip"] = ".zip",
+        ["application/gzip"] = ".gz",
+        ["application/x-gzip"] = ".gz",
+        ["application/x-protobuf"] = ".pb",
+        ["application/protobuf"] = ".pb",
+        ["application/vnd.google.protobuf"] = ".pb",
+        ["application/msgpack"] = ".msgpack",
+        ["application/x-msgpack"] = ".msgpack",
+        ["application/cbor"] = ".cbor",
+        ["audio/mpeg"] = ".mp3",
+        ["audio/wav"] = ".wav",
+        ["video/mp4"] = ".mp4",
+        ["text/plain"] = ".txt",
+        ["text/csv"] = ".csv",
+    };
+
+    internal static string ExtensionFor(string contentType)
+    {
+        var mediaType = contentType.Split(';')[0].Trim();
+        return Extensions.TryGetValue(mediaType, out var extension) ? extension : ".bin";
+    }
 
     /// <summary>
     /// Takes out the headers a collection request gets anyway, where they were sent in the place

@@ -278,6 +278,8 @@ public sealed class CollectionEditorTests
         public void Replace(string source, string destination) => Disk.Replace(source, destination);
 
         public void DeleteFile(string path) => Disk.DeleteFile(path);
+
+        public void DeleteEmptyDirectory(string path) => Disk.DeleteEmptyDirectory(path);
     }
 
     [Theory]

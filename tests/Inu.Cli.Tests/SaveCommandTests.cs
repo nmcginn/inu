@@ -40,7 +40,8 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         Assert.True(sent.ExitCode == 0, sent.ToString());
         var listed = await (Cli.Piped with { HistoryDirectory = history }).RunAsync("history", "--json");
         using var json = JsonDocument.Parse(listed.Stdout);
-        return (json.RootElement[0].GetProperty("id").GetString()!, sent.StdoutBytes);
+        // The list is oldest first: the entry just sent is the last.
+        return (json.RootElement[json.RootElement.GetArrayLength() - 1].GetProperty("id").GetString()!, sent.StdoutBytes);
     }
 
     /// <summary>Opens the saved file's collection and sends the request in it as INU would, secrets set to <paramref name="variables"/>.</summary>
@@ -284,15 +285,83 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         Assert.Equal(first, await File.ReadAllBytesAsync(Path.Join(root, "api", "Once.yml"), Token));
     }
 
-    [Fact]
-    public async Task A_body_history_cut_short_or_that_isn_t_text_is_refused_and_nothing_is_written()
+    public static TheoryData<string, byte[], string[], string> NonTextBodies => new()
+    {
+        { "a PNG", [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF], ["-H", "Content-Type: image/png"], "data/Binary.png" },
+        { "gzip sent as JSON", [0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9], ["-H", "Content-Type: application/json"], "data/Binary.bin" },
+        { "Latin-1 text", Encoding.Latin1.GetBytes("café crème"), ["-H", "Content-Type: text/plain; charset=iso-8859-1"], "data/Binary.txt" },
+        { "Shift_JIS text", [0x8C, 0xA2, 0x20, 0x82, 0xCD, 0x8C, 0xA2], ["-H", "Content-Type: text/plain; charset=shift_jis"], "data/Binary.txt" },
+        { "curl's form type", [0xFF, 0x00, 0x7F], [], "data/Binary.bin" },
+        { "a GET with a body", [0xC3, 0x28], ["-X", "GET", "-H", "Content-Type: application/octet-stream"], "data/Binary.bin" },
+    };
+
+    [Theory]
+    [MemberData(nameof(NonTextBodies))]
+    public async Task A_body_that_isn_t_text_is_saved_under_data_and_sends_exactly_what_the_entry_sent(string what, byte[] body, string[] args, string dataFile)
     {
         var history = TempDirectory.CreateEmpty();
         var root = NewCollection();
-        var binary = Path.Join(TempDirectory.CreateEmpty(), "body.bin");
-        await File.WriteAllBytesAsync(binary, [0x89, 0x50, 0x4E, 0x47, 0xFF, 0x00], Token);
-        var (binaryId, _) = await SendAsync(history, "--data-binary", "@" + binary, Server.Url("/echo"));
+        var bodyFile = Path.Join(TempDirectory.CreateEmpty(), "body.bin");
+        await File.WriteAllBytesAsync(bodyFile, body, Token);
+        var (id, echoed) = await SendAsync(history, [.. args, "--data-binary", "@" + bodyFile, Server.Url("/echo")]);
 
+        var saved = await (Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root }).RunAsync("save", id, "--to", "api/Binary");
+
+        Assert.True(saved.ExitCode == 0, $"{what}: {saved}");
+        Assert.Equal(Path.Join(root, "api", "Binary.yml") + "\n", saved.Stdout);
+        Assert.Equal($"inu: note: Its body isn't UTF-8 text, so its {body.Length} bytes are saved as {dataFile}, from the collection's root, and the request sends that file.\n", saved.Stderr);
+        Assert.Equal(body, await File.ReadAllBytesAsync(Path.Join(root, dataFile), Token));
+        Assert.Contains($"    type: file\n    data:\n      - filePath: {dataFile}\n", File.ReadAllText(Path.Join(root, "api", "Binary.yml")), StringComparison.Ordinal);
+        Assert.Equal(echoed, await SendSavedAsync(root, Path.Join(root, "api", "Binary.yml")));
+    }
+
+    [Fact]
+    public async Task Two_entries_saved_under_one_name_each_send_their_own_body()
+    {
+        var history = TempDirectory.CreateEmpty();
+        var root = NewCollection();
+        Directory.CreateDirectory(Path.Join(root, "v2"));
+        var sends = new List<(string Id, byte[] Echoed)>();
+        foreach (var body in new byte[][] { [0x89, 0x50, 0x4E, 0x47, 0xFF], [0x89, 0x50, 0x4E, 0x47, 0xFE, 0x00] })
+        {
+            var file = Path.Join(TempDirectory.CreateEmpty(), "avatar.png");
+            await File.WriteAllBytesAsync(file, body, Token);
+            sends.Add(await SendAsync(history, "-H", "Content-Type: image/png", "--data-binary", "@" + file, Server.Url("/echo")));
+        }
+
+        var cli = Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root };
+        var first = await cli.RunAsync("save", sends[0].Id, "--to", "api/Avatar");
+        var second = await cli.RunAsync("save", sends[1].Id, "--to", "v2/Avatar");
+
+        Assert.True(first.ExitCode == 0 && second.ExitCode == 0, $"{first}\n{second}");
+        Assert.EndsWith("saved as data/Avatar 2.png, from the collection's root, and the request sends that file.\n", second.Stderr, StringComparison.Ordinal);
+        Assert.Equal(sends[0].Echoed, await SendSavedAsync(root, Path.Join(root, "api", "Avatar.yml")));
+        Assert.Equal(sends[1].Echoed, await SendSavedAsync(root, Path.Join(root, "v2", "Avatar.yml")));
+    }
+
+    [Fact]
+    public async Task A_body_that_isn_t_text_on_a_full_disk_is_reported_and_leaves_no_data_folder_behind()
+    {
+        var history = TempDirectory.CreateEmpty();
+        var root = NewCollection();
+        var bodyFile = Path.Join(TempDirectory.CreateEmpty(), "body.bin");
+        await File.WriteAllBytesAsync(bodyFile, [0xFF, 0x00], Token);
+        var (id, _) = await SendAsync(history, "--data-binary", "@" + bodyFile, Server.Url("/echo"));
+
+        var run = await (Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root, FileSystem = new FullDiskFileSystem() }).RunAsync("save", id, "--to", "api/Full");
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.StartsWith($"inu: couldn't write {Path.Join(root, "data", "Full.bin")}, the request's body: ", run.Stderr, StringComparison.Ordinal);
+        Assert.Empty(run.StdoutBytes);
+        Assert.Equal(["opencollection.yml"], Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(Path.GetFileName));
+        Assert.False(Directory.Exists(Path.Join(root, "data")));
+    }
+
+    [Fact]
+    public async Task A_body_history_cut_short_is_refused_and_nothing_is_written()
+    {
+        var history = TempDirectory.CreateEmpty();
+        var root = NewCollection();
         var store = new HistoryStore(new HistoryStoreOptions { Directory = history });
         var cut = await store.SaveAsync(
             new HistoryRecord
@@ -305,12 +374,8 @@ public sealed class SaveCommandTests(ServerFixture fixture)
             },
             Token);
 
-        var cli = Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root };
-        var notText = await cli.RunAsync("save", binaryId, "--to", "api/Binary");
-        var truncated = await cli.RunAsync("save", cut.Id!, "--to", "api/Cut");
+        var truncated = await (Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root }).RunAsync("save", cut.Id!, "--to", "api/Cut");
 
-        Assert.Equal(1, notText.ExitCode);
-        Assert.Equal($"inu: entry {binaryId}'s request body isn't UTF-8 text (6 bytes), and a collection file holds a body as text. Binary bodies can't be saved into a collection yet.\n", notText.Stderr);
         Assert.Equal(1, truncated.ExitCode);
         Assert.Contains("was over 8 MB, and history kept only its first 8 MB", truncated.Stderr, StringComparison.Ordinal);
         Assert.Equal(["opencollection.yml"], Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(Path.GetFileName));

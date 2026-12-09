@@ -260,6 +260,16 @@ public sealed class OpenCollectionWriterTests
             Headers = [new("Content-Type", "text/plain", true)],
             Body = new CollectionBody(CollectionBodyKind.Text) { Data = "a line long enough to be broken at its newline\r\n and a bell \u0007 here\n" },
         }),
+        // A body that isn't text, under data/ at the root (decision 107), with the type it was sent as and with none.
+        ("Upload avatar.yml", Request("Upload avatar", 12, "PUT", "http://localhost:8080/avatar") with
+        {
+            Headers = [new("Content-Type", "image/png", true)],
+            Body = new CollectionBody(CollectionBodyKind.File) { Files = [new("data/Upload avatar.png", "image/png", true)] },
+        }),
+        ("Raw bytes.yml", Request("Raw bytes", 13, "POST", "http://localhost:8080/raw") with
+        {
+            Body = new CollectionBody(CollectionBodyKind.File) { Files = [new("data/Raw bytes.bin", "", true)] },
+        }),
     ];
 
     [Fact]
@@ -288,6 +298,38 @@ public sealed class OpenCollectionWriterTests
         });
 
         Assert.Equal(expected, written);
+    }
+
+    [Fact]
+    public void A_file_body_is_written_as_the_fixture_Bruno_saved()
+    {
+        // orders-api/forms/upload-raw.yml is Bruno's own output too (decision 86): two files, one chosen.
+        var expected = File.ReadAllText(Path.Combine(Fixtures, "orders-api", "forms", "upload-raw.yml"));
+        var written = OpenCollectionWriter.HttpRequest(Request("Upload raw", 3, "PUT", "http://localhost:8080/raw") with
+        {
+            Body = new CollectionBody(CollectionBodyKind.File) { Files = [new("forms/data/avatar.bin", "image/png", true), new("forms/data/other.bin", "", false)] },
+            EncodeUrl = true,
+            FollowRedirects = true,
+            MaxRedirects = 5,
+        });
+
+        Assert.Equal(expected, written);
+    }
+
+    [Fact]
+    public void A_file_body_with_no_files_has_no_data_and_awkward_paths_are_quoted_as_YAML_needs()
+    {
+        var none = OpenCollectionWriter.HttpRequest(Request("None", 1, "PUT", "http://localhost:8080/") with { Body = new CollectionBody(CollectionBodyKind.File) });
+        var awkward = OpenCollectionWriter.HttpRequest(Request("Awkward", 2, "PUT", "http://localhost:8080/") with
+        {
+            Body = new CollectionBody(CollectionBodyKind.File) { Files = [new("data/#1: true.bin", "text/plain; charset=\"latin1\"", true)] },
+        });
+
+        Assert.Contains("  body:\n    type: file\n\nsettings:", none, StringComparison.Ordinal);
+        Assert.Contains("      - filePath: \"data/#1: true.bin\"\n        contentType: text/plain; charset=\"latin1\"\n        selected: true\n", awkward, StringComparison.Ordinal);
+        var (back, error) = OpenCollectionReader.ReadRequest("awkward.yml", awkward);
+        Assert.Null(error);
+        Assert.Equal([new CollectionBodyFile("data/#1: true.bin", "text/plain; charset=\"latin1\"", true)], back!.Body.Files);
     }
 
     [Fact]
@@ -397,6 +439,7 @@ public sealed class OpenCollectionWriterTests
             Assert.Equal(request.Body.Kind, back.Body.Kind);
             Assert.Equal(request.Body.Data, back.Body.Data);
             Assert.Equal(request.Body.Fields, back.Body.Fields);
+            Assert.Equal(request.Body.Files, back.Body.Files);
             Assert.Equal(new CollectionRequestSettings(request.FollowRedirects, request.MaxRedirects, request.TimeoutMs == 0 ? null : request.TimeoutMs), back.Settings);
             Assert.Equal(CollectionAuth.None, back.Auth);
             Assert.Empty(back.File.UnknownBlocks);

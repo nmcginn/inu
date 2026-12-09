@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Inu.App.ViewModels;
 using Inu.App.Views;
+using Inu.Core.Storage;
 using Inu.Testing;
 using static Inu.App.Tests.AppTestKit;
 
@@ -416,6 +417,53 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
+    public async Task Asking_for_a_check_while_one_is_running_checks_again_once_it_finishes()
+    {
+        // The race behind release (osx-x64) on 0e6a037: showing the window checks on its own, and
+        // that check listed the files just before the test wrote one, so the test's own check,
+        // asked for while it ran, was dropped and the change waited for the next tick.
+        var url = fixture.Server.Url("/echo");
+        var root = await WriteCollectionAsync(url);
+        using var files = new HeldFileSystem();
+        await using var vm = await StartedWithAsync(root, Services() with { CollectionPollInterval = TimeSpan.FromHours(1), CollectionFiles = files });
+
+        files.HoldNextListingOf(Path.Join(root, "users"));
+        var running = vm.Collections.CheckForChangesAsync();
+        await WaitUntilAsync(() => files.IsHolding, because: "the running check to list the files");
+        Write(root, "users/get-user.yml", GetUser(url, "Get user", "v2"));
+        var asked = vm.Collections.CheckForChangesAsync();
+        Assert.False(asked.IsCompleted);
+        files.Release();
+        await asked;
+        await running;
+
+        Assert.Equal(1, vm.Collections.ChangesTakenIn);
+    }
+
+    [AvaloniaFact]
+    public async Task Minimising_the_window_drops_a_check_asked_for_while_another_was_running()
+    {
+        var url = fixture.Server.Url("/echo");
+        var root = await WriteCollectionAsync(url);
+        using var files = new HeldFileSystem();
+        await using var vm = await StartedWithAsync(root, Services() with { CollectionPollInterval = TimeSpan.FromHours(1), CollectionFiles = files });
+
+        files.HoldNextListingOf(Path.Join(root, "users"));
+        var running = vm.Collections.CheckForChangesAsync();
+        await WaitUntilAsync(() => files.IsHolding, because: "the running check to list the files");
+        Write(root, "users/get-user.yml", GetUser(url, "Get user", "v2"));
+        var asked = vm.Collections.CheckForChangesAsync();
+        vm.Collections.SetActive(false);
+        files.Release();
+        await asked;
+        await running;
+        Assert.Equal(0, vm.Collections.ChangesTakenIn);
+
+        vm.Collections.SetActive(true);
+        await WaitUntilAsync(() => vm.Collections.ChangesTakenIn == 1, because: "the check on becoming visible");
+    }
+
+    [AvaloniaFact]
     public async Task The_tab_shows_what_changed_with_reload_and_keep_buttons_and_reload_works_from_the_button()
     {
         var url = fixture.Server.Url("/echo");
@@ -444,5 +492,77 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
         await WaitUntilAsync(() => vm.SelectedTab != tab, because: "the reload");
         Assert.Equal("v2", Header(vm.SelectedTab!, "X-Version"));
         window.Close();
+    }
+
+    /// <summary>
+    /// The real disk, able to hold one check just after it has listed a folder, so a test can
+    /// change a file the check has already looked at while the check is still running.
+    /// </summary>
+    private sealed class HeldFileSystem : IFileSystem, IDisposable
+    {
+        private readonly PhysicalFileSystem _disk = new();
+        private readonly ManualResetEventSlim _released = new(true);
+        private string? _held;
+        private volatile bool _holding;
+
+        public bool IsHolding => _holding;
+
+        /// <summary>Holds the next listing of <paramref name="directory"/>, after it has been read, until <see cref="Release"/>.</summary>
+        public void HoldNextListingOf(string directory)
+        {
+            _released.Reset();
+            Volatile.Write(ref _held, Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)));
+        }
+
+        public void Release() => _released.Set();
+
+        public void Dispose()
+        {
+            _released.Set();
+            _released.Dispose();
+        }
+
+        public IReadOnlyList<FileStamp> ListFileStamps(string directory)
+        {
+            var listing = _disk.ListFileStamps(directory);
+            var held = Volatile.Read(ref _held);
+            if (held is not null
+                && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), held, StringComparison.Ordinal)
+                && Interlocked.CompareExchange(ref _held, null, held) == held)
+            {
+                _holding = true;
+                _released.Wait(TimeSpan.FromSeconds(30));
+                _holding = false;
+            }
+
+            return listing;
+        }
+
+        public void CreateDirectory(string path) => _disk.CreateDirectory(path);
+
+        public bool FileExists(string path) => _disk.FileExists(path);
+
+        public Task WriteAllBytesAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>
+            _disk.WriteAllBytesAsync(path, bytes, cancellationToken);
+
+        public Stream CreateFile(string path) => _disk.CreateFile(path);
+
+        public Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken) => _disk.ReadAllBytesAsync(path, cancellationToken);
+
+        public IReadableFile OpenRead(string path) => _disk.OpenRead(path);
+
+        public ITemporaryFile CreateTemporaryFile(string directory) => _disk.CreateTemporaryFile(directory);
+
+        public IReadOnlyList<string> ListFiles(string directory) => _disk.ListFiles(directory);
+
+        public IReadOnlyList<string> ListDirectories(string directory) => _disk.ListDirectories(directory);
+
+        public void Move(string source, string destination) => _disk.Move(source, destination);
+
+        public void Replace(string source, string destination) => _disk.Replace(source, destination);
+
+        public void DeleteFile(string path) => _disk.DeleteFile(path);
+
+        public void DeleteEmptyDirectory(string path) => _disk.DeleteEmptyDirectory(path);
     }
 }

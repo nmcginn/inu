@@ -144,7 +144,12 @@ public sealed partial class CollectionsViewModel : ObservableObject, IAsyncDispo
 
     /// <summary>Changes INU is making to collection files; checking waits until there are none.</summary>
     private int _paused;
-    private bool _checking;
+
+    /// <summary>The check running now, if any; a check asked for meanwhile waits for it and runs after it.</summary>
+    private Task? _check;
+
+    /// <summary>A check was asked for while one was running, so another runs when it finishes.</summary>
+    private bool _checkAgain;
 
     /// <summary>A collection that couldn't be read again, what its files looked like then, and why, so it isn't read again until they change.</summary>
     private readonly Dictionary<CollectionTree, (CollectionSnapshot Seen, string Error)> _failed = new(ReferenceEqualityComparer.Instance);
@@ -304,6 +309,7 @@ public sealed partial class CollectionsViewModel : ObservableObject, IAsyncDispo
         else
         {
             _generation++;
+            _checkAgain = false;
         }
     }
 
@@ -354,15 +360,42 @@ public sealed partial class CollectionsViewModel : ObservableObject, IAsyncDispo
     /// window hears of it, to bring its tabs up to date. A check that overlaps a read, a close, or a
     /// change INU is making applies nothing; the next one will.
     /// </summary>
-    public async Task CheckForChangesAsync()
+    /// <remarks>
+    /// A check asked for while one is running isn't dropped: that one may have listed the files
+    /// just before they changed, so another runs as soon as it finishes, and the task returned
+    /// completes after it (decision 111). Any number asked for meanwhile share that one.
+    /// Minimising the window drops it, as it overtakes the running one.
+    /// </remarks>
+    public Task CheckForChangesAsync()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_checking || _paused > 0 || _closed)
+        if (_paused > 0 || _closed)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        _checking = true;
+        if (_check is { IsCompleted: false } running)
+        {
+            _checkAgain = true;
+            return running;
+        }
+
+        _check = CheckUntilUpToDateAsync();
+        return _check;
+    }
+
+    private async Task CheckUntilUpToDateAsync()
+    {
+        do
+        {
+            _checkAgain = false;
+            await CheckOnceAsync().ConfigureAwait(true);
+        }
+        while (_checkAgain && _paused == 0 && !_closed);
+    }
+
+    private async Task CheckOnceAsync()
+    {
         var closing = _stopWatching.Token;
         try
         {
@@ -412,10 +445,6 @@ public sealed partial class CollectionsViewModel : ObservableObject, IAsyncDispo
         catch (OperationCanceledException) when (closing.IsCancellationRequested)
         {
             // The window is closing; what was being read no longer matters.
-        }
-        finally
-        {
-            _checking = false;
         }
     }
 

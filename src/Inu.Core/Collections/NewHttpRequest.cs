@@ -22,7 +22,8 @@ public sealed record NewHttpRequest
 
     /// <summary>
     /// <see cref="CollectionBodyKind.None"/>, a JSON, text, XML, or SPARQL body's
-    /// <see cref="CollectionBody.Data"/>, or a form's <see cref="CollectionBody.Fields"/>.
+    /// <see cref="CollectionBody.Data"/>, a form's <see cref="CollectionBody.Fields"/>, or a file
+    /// body's <see cref="CollectionBody.Files"/>.
     /// </summary>
     public CollectionBody Body { get; init; } = CollectionBody.None;
 

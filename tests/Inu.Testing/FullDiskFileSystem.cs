@@ -51,6 +51,8 @@ public sealed class FullDiskFileSystem : IFileSystem
 
     public void DeleteFile(string path) => _disk.DeleteFile(path);
 
+    public void DeleteEmptyDirectory(string path) => _disk.DeleteEmptyDirectory(path);
+
     private static IOException Full(string path) => new($"No space left on device : '{path}'", unchecked((int)0x8007001C));
 
     /// <summary>A new file that takes no bytes: the first write fails as ENOSPC does.</summary>

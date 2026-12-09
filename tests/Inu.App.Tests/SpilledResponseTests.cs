@@ -206,4 +206,6 @@ internal sealed class GatedFileSystem : Inu.Core.Storage.IFileSystem, IDisposabl
     public void Replace(string source, string destination) => _disk.Replace(source, destination);
 
     public void DeleteFile(string path) => _disk.DeleteFile(path);
+
+    public void DeleteEmptyDirectory(string path) => _disk.DeleteEmptyDirectory(path);
 }
