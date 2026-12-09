@@ -296,6 +296,35 @@ public sealed class HistoryStore
         }
     }
 
+    /// <summary>
+    /// Whether saving <paramref name="record"/> would cut a body to its first
+    /// <see cref="HistoryStoreOptions.TruncateBodiesOverBytes"/> unless
+    /// <see cref="HistoryStoreOptions.KeepFullBodies"/> is set: the only sends the keep-full-bodies
+    /// setting changes, so the CLI reads <c>settings.json</c> for these and no others (decision 97).
+    /// It walks the bodies <see cref="PrepareBodies"/> stores.
+    /// </summary>
+    public bool HasBodyOverCut(HistoryRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        long limit = _options.TruncateBodiesOverBytes;
+        if (record.Request.Body.Length > limit)
+        {
+            return true;
+        }
+
+        foreach (var exchange in record.Result.Exchanges)
+        {
+            if (exchange.Request.Body.Length > limit
+                || exchange.Response?.Body.Length > limit
+                || exchange.Tunnel?.Response?.Body.Length > limit)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private PreparedBodies PrepareBodies(HistoryRecord record)
     {
         var bodies = new PreparedBodies();

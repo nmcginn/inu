@@ -65,7 +65,7 @@ internal static class SendCommand
 
         // Saving never delays the body (PLAN §4.9): it happens after printing. The exception is
         // --json-result, whose object carries the new entry's id, so there it comes first (decision 52).
-        HistorySaveResult? saved = null;
+        SaveOutcome? saved = null;
         if (save && parsed.JsonResult)
         {
             saved = await SaveAsync(host, record).ConfigureAwait(false);
@@ -74,7 +74,7 @@ internal static class SendCommand
         int exitCode;
         try
         {
-            exitCode = Report(parsed, host, result, saved?.Id);
+            exitCode = Report(parsed, host, result, saved?.Result.Id);
         }
         catch (IOException e)
         {
@@ -103,25 +103,39 @@ internal static class SendCommand
     /// Not cancellable: by the time it runs the request has happened, and a cancelled send is
     /// recorded too. A second Ctrl+C still ends the process at once.
     /// </summary>
-    private static async Task<HistorySaveResult> SaveAsync(CliHost host, HistoryRecord record) =>
-        CliHistory.Open(host) is { } store
-            ? await store.SaveAsync(record, CancellationToken.None).ConfigureAwait(false)
-            : new HistorySaveResult(null, CliHistory.NoDirectory);
+    private static async Task<SaveOutcome> SaveAsync(CliHost host, HistoryRecord record)
+    {
+        var (store, settingsWarning) = await CliHistory.OpenForSaveAsync(host, record).ConfigureAwait(false);
+        return store is null
+            ? new SaveOutcome(new HistorySaveResult(null, CliHistory.NoDirectory), null)
+            : new SaveOutcome(await store.SaveAsync(record, CancellationToken.None).ConfigureAwait(false), settingsWarning);
+    }
 
-    /// <summary>A failed save is a warning, never a failed request (PLAN §4.4). With -v, where it went (decision 47).</summary>
-    private static void ReportSave(SendArguments args, CliHost host, HistorySaveResult saved)
+    /// <summary>How saving went, and a warning about the settings file when it couldn't be read for this send.</summary>
+    private sealed record SaveOutcome(HistorySaveResult Result, string? SettingsWarning);
+
+    /// <summary>
+    /// A failed save is a warning, never a failed request (PLAN §4.4), and is all that is said then.
+    /// A saved one may carry one warning about the settings file (decision 97). With -v, where it went (decision 47).
+    /// </summary>
+    private static void ReportSave(SendArguments args, CliHost host, SaveOutcome saved)
     {
         try
         {
-            if (saved.Error is { } error)
+            if (saved.Result.Error is { } error)
             {
                 Text.Warning(host, $"this request wasn't saved to history: {error} The response is unaffected; --no-save or INU_NO_HISTORY=1 skips saving.");
                 return;
             }
 
+            if (saved.SettingsWarning is { } warning)
+            {
+                Text.Warning(host, warning);
+            }
+
             if (args.Verbose)
             {
-                Text.Write(host.Stderr, $"* Saved to history as {saved.Id}\n");
+                Text.Write(host.Stderr, $"* Saved to history as {saved.Result.Id}\n");
             }
         }
         catch (IOException)
@@ -360,7 +374,8 @@ internal static class SendCommand
         Each request is saved to history, which 'inu history' lists, exactly as sent,
         Authorization included. History stays on this machine; --json-result still leaves
         out Authorization, Cookie, and Proxy-Authorization values. Bodies over 8 MB keep
-        their first 8 MB unless INU_HISTORY_FULL_BODIES=1 is set.
+        their first 8 MB unless INU's setting 'Keep history bodies over 8 MB whole' is on;
+        INU_HISTORY_FULL_BODIES=1 or =0 decides instead for one run.
 
         A response body over 8 MB is held in a temporary file in the inu folder under
         TMPDIR (TEMP on Windows) while inu runs, not in memory, and removed when it ends.

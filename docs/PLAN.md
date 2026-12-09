@@ -140,7 +140,7 @@ The CLI and the GUI ship as separate executables.
 
 - **Location:** one SQLite database in WAL mode in the platform data directory: `%LOCALAPPDATA%\INU` on Windows, `~/Library/Application Support/INU` on macOS.
 - **Concurrent access:** the CLI and the GUI may both have it open at the same time. Writers use a busy timeout and short transactions.
-- **Large bodies:** bodies over 256 KB are stored as files beside the database, referenced by content hash. Bodies over 8 MB are stored truncated unless the user opts into keeping them in full: `INU_HISTORY_FULL_BODIES=1` for the CLI, and a GUI setting from M4 (decision 55).
+- **Large bodies:** bodies over 256 KB are stored as files beside the database, referenced by content hash. Bodies over 8 MB are stored truncated unless the user opts into keeping them in full: a GUI setting from M4, which `inu send` reads too, and `INU_HISTORY_FULL_BODIES` (`1` or `0`) to decide for one CLI run (decisions 55, 64, 97).
 - **Live updates:** the GUI checks `PRAGMA data_version` about once a second while it's visible. That's cheap, and it works on both platforms, unlike file watchers. A request sent from the CLI appears in an open GUI within about a second.
 - **Retention:** history is capped by entry count and total size (defaults: 10,000 entries, 1 GB). The oldest entries are pruned first.
 - **Writes never block requests:** if the store is unwritable (disk full, permissions, a locked database past the timeout), the request still completes and prints. The CLI warns on stderr that the entry wasn't saved.

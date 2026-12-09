@@ -12,9 +12,9 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, and M19 to M21 are merged, and M9's `inu save`, "Save to collection", and create, rename, and move in the collections sidebar. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M9's Save (Ctrl+S on a collection tab), which waits on Q4. M10, M13, and M15 need M9 finished, so while Q4 is open the next task the loop can start is M17, the CLI honouring the keep-full-bodies setting.
-- Open PRs waiting on review: M9's reload on external change (decision 96): open collections are checked every 2 s and on coming to the front, read again from what changed, and a tab with edits is never overwritten but offered a reload.
+- Current: M0 to M8, M14, and M19 to M21 are merged, and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M9's Save (Ctrl+S on a collection tab), which waits on Q4. M10, M13, and M15 need M9 finished, so while Q4 is open the next task the loop can start is M18, proxy support in the GUI.
+- Open PRs waiting on review: M17 (decision 97): `inu send` keeps bodies over 8 MB whole when the GUI's setting says so, reading `settings.json` only for a send with such a body.
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
 - Three questions are open. Q2: how to save a history entry whose body isn't text. Q3: whether the GUI's "Save to collection" should save a tab's edits that haven't been sent. Q4: how Save writes a collection tab back to its file, which blocks M9's Save.
@@ -126,18 +126,6 @@ A collection tab shows the request as INU will send it (decision 83), not as the
   - Fixture tests for each format cover headers, bodies, auth, and variables.
   - Anything that can't be converted is listed in an import report instead of being silently dropped.
 
-### M17: The CLI honours the GUI's keep-full-bodies setting
-
-- [ ] **`inu send` keeps bodies over 8 MB whole when the GUI's setting says so.**
-  *Needs:* M4. *Decided (decision 64):* the CLI reads `settings.json`, and `INU_HISTORY_FULL_BODIES`, when set and not empty, overrides it for a run.
-  `SettingsStore` (decision 58) is already in Core; the CLI reads it where it reads `INU_HISTORY_FULL_BODIES` today.
-
-  *Acceptance:*
-  - With the setting on, a send saves a body over the cut-off whole; with it off, cut.
-  - `INU_HISTORY_FULL_BODIES=0` keeps the cut with the setting on, and `INU_HISTORY_FULL_BODIES=1` keeps bodies whole with it off; empty or unset defers to the file.
-  - A missing or damaged settings file never fails a send or changes its output; a damaged one gives at most one warning line.
-  - The cold-send cost of reading the file is measured against PLAN §4.9 and recorded.
-
 ### M18: Proxy support in the GUI
 
 - [ ] **The GUI sends through the same proxy the CLI would, or the one set in its settings.**
@@ -156,6 +144,7 @@ A collection tab shows the request as INU will send it (decision 83), not as the
 
 ## Done
 
+- M17 The CLI honours the GUI's keep-full-bodies setting: `inu send` reads `keepFullHistoryBodies` from `settings.json` only for a send with a body over 8 MB (`HistoryStore.HasBodyOverCut`), `INU_HISTORY_FULL_BODIES` set and not empty overriding it both ways; a damaged file is the cut and one warning line; no measurable cold-send cost (64, 97).
 - M21 The 20 MB response's first display on Intel macOS: INU's append slices sized to the machine, and the test no longer timing the window's opening; the remaining high stalls there are the runner's, and by the maintainer's decision the stall tests report on every platform without gating, so the last acceptance line (8 green rounds in a row) no longer applies (90, 93).
 - M20 The sidebar's stall on Intel macOS: measured on the runner as the JIT compiling the rows' layout in the measured step, not INU's work (10 to 27 ms with tiering off); the stall tests' warm-up fills the sidebar past a screen and reloads it, the swap is marked, and a CLI send's reload on a full sidebar is measured too; every test runs with the JIT's tiering off, by the maintainer's decision (88, 89).
 - M8 Bruno collections (read): a hand-written YAML reader with located errors and the source kept; OpenCollection YAML read with Bruno 3's rules and walk (plain values as JavaScript makes them, `seq` order, ignore lists), files that can't be read as rows with file, line, and column, unknown blocks kept as written; `CollectionRequestPreparer` (inherited headers as rows, Bruno's Content-Types, form, GraphQL, and file bodies, path parameters, settings, a note for each thing INU doesn't apply); a Collections sidebar of the rows in view, reopened at start; `fixtures/bruno` (82–85).
