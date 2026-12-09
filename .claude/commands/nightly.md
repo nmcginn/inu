@@ -90,7 +90,7 @@ gh api repos/nmcginn/inu/pulls \
   -F body=@<file with the description>
 ```
 
-If the change touches code that behaves differently on macOS (launching or finding INU, the handoff socket, packaging or `Info.plist`, file-system or console paths, anything behind an `OperatingSystem.IsMacOS()` or a `#if`), label the PR `macos` so CI runs the Intel Mac on it too (decisions 93, 113): `gh api repos/nmcginn/inu/issues/<n>/labels -f 'labels[]=macos'`. Without the label they first run after the merge.
+Pull requests run CI on Linux only (decision 116). If the change touches code that behaves differently on Windows (launching or finding INU, the handoff pipe, packaging, file-system or console paths, PowerShell quoting, anything behind an `OperatingSystem.IsWindows()` or a `#if`), start the CI workflow on the branch so Windows runs on it too, and say so in the description: `gh api repos/nmcginn/inu/actions/workflows/ci.yml/dispatches -f ref="$(git branch --show-current)"`. Otherwise Windows first runs after the merge. CI has no Mac (decisions 113, 116): if the change behaves differently on macOS (the handoff socket, `Info.plist`, anything behind an `OperatingSystem.IsMacOS()`), say so under what deserves the closest look, so the maintainer runs `make check` on their Mac before merging.
 
 Fill in `.github/pull_request_template.md`. The description is the entire handover, so make it carry:
 

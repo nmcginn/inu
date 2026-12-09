@@ -1,9 +1,11 @@
 name: CI
 
-# What every pull request waits for (decision 93): Linux and Windows. macOS runs from macos.yml, on
-# master, on request, and on pull requests labelled `macos`, because its runners can queue for a
-# quarter of an hour. Only functional failures turn this red: timings, the performance tests, and
-# the footprint numbers are reported on the run's summary page and as warnings.
+# Pull requests run Linux only: the check job and Linux's release build (decision 116). Windows runs
+# on every push to master and on a run started by hand (workflow_dispatch, on any branch), so a
+# pull request waits about 3.5 minutes instead of 10, and a Windows-only break shows within a day of
+# the merge. CI has no Mac: the maintainer's Mac checks macOS (decisions 113, 116). Only functional
+# failures turn this red (decision 93): timings, the performance tests, and the footprint numbers
+# are reported on the run's summary page and as warnings.
 
 on:
   pull_request:
@@ -69,14 +71,13 @@ jobs:
           if-no-files-found: ignore
 
   # Decision 72: each platform's release build, on its own platform (release.yml). Windows runs the
-  # test suite as well; Linux's is the check job above.
+  # test suite as well; Linux's is the check job above. Windows only off pull requests (decision 116):
+  # the matrix is chosen per event, so Linux's job keeps its name, and any check that requires it.
   release:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { rid: linux-x64, os: ubuntu-latest }
-          - { rid: win-x64, os: windows-latest }
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"rid":"linux-x64","os":"ubuntu-latest"}]' || '[{"rid":"linux-x64","os":"ubuntu-latest"},{"rid":"win-x64","os":"windows-latest"}]') }}
     uses: ./.github/workflows/release.yml
     with:
       rid: ${{ matrix.rid }}

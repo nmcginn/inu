@@ -13,9 +13,9 @@ Directory.Packages.props    # every package version, pinned in one place
 .editorconfig               # formatting and code style that `make check` verifies
 .gitattributes              # every text file checked out with LF, Windows included (decision 75)
 Makefile                    # check, perf, format, run, run-cli, publish-aot, package, footprint, bench
-.github/workflows/          # ci.yml: every pull request, Linux and Windows; macos.yml: the Intel Mac on master,
-                            #   by hand, and on PRs labelled `macos` (113); release.yml: one platform's build, called by
-                            #   both. Only functional failures fail them; timings report (decision 93)
+.github/workflows/          # ci.yml: Linux on every pull request, Windows too on master and by hand (116);
+                            #   release.yml: one platform's build, called by ci.yml. Only functional failures fail
+                            #   them; timings report (decision 93)
 scripts/                    # bash, run by the Makefile and by CI on every platform (Git Bash on Windows):
   publish-aot.sh            #   NativeAOT builds of both binaries for one RID; fails on any warning (decision 5)
   package.sh                #   the install layout and its archive, then checks the packaged inu runs and finds
@@ -260,7 +260,7 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.
 - **Performance:** BenchmarkDotNet for hot paths; the footprint harness (`bench/Inu.Footprint`) launches both packaged AOT binaries, measures size, cold send, cold start, and working set, and reports a regression of more than 15% (and more than a noise floor) over `bench/footprint/<rid>.json` (decision 73) as a warning, never a failure (decision 93).
-- **Platforms:** CI's release jobs run the whole suite on Windows on every pull request, and on Intel macOS on `master`, by hand, and on pull requests labelled `macos`, then build, package, and measure each platform's binaries (decisions 72, 93). Apple silicon has no CI job; it is built and tested on the maintainer's Mac (decision 113). Tests for console and file-system behaviour only Windows has skip elsewhere and run there.
+- **Platforms:** CI's release jobs build, package, and measure Linux's binaries on every run, and run the whole suite on Windows and do the same for its binaries on every push to `master` and on a run started by hand (decisions 72, 93, 116). macOS has no CI job; it is built and tested on the maintainer's Mac (decisions 113, 116). Tests for console and file-system behaviour only Windows has skip elsewhere and run there.
 
 ## Errors
 
