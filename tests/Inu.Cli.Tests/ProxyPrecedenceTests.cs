@@ -18,7 +18,7 @@ public sealed class ProxyPrecedenceTests
     {
         Assert.True(SendArguments.TryParse([.. args, url], out var parsed, out var error), error);
         var variables = environment.ToDictionary(e => e.Name, e => e.Value, StringComparer.Ordinal);
-        var settings = ProxyEnvironment.Build(parsed, name => variables.GetValueOrDefault(name));
+        var settings = ProxyEnvironment.Resolve(parsed.ProxyOverrides, name => variables.GetValueOrDefault(name));
         if (settings is null)
         {
             return "direct";
@@ -34,8 +34,8 @@ public sealed class ProxyPrecedenceTests
     {
         Assert.True(SendArguments.TryParse([Http], out var parsed, out _));
 
-        Assert.Null(ProxyEnvironment.Build(parsed, _ => null));
-        Assert.Null(ProxyEnvironment.Build(parsed, name => name is "no_proxy" or "NO_PROXY" ? "localhost" : null));
+        Assert.Null(ProxyEnvironment.Resolve(parsed.ProxyOverrides, _ => null));
+        Assert.Null(ProxyEnvironment.Resolve(parsed.ProxyOverrides, name => name is "no_proxy" or "NO_PROXY" ? "localhost" : null));
     }
 
     [Fact]
@@ -154,8 +154,8 @@ public sealed class ProxyPrecedenceTests
     public void Dash_U_gives_credentials_to_a_proxy_from_the_environment_and_loses_to_ones_in_the_address()
     {
         Assert.True(SendArguments.TryParse(["-U", "alice:pw", Https], out var parsed, out _));
-        var fromEnvironment = ProxyEnvironment.Build(parsed, name => name == "https_proxy" ? "b.test:1" : null)!;
-        var withOwn = ProxyEnvironment.Build(parsed, name => name == "https_proxy" ? "bob:own@b.test:1" : null)!;
+        var fromEnvironment = ProxyEnvironment.Resolve(parsed.ProxyOverrides, name => name == "https_proxy" ? "b.test:1" : null)!;
+        var withOwn = ProxyEnvironment.Resolve(parsed.ProxyOverrides, name => name == "https_proxy" ? "bob:own@b.test:1" : null)!;
         Assert.True(RequestUrl.TryParse(Https, out var url, out _));
 
         Assert.True(fromEnvironment.TryChoose(url, out var proxy, out _));

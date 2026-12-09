@@ -39,7 +39,7 @@ public sealed class SettingsStoreTests
         var directory = NewDirectory();
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, SettingsStore.FileName);
-        await File.WriteAllTextAsync(path, """{"theme":"dark","keepFullHistoryBodies":false,"proxy":{"url":"http://p:3128","noProxy":["a","b"]}}""", Token);
+        await File.WriteAllTextAsync(path, """{"theme":"dark","keepFullHistoryBodies":false,"window":{"size":"1100x750","panes":["a","b"]}}""", Token);
         var store = new SettingsStore(directory, new PhysicalFileSystem());
 
         Assert.Null(await store.SaveAsync(new AppSettings { KeepFullHistoryBodies = true }, Token));
@@ -47,8 +47,8 @@ public sealed class SettingsStoreTests
         using var written = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(path, Token));
         Assert.True(written.RootElement.GetProperty("keepFullHistoryBodies").GetBoolean());
         Assert.Equal("dark", written.RootElement.GetProperty("theme").GetString());
-        using var proxy = System.Text.Json.JsonDocument.Parse("""{"url":"http://p:3128","noProxy":["a","b"]}""");
-        Assert.True(System.Text.Json.JsonElement.DeepEquals(proxy.RootElement, written.RootElement.GetProperty("proxy")));
+        using var window = System.Text.Json.JsonDocument.Parse("""{"size":"1100x750","panes":["a","b"]}""");
+        Assert.True(System.Text.Json.JsonElement.DeepEquals(window.RootElement, written.RootElement.GetProperty("window")));
     }
 
     [Fact]
@@ -69,12 +69,32 @@ public sealed class SettingsStoreTests
         Assert.True(emptied.Settings.KeepFullHistoryBodies);
     }
 
+    [Fact]
+    public async Task The_proxy_reads_back_exactly_as_typed_credentials_and_spaces_included_and_is_empty_by_default()
+    {
+        var directory = NewDirectory();
+        var store = new SettingsStore(directory, new PhysicalFileSystem());
+        const string Typed = " http://alice:p@ss w0rd@proxy.corp.test:3128 ";
+
+        Assert.Equal("", AppSettings.Default.Proxy);
+        Assert.Null(await store.SaveAsync(new AppSettings { Proxy = Typed, KeepFullHistoryBodies = true }, Token));
+        var loaded = await store.LoadAsync(Token);
+
+        Assert.Null(loaded.Error);
+        Assert.Equal(Typed, loaded.Settings.Proxy);
+        Assert.True(loaded.Settings.KeepFullHistoryBodies);
+        using var written = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(store.FilePath, Token));
+        Assert.Equal(Typed, written.RootElement.GetProperty("proxy").GetString());
+    }
+
     [Theory]
     [InlineData("{not json")]
     [InlineData("[]")]
     [InlineData("""{"keepFullHistoryBodies":"yes"}""")]
     [InlineData("""{"openCollections":"/one/path"}""")]
     [InlineData("""{"openCollections":["/a", 2]}""")]
+    [InlineData("""{"proxy":{"url":"http://p:3128"}}""")]
+    [InlineData("""{"proxy":null}""")]
     [InlineData("")]
     public async Task A_damaged_settings_file_gives_the_defaults_and_a_message_naming_the_file(string content)
     {

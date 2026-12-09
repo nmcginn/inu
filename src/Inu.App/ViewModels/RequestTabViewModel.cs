@@ -21,6 +21,13 @@ public interface ISendHost
 
     TimeProvider Time { get; }
 
+    /// <summary>
+    /// The proxy each send uses, resolved now from the proxy setting and the environment as the
+    /// CLI resolves <c>-x</c> and the environment (decision 63); <c>null</c> to connect directly.
+    /// A tab opened from history uses this too, never the proxy its entry recorded.
+    /// </summary>
+    ProxySettings? Proxy { get; }
+
     /// <summary>Saves a finished send to history. Runs off the UI thread; <c>null</c> when history is off.</summary>
     Task<HistorySaveResult?> SaveAsync(HistoryRecord record);
 
@@ -737,8 +744,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
             AllowInvalidCertificates = AllowInvalidCertificates,
             TimeoutMs = timeoutMs,
             DefaultHeaderNames = defaults,
-            // The GUI sends directly until M18 builds decision 63's proxy support.
-            Proxy = null,
+            Proxy = _host.Proxy,
         };
         error = null;
         return true;

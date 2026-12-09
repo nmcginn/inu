@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Inu.Core.Http;
 
 namespace Inu.Cli.Send;
 
@@ -62,6 +63,15 @@ internal sealed class SendArguments
 
     /// <summary><c>-U user:password</c>: the proxy's credentials. A secret, never echoed.</summary>
     public string? ProxyUser { get; set; }
+
+    /// <summary><c>-x</c>, <c>--noproxy</c>, and <c>-U</c>, for Core's resolution with curl's precedence (decision 56).</summary>
+    public ProxyOverrides ProxyOverrides => new()
+    {
+        Proxy = Proxy,
+        ProxySettingName = ProxySpelling ?? "-x",
+        NoProxy = NoProxy,
+        UserPassword = ProxyUser,
+    };
 
     public bool Fail { get; set; }
 

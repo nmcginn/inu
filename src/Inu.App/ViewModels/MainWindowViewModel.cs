@@ -101,6 +101,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public RequestEngine Engine => _services.Engine;
 
+    /// <summary>Read at each send: a handful of variable lookups, and the setting takes effect at once.</summary>
+    public ProxySettings? Proxy => ProxyEnvironment.Resolve(
+        new ProxyOverrides { Proxy = Settings.ProxyOverride, ProxySettingName = SettingsViewModel.ProxySettingName },
+        _services.Environment);
+
     public TimeProvider Time => _services.Time;
 
     public ISaveFilePicker? SaveFiles => _services.SaveFiles;

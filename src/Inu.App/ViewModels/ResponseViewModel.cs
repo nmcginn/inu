@@ -504,11 +504,19 @@ internal sealed record ResponseSnapshot
 
     public static ResponseSnapshot From(SendResult result)
     {
-        var hops = result.Exchanges.Select(e => (e.Timings, e.Request.Url)).ToList();
+        var hops = result.Exchanges.Select(e => (e.Timings, e.Request.Url, Via(e.Proxy?.Authority, e.Proxy?.SettingName))).ToList();
         var response = result.Response;
-        return Build(
+        var last = result.Exchanges.Count == 0 ? null : result.Exchanges[^1];
+        var error = ExplainProxy(
             result.Outcome,
             result.ErrorMessage,
+            last?.Proxy is { } proxy ? (proxy.Authority, proxy.SettingName) : null,
+            last?.Request.Headers ?? [],
+            last?.Response is { } answer ? (answer.HttpVersion, answer.StatusCode, answer.ReasonPhrase) : null,
+            last?.Tunnel?.Response?.StatusCode);
+        return Build(
+            result.Outcome,
+            error,
             response is null ? null : (response.HttpVersion, response.StatusCode, response.ReasonPhrase, response.Headers, response.Body, response.DecodedSizeBytes, response.EncodedSizeBytes, response.Decoding, response.DecodingNote),
             hops,
             storedNote: null,
@@ -517,7 +525,7 @@ internal sealed record ResponseSnapshot
 
     public static ResponseSnapshot From(HistoryEntry entry, string origin)
     {
-        var hops = entry.Exchanges.Select(e => (e.Timings, e.Request.Url)).ToList();
+        var hops = entry.Exchanges.Select(e => (e.Timings, e.Request.Url, Via(e.Proxy?.Authority, e.Proxy?.SettingName))).ToList();
         var response = entry.Exchanges.Count == 0 ? null : entry.Exchanges[^1].Response;
         string? storedNote = null;
         if (response?.Body is { Missing: true })
@@ -529,20 +537,71 @@ internal sealed record ResponseSnapshot
             storedNote = $"History kept the first {ResponseViewModel.FormatBytes(cut.Content.Length)} of this {ResponseViewModel.FormatBytes(cut.OriginalSizeBytes)} body.";
         }
 
-        return Build(
+        var last = entry.Exchanges.Count == 0 ? null : entry.Exchanges[^1];
+        var error = ExplainProxy(
             entry.Outcome,
             entry.ErrorMessage,
+            last?.Proxy is { } proxy ? (proxy.Authority, proxy.SettingName) : null,
+            last?.Request.Headers ?? [],
+            response is null ? null : (response.HttpVersion, response.StatusCode, response.ReasonPhrase),
+            last?.Tunnel?.Response?.StatusCode);
+        return Build(
+            entry.Outcome,
+            error,
             response is null ? null : (response.HttpVersion, response.StatusCode, response.ReasonPhrase, response.Headers, response.Body.Content, response.Body.OriginalSizeBytes, response.EncodedSizeBytes, response.Decoding, response.DecodingNote),
             hops,
             storedNote,
             origin);
     }
 
+    /// <summary>
+    /// The message the pane shows: the send's own when it didn't complete, and none when it did,
+    /// unless a proxy, not the server, answered with 407. Then it says so in the words
+    /// <c>inu send</c> uses (M18), and where the GUI takes the proxy's credentials, or a proxy's
+    /// 407 to an <c>http://</c> request would pass for the server's answer.
+    /// </summary>
+    private static string? ExplainProxy(
+        SendOutcome outcome,
+        string? error,
+        (string Authority, string SettingName)? proxy,
+        IReadOnlyList<HttpHeader> requestHeaders,
+        (string Version, int Status, string Reason)? answer,
+        int? tunnelStatus)
+    {
+        var shown = outcome == SendOutcome.Completed ? null : error;
+        if (proxy is not { } via)
+        {
+            return shown;
+        }
+
+        if (outcome == SendOutcome.Completed && answer is { Status: 407 } a)
+        {
+            return ProxyAnswers.NotPassedOn(via.Authority, via.SettingName, a.Version, a.Status, a.Reason, ProxyAnswers.CarriesCredentials(requestHeaders))
+                + " " + ProxyCredentialsHint(via.SettingName);
+        }
+
+        if (outcome == SendOutcome.TunnelFailed && tunnelStatus == 407 && error is not null)
+        {
+            return error + " " + ProxyCredentialsHint(via.SettingName);
+        }
+
+        return shown;
+    }
+
+    private static string? Via(string? authority, string? settingName) =>
+        authority is null ? null : $"{authority} (from {settingName})";
+
+    /// <summary>The GUI's counterpart of the CLI's <c>-U</c> hint: credentials go in the proxy's address, wherever that was set.</summary>
+    private static string ProxyCredentialsHint(string settingName) =>
+        settingName == SettingsViewModel.ProxySettingName
+            ? "Credentials go in the proxy's address in Settings: http://user:password@host:port."
+            : $"Credentials go in the proxy's address in {settingName} (http://user:password@host:port), or in a proxy set in Settings, which INU uses instead.";
+
     private static ResponseSnapshot Build(
         SendOutcome outcome,
         string? error,
         (string Version, int Status, string Reason, IReadOnlyList<HttpHeader> Headers, MessageBody Body, long DecodedBytes, long EncodedBytes, ContentDecoding Decoding, string? DecodingNote)? response,
-        List<(PhaseTimings Timings, string Url)> hops,
+        List<(PhaseTimings Timings, string Url, string? Proxy)> hops,
         string? storedNote,
         string? origin)
     {
@@ -554,6 +613,13 @@ internal sealed record ResponseSnapshot
             if (hops.Count > 1)
             {
                 timings.Add(new TimingLine($"Hop {i + 1}", hops[i].Url));
+            }
+
+            if (hops[i].Proxy is { } via)
+            {
+                // Which proxy, as -v's "Using the proxy" line says: an http:// hop through one has
+                // no tunnel to show, and the proxy may have come from a variable the user forgot.
+                timings.Add(new TimingLine("Proxy", via));
             }
 
             Add("DNS", t.Dns);
@@ -601,7 +667,7 @@ internal sealed record ResponseSnapshot
         }
 
         // A send that stopped after a complete response (a redirect cap) still shows its message.
-        var message = outcome == SendOutcome.Completed ? null : error;
+        var message = error;
         if (r.DecodingNote is { } note)
         {
             storedNote = storedNote is null ? note : storedNote + " " + note;
