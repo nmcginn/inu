@@ -42,6 +42,18 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
         File.SetLastWriteTimeUtc(path, before.AddSeconds(2));
     }
 
+    /// <summary>
+    /// <see cref="WriteAsync"/> without yielding to the dispatcher, for a test that must not let a
+    /// queued check run between the write and its next step.
+    /// </summary>
+    private static void Write(string root, string relative, string text)
+    {
+        var path = Path.Join(root, relative);
+        var before = File.GetLastWriteTimeUtc(path);
+        File.WriteAllText(path, text);
+        File.SetLastWriteTimeUtc(path, before.AddSeconds(2));
+    }
+
     /// <summary>The window, with checking left to the test: the timer is too slow to fire on its own.</summary>
     private static async Task<MainWindowViewModel> StartedWithAsync(string root, AppServices? services = null)
     {
@@ -386,9 +398,11 @@ public sealed class CollectionReloadTests(ServerFixture fixture)
         await WaitUntilAsync(() => vm.Collections.ChangesTakenIn == 1, because: "the timer's check");
 
         // The window is minimised with ticks still queued behind the UI thread and a check part
-        // way through: neither takes in what changes after it (the race macOS's runner found).
+        // way through: neither takes in what changed (the race macOS's runner found). Nothing
+        // here yields to the dispatcher before SetActive(false), or a queued tick would rightly
+        // take the change in while the window is still visible.
         Thread.Sleep(100);
-        await WriteAsync(root, "health.yml", $"info:\n  name: Health 3\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: {url}\n");
+        Write(root, "health.yml", $"info:\n  name: Health 3\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: {url}\n");
         var inFlight = vm.Collections.CheckForChangesAsync();
         vm.Collections.SetActive(false);
         await inFlight;
