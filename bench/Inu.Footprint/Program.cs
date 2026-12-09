@@ -142,8 +142,11 @@ static (string Markdown, List<Finding> Findings) Render(FootprintReport report, 
             continue;
         }
 
-        var budget = metric.Budget is { } b ? (value <= b ? "✓ " : "**over** ") + MetricCatalogue.Format(metric, b) : "";
-        if (metric.Budget is { } limit && value > limit)
+        var holds = MetricCatalogue.BudgetHolds(metric, report.Rid);
+        var budget = metric.Budget is not { } b ? ""
+            : !holds ? "not held on Linux (decision 103)"
+            : (value <= b ? "✓ " : "**over** ") + MetricCatalogue.Format(metric, b);
+        if (holds && metric.Budget is { } limit && value > limit)
         {
             findings.Add(new(metric.Key, false, $"{metric.Description}: {MetricCatalogue.Format(metric, value)}, over PLAN §4.9's {MetricCatalogue.Format(metric, limit)}"));
         }

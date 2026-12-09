@@ -12,16 +12,14 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, M17, and M19 to M21 are merged, and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M9's Save (Ctrl+S on a collection tab), which waits on Q4. M10, M13, and M15 need M9 finished, so while Q4 is open no task in Open can start; the loop will open a `[BLOCKED]` PR or stop.
-- Open PRs waiting on review: M18 (decisions 98, 99): proxy support in the GUI, with the fix for master's macOS failure (a collection check applying after the window was minimised).
-- For the maintainer, from M18: the proxy setting keeps credentials typed into its address (`http://user:password@host:port`) in `settings.json` in plain text, as the variables it stands in for do in a shell profile (decision 98). Say if they should go elsewhere instead.
+- Current: M0 to M8, M14, and M17 to M21 are merged, and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M22, settings in the history database with a proxy mode (decision 100). Then M9's Save, through a collection tab that edits the request as Bruno shows it (decision 105), and M9's non-text bodies under `data/` (decision 107). M15, reading `.bru` collections, needs only M8 now (decision 106).
+- Open PRs waiting on review: the PR that records the maintainer's answers (decisions 100 to 108) and adds M22 and M23. Its only code change is the footprint report's, for decision 103.
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- Three questions are open. Q2: how to save a history entry whose body isn't text. Q3: whether the GUI's "Save to collection" should save a tab's edits that haven't been sent. Q4: how Save writes a collection tab back to its file, which blocks M9's Save.
+- No questions are open. The maintainer's answers on settings, secrets, and performance are decisions 100 to 104, and Q2 to Q5 are decisions 105 to 108.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run has `inu-win-x64`, and of a macOS run on `master` `inu-osx-arm64` and `inu-osx-x64`; the README says how to open them unsigned.
-- For the maintainer, not blocking: the idle GUI is over the 120 MB budget on Apple silicon (122.8 and 126.2 MB on CI's runner, against 70 MB on Intel macOS and 80 MB on Windows) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL). Decision 23 names the Fluent theme as the first thing to try; the go/no-go run on a real Mac will say whether the runner's number holds.
-- For the maintainer, not blocking: on Windows, saving to history costs about 41 ms of `inu send`'s 61 ms on CI's runner (8 to 11 ms on Linux); decision 54 expected fsync to cost more on real disks. Within the 75 ms budget there, but with little room on an older laptop. A Ctrl+C mid-save waits for it (decision 77).
+- Reported, not chased (decision 102): the idle GUI is over the 120 MB budget on Apple silicon's runner (122.8 to 126.2 MB, against 70 MB on Intel macOS and 80 MB on Windows). Linux under Xvfb isn't held to it (decision 103).
 - For the maintainer, not blocking: the UI-stall tests run on every platform and are reported, not gated (decision 93), at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). A stall over the bar is a warning on the run: worth reading, because work moved onto the UI thread shows there first.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
@@ -29,58 +27,62 @@ Update this at the end of every session.
 
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
 
-**Q2. How should a history entry whose request body isn't text be saved into a collection?** *Blocks:* nothing yet; `inu save` refuses such an entry by name (decision 92), and the GUI's "Save to collection" will too.
-A request file holds its body as text, so a body that isn't UTF-8 (an image sent with `--data-binary @photo.png`, say) can't go in it. Bruno's own answer is a `file` body, which names a file in the collection to send.
-- **A.** Keep refusing. The user saves the file into the collection themselves and points a request at it in Bruno.
-- **B.** Write the bytes beside the request, as `<name>.bin` (or with the extension its `Content-Type` suggests), and make the body a `file` body naming it, with the `Content-Type` sent. Two files written instead of one.
-- **C.** Write the bytes under a `data/` folder at the collection's root, as `orders-api/forms/data/avatar.bin` does in the fixture, and name it from there.
-
-*Recommendation:* B. It keeps the saved request whole and next to its body, and Bruno sends a `file` body as written; C scatters a request's parts across the collection.
-
-**Q3. Should "Save to collection" in the GUI save a tab as edited, even if it hasn't been sent?** *Blocks:* nothing; it saves the last send today (decision 94).
-PLAN §4.7 says a history entry can be saved into a collection, so the GUI saves the tab's last send (or the entry it was opened from), and when the tab has changed since, the panel says those changes aren't saved and to send first.
-- **A.** Keep it: only what was sent is saved, as `inu save` does, so a saved request is always one that has been seen to work.
-- **B.** Save the editor as it stands, sent or not, as Postman's and Bruno's Save do. History isn't involved, and a request can be saved before its server is up.
-- **C.** Both: Save to collection saves the editor, and the history sidebar's menu saves an entry.
-
-*Recommendation:* A for now. B or C needs a request that was never sent to become a collection file, and the editing half of M9 (Ctrl+S on a collection's own request) is where that belongs; C can follow it.
-
-**Q4. How should Save (Ctrl+S) write a collection tab's edits back to its file?** *Blocks:* M9's "Save an edited request", and so M9's finishing, which M10, M13, and M15 need.
-A collection tab shows the request as INU will send it (decision 83), not as the file has it: the collection's and folders' headers and curl's defaults (`Host`, `User-Agent`, `Accept`) are rows beside the request's own, path parameters are filled into the URL, and a form or GraphQL body is the bytes it sends. Bruno's file can't say everything such a tab can: a request can't remove a header its folder gives it, or curl's `User-Agent`.
-- **A.** Map the tab back, and refuse what the file can't hold. Rows the folder, collection, or curl gave, unchanged, are left out; a row added or changed is the request's own header; a removed or unticked inherited row is refused by name. An unchanged URL keeps the file's `:params`; an edited one is written as typed. A JSON, text, XML, or SPARQL body is written as its text; an edited form or GraphQL body is refused.
-- **B.** Make a collection tab edit the request as Bruno shows it: its own headers as rows, with what the folder and collection give shown read-only above them; the URL with its `:params` and a parameters table; the body by its type (form fields, or a GraphQL query and variables). Save writes exactly that, and sending prepares it as today. A larger change to the tab, and the shape M10's variables and M11's auth would edit in too.
-- **C.** Save only what maps one to one (method, URL without path parameters, the request's own rows, a text body), and make the rest of a collection tab read-only until B.
-
-*Recommendation:* B. It is what a Bruno user expects Save to mean, and M10 to M12 need the same tab. A is quicker, but its refusals would come as surprises at the moment of saving; C is A with the surprises moved earlier.
+None open. Q2 to Q5 were answered as decisions 105 to 108.
 
 ---
 
 ## Open
+
+### M22: Settings in the history database, and a proxy mode
+
+- [ ] **Keep every setting in the SQLite database history uses, and let the GUI's proxy be the environment's, always one address, or none.**
+  *Needs:* M17, M18. *Decided (decision 100):* all application data in one place, the proxy as a mode and a value, and no secret store in the MVP.
+  - The settings `settings.json` holds today (keep-full-bodies, the open collections, the proxy) move into the database, in a table history's retention never touches. Settings the running version doesn't know survive its saves, as decision 58 required of the file.
+  - A `settings.json` from an earlier INU is read in once, the first time the database has no settings, then deleted. A damaged one gives the defaults and one message, as today.
+  - Settings shows the proxy as three choices: use the environment (the default, decision 63), always use this address, or never use a proxy. An old non-empty `proxy` becomes "always use" with its value. `inu send` keeps curl's rules (`-x`, `--noproxy`, the variables).
+  - `inu send` reads keep-full-bodies from the database, still only for a send with a body over 8 MB, with `INU_HISTORY_FULL_BODIES` overriding it (decisions 64, 97).
+
+  *Acceptance:*
+  - Against a loopback proxy, with `http_proxy` set to it: "environment" goes through it, "always use" goes through the address given (and `no_proxy` still applies to it, as to `-x`), and "never use" goes direct. History records which, naming INU's proxy setting where it decided.
+  - Proxy credentials typed into the address are kept as typed (decision 100) and never shown in messages, which name only `host:port`.
+  - An old `settings.json`, a damaged one, and none at all each start with the right settings, and only the first two leave a message. The import happens once, even with two INUs starting at once.
+  - The awkward history cases hold for settings too: the CLI writing history while the GUI changes a setting, and an unwritable or full database. A setting that can't be saved says so, and the change applies until INU quits.
+  - `docs/ARCHITECTURE.md` and decision 58 say where settings live now.
 
 ### M9: Bruno collections (write), and saving from history
 
 - [ ] **Edit and save requests, and promote history entries into collections from either front end.**
   *Needs:* M8, M3.
   *Landed (decisions 91, 92, 94, 95, 96):* Core writes a new request file exactly as Bruno's serializer would (`OpenCollectionWriter`, `YamlScalarWriter`), and saves a history entry into a collection through `CollectionSaver`, listing every way the saved request differs from the entry; `inu save <id> --to …` and the GUI's "Save to collection" are built on it. The collections sidebar creates, renames, and moves requests through `CollectionEditor`, each changing one file in its own text. A collection changed outside INU is read again, taking unchanged requests from the last read, and its tabs reload or, with edits, offer to. What's left is below.
-  - Save an edited request back to its file (Ctrl+S on a collection's own tab). *Waiting on Q4:* how a tab that shows the request as INU sends it maps back to the file.
+  - Save an edited request back to its file (Ctrl+S on a collection's own tab). *Decided (decision 105):* a collection tab edits the request as Bruno shows it. Its own headers are rows, and the ones its folders and collection give are shown read-only above them. The URL keeps its `:params`, with a parameters table. The body is edited by its type: form fields, or a GraphQL query and its variables. Save writes exactly that, and sending prepares it as today (decision 83). If the tab's rebuild and Save can't land as one PR, the rebuild lands first as a whole change, with its own tests, and Save follows.
+  - Save a history entry whose body isn't text. *Decided (decision 107):* the bytes go under a `data/` folder at the collection's root, and the saved request gets a `file` body naming them, with the `Content-Type` sent. This applies to both `inu save` and the GUI's "Save to collection".
   - ~~Reload on external change, with a conflict prompt when there are unsaved edits.~~ Done (decision 96). Save's conflict check, a file changed on disk since the tab opened, is `CollectionEditor`'s (decision 95) and the tab's `OpenedFrom`.
   - ~~Create, rename, and move requests.~~ Done (decision 95).
-  - ~~"Save to collection" in the GUI, through `CollectionSaver`. `inu save <id> --to …` in the CLI.~~ Done (decisions 92, 94).
+  - ~~"Save to collection" in the GUI, through `CollectionSaver`. `inu save <id> --to …` in the CLI.~~ Done (decisions 92, 94). *Decided (decision 108):* it keeps saving what was sent, never unsent edits.
 
   *Acceptance:*
   - Every fixture round-trips byte for byte, including files with blocks INU doesn't understand. Done for rename (every fixture request renamed and renamed back) and move; still to hold for Save.
   - Saving an edited request changes only that request's file. Done for create, rename, and move (decision 95).
   - ~~A promoted history entry produces the same request on the echo fixture as the original send.~~ Done for `inu save`, with every exception a collection file forces said on stderr (decision 92), and for the GUI's "Save to collection", in its panel (decision 94).
-  - ~~Secret header values are written as variable references, never in plain text.~~ Done (decision 92).
+  - ~~Secret header values are written as variable references, never in plain text.~~ Done (decision 92). Plain text is allowed now (decision 104); the references stay until a task changes them.
+  - A non-text body saved from history (decision 107) sends the same bytes on the echo fixture as the original send, and two saves of different bodies with the same request name don't overwrite each other's files.
 
-### M15: Bruno `.bru` collections
+### M15: Bruno `.bru` collections (read)
 
-- [ ] **Read and write classic `.bru` collections too.**
-  *Needs:* M9. *Decided (decision 43):* YAML comes first; `.bru` follows behind the same collection-format interface.
+- [ ] **Open, browse, and send classic `.bru` collections in the GUI, as YAML collections are.**
+  *Needs:* M8. *Decided (decision 43):* YAML comes first, and `.bru` follows behind the same collection-format interface. *Decided (decision 106):* reading doesn't wait for M9. Writing is M23.
 
   *Acceptance:*
-  - Every `.bru` fixture collection (pinned to a named Bruno version) parses, and round-trips byte for byte, including blocks INU doesn't understand.
-  - Everything M8 and M9 accept for YAML collections holds for `.bru` collections: located errors, saving one request changes one file, promoted history entries, and secrets written as variable references.
+  - Every `.bru` fixture collection, pinned to a named Bruno version, parses and round-trips byte for byte, including blocks INU doesn't understand.
+  - Everything M8 accepts for YAML collections holds for `.bru`: errors located by file, line, and column; the sidebar; requests prepared as INU sends them (decision 83); and reloading on external change (decision 96).
+
+### M23: Bruno `.bru` collections (write)
+
+- [ ] **Create, rename, move, save, and promote history entries into `.bru` collections.**
+  *Needs:* M9, M15.
+
+  *Acceptance:*
+  - Everything M9 accepts for YAML collections holds for `.bru`: saving one request changes one file, every fixture round-trips through each edit, and promoted history entries send the same request, with secret headers written as `inu save` writes them for YAML (decisions 92, 104).
 
 ### M10: Variables, environments, and `inu run`
 
@@ -92,7 +94,7 @@ A collection tab shows the request as INU will send it (decision 83), not as the
   *Acceptance:*
   - Tests cover scope precedence, undefined variables (with the warning), cycles (reported, never looped), and nested references.
   - `inu run` and the GUI send identical requests for the same file and environment.
-  - Secret values never appear in any written collection file. History keeps the requests they resolve into as sent (decision 51).
+  - History keeps the requests secret values resolve into as sent (decision 51). *Decided (decisions 100, 101):* there is no OS secret store in the MVP; secret values are kept in plain text in INU's database, and may appear in written collection files.
 
 ### M11: Auth
 

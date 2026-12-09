@@ -17,7 +17,7 @@ These hold whatever the task says. If tonight's task seems to need breaking one,
 - **NativeAOT-clean, always.** No reflection-based or AOT-incompatible dependency, and never suppress a trim or AOT warning (`#pragma`, `UnconditionalSuppressMessage`, `NoWarn`). `make publish-aot` must stay warning-free.
 - **No webview, embedded browser, Monaco, Electron, or JS runtime.**
 - **No telemetry, update checks, or network calls the user didn't initiate.**
-- **No secrets in plain text** in collection files, the history database, body files, logs, or CLI output (except outgoing headers under `-v`).
+- **No secrets in plain text** in logs or CLI output (except outgoing headers under `-v`). History, settings, and collection files may hold them (decisions 51, 100, 101, 104).
 - **Unsupported curl flags are refused by name**, never silently accepted.
 - **Tests never touch the internet, real credentials, or the maintainer's hardware.** Servers are in-process Kestrel on loopback.
 - **`Inu.Core` stays pure**: no Avalonia, no console, no static mutable state; filesystem, secret store, and clock only through injected abstractions. `Inu.Cli` never references Avalonia.
@@ -32,7 +32,7 @@ These hold whatever the task says. If tonight's task seems to need breaking one,
    - `gh api repos/nmcginn/inu/pulls/<n>/comments` (inline)
    - `gh api repos/nmcginn/inu/issues/<n>/comments` (conversation)
 4. Check for maintainer answers: a question deleted or answered in `docs/ROADMAP.md` on `master`, or an answer in a PR comment.
-5. Check `master`'s latest CI and macOS runs: `gh api 'repos/nmcginn/inu/actions/runs?branch=master&per_page=10'`, then `gh api repos/nmcginn/inu/actions/runs/<id>/jobs` for any that failed. macOS runs only after a merge (decision 93), so this is where a macOS-only break first shows. A failed job there is a functional failure, never a slow runner (timings don't fail CI), and fixing it comes before anything in step 2 but review feedback. Read the run's warnings too: a timing far over its allowance, a performance test that failed, or a footprint regression is worth a line in tonight's PR, or a fix if tonight's work caused it.
+5. Check `master`'s latest CI and macOS runs: `gh api 'repos/nmcginn/inu/actions/runs?branch=master&per_page=10'`, then `gh api repos/nmcginn/inu/actions/runs/<id>/jobs` for any that failed. macOS runs only after a merge (decision 93), so this is where a macOS-only break first shows. A failed job there is a functional failure, never a slow runner (timings don't fail CI), and fixing it comes before anything in step 2 but review feedback. Read the run's warnings too, and quote any that bear on tonight's change in its PR. Performance numbers are reported, not chased (decision 102): don't investigate a timing or footprint warning, raise it as a question, add a task for it, or re-record a baseline unless the maintainer asks.
 
 ## 2. Choose tonight's work
 
@@ -63,7 +63,7 @@ git checkout -b "nightly/$(date +%Y-%m-%d)-<short-slug>" origin/master
 4. Run `make check`. It must pass. If you touched anything that ships in a binary, also run `make publish-aot` and confirm zero trim or AOT warnings. If you touched the GUI, also run `make perf`; it doesn't gate CI (decision 93), but a stall over the bar after your change is yours to fix or explain. Time is never an assertion: pass it to `Timings.Check` (CLAUDE.md, testing standards).
 5. **Check the thing itself**, not just the checks:
    - **CLI changes:** run the AOT-published `inu` against a loopback server you start yourself (a tiny Kestrel app or `python3 -m http.server`; never the internet). Pipe stdout to a file and `cmp` it against the bytes the server sent. Run it once with stdout to a pipe and once under `script -qc` to get a TTY, and compare. Check the exit code with `echo $?` for the success, transport-failure, `-f` 4xx, and usage-error paths. Measure cold wall time and peak memory with `/usr/bin/time -v` and compare against PLAN §4.9.
-   - **History changes:** open the database with `sqlite3` and look at what was written. `grep -a` the database and the body-file directory for any secret you sent (an `Authorization` value, a token); it must not be there.
+   - **History changes:** open the database with `sqlite3` and look at what was written: the request exactly as sent, secret headers included (decision 51). `grep` stderr, stdout, and any log for a secret you sent (an `Authorization` value, a token); it must not be there unless `-v` asked for it.
    - **GUI changes:** run the Avalonia.Headless tests, and where layout changed, capture a headless frame to a PNG and look at it. Confirm the dispatcher-stall probe ran against the slow path you added (`make perf`). Report the measured worst stall in the PR.
    - **Collection changes:** round-trip every fixture and `diff` the output against the input; there must be no diff at all.
    - **Anything with a budget:** report the measured number against the §4.9 budget. Never adjust a budget; a miss is a finding for the PR description.

@@ -689,3 +689,68 @@ Each row is two text blocks (the expander or method and the name as runs of one,
 ### 99. Minimising the window overtakes a collection check in flight
 
 A fix to decision 96 that the macOS runner found (`release (osx-arm64)` on e22e478). A tick the watch loop posted while the window was visible could run after it was minimised, and a check already listing files when it was minimised applied what it found. The posted tick now asks again whether the window is visible when it runs, and minimising bumps the generation, so a check in flight applies nothing, as with any other check something overtook; restoring checks at once and finds the same change.
+
+### 100. Settings live in the history database, the GUI's proxy has a mode, and the MVP has no secret store
+
+*Decided by the maintainer*, answering the review of decision 98. Task M22 builds it.
+
+- **One place.** All of INU's application data goes in the SQLite database history already uses (decision 48), not beside it, so `settings.json` (decision 58) goes. Its settings (keep-full-bodies, the open collections, the proxy) move into the database, and a `settings.json` already there is read in once. The CLI reads keep-full-bodies from the database (decisions 64, 97). Collections stay the user's own files. Body files over 256 KB stay files beside the database (decision 49) until the maintainer says otherwise; moving them in too would change how history stores and reads large bodies, a larger change than settings.
+- **The proxy has a mode and a value.** The mode is "use the environment" (`http_proxy` and the other variables, decision 63), "always use" the value, or "never use" a proxy. The default is the environment. A non-empty `proxy` from an old `settings.json` becomes "always use" with that value. Like `settings.json`'s `proxy` field (decision 98), the mode is the GUI's, and `inu send` keeps curl's rules: `-x`, `--noproxy`, and the variables.
+- **No OS secret store in the MVP.** "Functionality first, hardening later." The proxy's credentials are stored as typed in the database, and so are M10's secret variables. Amends decision 98's note on credentials and PLAN §4.6's secret variables.
+
+### 101. M10 may write secret values into collection files
+
+*Decided by the maintainer*, with decision 100: functionality first, hardening later. M10's acceptance line "Secret values never appear in any written collection file" is removed. The maintainer's answer named only M10; decision 104 then lifted `CLAUDE.md`'s guardrail too.
+
+### 102. Performance numbers are reported, by the loop as well as by CI
+
+*Decided by the maintainer.* Decision 93 made timings, the performance tests, and the footprint a report, not a gate. That applies to the nightly loop too. A session quotes the numbers that matter for its change in the PR. It doesn't investigate a timing warning, raise one as a question, add a task for it, or re-record a baseline, unless the maintainer asks. So:
+
+- The footprint baselines stay as M6 recorded them, and the noise in their cold-send warnings is accepted.
+- On Windows, saving to history's share of `inu send` (about 41 ms of 61 ms on CI's runner, decision 54) is watched through the report, not worked on.
+- The 50 ms UI-stall bar and the §4.9 budgets don't change (`CLAUDE.md`). A miss is still a line in the PR.
+
+### 103. Linux under Xvfb isn't held to the GUI's memory budgets
+
+*Decided by the maintainer.* Linux isn't a target platform (decision 23), and under Xvfb most of the idle GUI's 150 MB or so is Mesa's software OpenGL. On linux-x64, the footprint report still measures both GUI working sets and compares them with the baseline, but it shows them as "not held" against PLAN's budget and raises no warning for them. Every other platform, Apple silicon's 123 to 126 MB included, is held to the budget and reported as before.
+
+### 104. Collection files may hold secrets in plain text
+
+*Decided by the maintainer*, after decision 101: "I don't care if authorization headers or cookies go into collection files." `CLAUDE.md`'s guardrail now covers only logs and CLI output, with `-v`'s outgoing headers still the one exception. History, settings, and collection files may hold secrets (decisions 51, 100, 101). The `/nightly` procedure and the PR template say the same.
+
+Decision 92's behaviour doesn't change here. `inu save` and "Save to collection" still write `Authorization`, `Proxy-Authorization`, and `Cookie` as `{{variables}}` until a task changes that. This decision allows writing the values but doesn't require it.
+
+### 105. A collection tab edits the request as Bruno shows it, and Save writes exactly that
+
+*Decided by the maintainer* (Q4, option B). A collection tab stops showing the request as INU will send it (decision 83) and edits it as the file holds it:
+
+- **Headers:** the request's own headers are editable rows, and the ones its folders and collection give are shown read-only above them.
+- **URL:** it keeps its `:params`, with a parameters table.
+- **Body:** edited by its type, as form fields, or as a GraphQL query and its variables.
+
+Save (Ctrl+S) writes exactly that, through `CollectionEditor`'s one-file change and its conflict check (decision 95). Sending prepares the request as today, so what goes out is unchanged. M10's variables, M11's auth, and M12's GraphQL editor edit in this same tab.
+
+Passed over:
+- **A:** reconstructing the file from the sent form, and refusing what doesn't fit. Its refusals would surprise people at Save, and once M10 resolves variables in the tab it would write resolved values back to the file.
+- **C:** saving only what maps one to one, and making the rest of the tab read-only.
+
+History tabs are unchanged.
+
+### 106. Reading `.bru` collections doesn't wait for M9
+
+*Decided by the maintainer* (Q5, option B). M15 now reads `.bru` collections: they parse, round-trip byte for byte, and open, browse, and send in the GUI. It needs only M8. Writing them is the new task M23, which needs M9 and M15. Pasting a curl command into the GUI (option C) stays inside M13.
+
+### 107. A body that isn't text is saved under the collection's `data/` folder
+
+*Decided by the maintainer* (Q2, option C). When `inu save` or the GUI's "Save to collection" saves a history entry whose request body isn't UTF-8:
+
+- The bytes are written under a `data/` folder at the collection's root, and the request gets a `file` body naming them, with the `Content-Type` that was sent.
+- The `orders-api` fixture's `forms/data/avatar.bin` shows the same pattern one folder down.
+- The request's rename and move never touch the body file.
+
+Passed over: A, refusing these bodies as today, and B, a `.bin` next to the request. B would have to travel with every rename and move. The task checks two things in Bruno: how it shows a folder that holds no requests, and which root a `file` body's path is relative to.
+
+### 108. "Save to collection" saves what was sent
+
+*Decided by the maintainer* (Q3, option A). It keeps decision 94's behaviour. The GUI's "Save to collection" saves a tab's last send, or the entry the tab was opened from, never edits that haven't been sent. So a request promoted from history is always one that has been seen to work. Saving a collection's own request as edited is Save (decision 105).
+
