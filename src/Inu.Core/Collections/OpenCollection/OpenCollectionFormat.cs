@@ -26,12 +26,97 @@ public sealed class OpenCollectionFormat : ICollectionFormat
         return fileSystem.FileExists(Path.Join(directory, CollectionFileName));
     }
 
-    public async Task<CollectionOpenResult> OpenAsync(string directory, IFileSystem fileSystem, CancellationToken cancellationToken)
+    public Task<CollectionOpenResult> OpenAsync(string directory, IFileSystem fileSystem, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(fileSystem);
+        return ReadAsync(directory, fileSystem, reuse: null, cancellationToken);
+    }
+
+    public Task<CollectionOpenResult> ReopenAsync(CollectionTree previous, IFileSystem fileSystem, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        var reuse = new Dictionary<string, (FileStamp Stamp, CollectionRequest Request)>(StringComparer.Ordinal);
+        if (previous.Snapshot is { } snapshot)
+        {
+            AddReusable(previous.Root, snapshot, reuse);
+        }
+
+        return ReadAsync(previous.Directory, fileSystem, reuse, cancellationToken);
+
+        static void AddReusable(CollectionFolder folder, CollectionSnapshot snapshot, Dictionary<string, (FileStamp, CollectionRequest)> reuse)
+        {
+            foreach (var item in folder.Items)
+            {
+                if (item is CollectionFolder child)
+                {
+                    AddReusable(child, snapshot, reuse);
+                }
+                else if (item is CollectionRequest request && snapshot.Files.TryGetValue(request.Path, out var stamp))
+                {
+                    reuse[request.Path] = (stamp, request);
+                }
+            }
+        }
+    }
+
+    public CollectionSnapshot Scan(CollectionTree collection, IFileSystem fileSystem)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        var root = collection.Directory;
+        var ignore = collection.Snapshot?.Ignore ?? [];
+        var files = new Dictionary<string, FileStamp>(StringComparer.Ordinal);
+        var directories = new HashSet<string>(StringComparer.Ordinal);
+        Visit(root);
+        var bodyFiles = collection.Snapshot?.BodyFiles ?? new HashSet<string>(StringComparer.Ordinal);
+        StampBodyFiles(fileSystem, bodyFiles, files);
+        return new CollectionSnapshot(files, directories, ignore, bodyFiles);
+
+        void Visit(string directory)
+        {
+            directories.Add(directory);
+            IReadOnlyList<string> children;
+            try
+            {
+                foreach (var file in fileSystem.ListFileStamps(directory))
+                {
+                    if (IsTracked(file.Path))
+                    {
+                        files[file.Path] = file;
+                    }
+                }
+
+                children = fileSystem.ListDirectories(directory);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A folder that can't be listed now differs from one that could, so reading the
+                // collection again says what's wrong.
+                directories.Add($"{directory}: {e.Message}");
+                return;
+            }
+
+            foreach (var child in children)
+            {
+                if (!IsIgnored(root, ignore, child))
+                {
+                    Visit(child);
+                }
+            }
+        }
+    }
+
+    private async Task<CollectionOpenResult> ReadAsync(
+        string directory, IFileSystem fileSystem, Dictionary<string, (FileStamp Stamp, CollectionRequest Request)>? reuse, CancellationToken cancellationToken)
+    {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         var collectionPath = Path.Join(root, CollectionFileName);
+
+        // Each folder is listed before its files are read, so a file written in between has a
+        // newer stamp than the one kept, and the next scan reads it again rather than missing it.
+        var rootListing = fileSystem.ListFileStamps(root);
         var (text, readError) = await ReadTextAsync(fileSystem, collectionPath, cancellationToken).ConfigureAwait(false);
         if (text is null)
         {
@@ -44,9 +129,10 @@ public sealed class OpenCollectionFormat : ICollectionFormat
             return new CollectionOpenResult(null, $"Couldn't open the collection: {error}");
         }
 
-        var walk = new Walk(root, fileSystem, settings.Ignore, cancellationToken);
+        var walk = new Walk(root, fileSystem, settings.Ignore, reuse, cancellationToken);
         var folder = new CollectionFolder { Name = settings.Name, Path = root };
-        folder.SetItems(await walk.ItemsAsync(root).ConfigureAwait(false));
+        folder.SetItems(await walk.ItemsAsync(root, rootListing).ConfigureAwait(false));
+        StampBodyFiles(fileSystem, walk.BodyFiles, walk.Files);
         return new CollectionOpenResult(
             new CollectionTree
             {
@@ -59,9 +145,42 @@ public sealed class OpenCollectionFormat : ICollectionFormat
                 File = settings.File,
                 BrokenFiles = walk.Broken,
                 RequestCount = walk.RequestCount,
+                Snapshot = new CollectionSnapshot(walk.Files, walk.Directories, settings.Ignore, walk.BodyFiles),
+                ReusedRequests = walk.Reused,
             },
             null);
     }
+
+    /// <summary>
+    /// Adds the stamp of each body file to <paramref name="files"/>, a listing of its folder each;
+    /// one that isn't there, or whose folder can't be listed, is left out, which a later stamp differs from.
+    /// </summary>
+    private static void StampBodyFiles(IFileSystem fileSystem, IReadOnlySet<string> bodyFiles, Dictionary<string, FileStamp> files)
+    {
+        foreach (var folder in bodyFiles.GroupBy(f => Path.GetDirectoryName(f) ?? "", StringComparer.Ordinal))
+        {
+            try
+            {
+                foreach (var stamp in fileSystem.ListFileStamps(folder.Key))
+                {
+                    if (bodyFiles.Contains(stamp.Path))
+                    {
+                        files[stamp.Path] = stamp;
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Left out: the body file reads as missing until its folder can be listed again.
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a file is one whose change can change the collection: every <c>.yml</c> file, which
+    /// is the collection's, a folder's, or a request's (or a file that fails to read as one).
+    /// </summary>
+    private static bool IsTracked(string path) => Path.GetExtension(path).Equals(RequestExtension, StringComparison.Ordinal);
 
     /// <summary>A file as UTF-8 text, as Bruno reads it (invalid bytes become U+FFFD, a byte order mark is dropped), or why it couldn't be read.</summary>
     private static async Task<(string? Text, string? Error)> ReadTextAsync(IFileSystem fileSystem, string path, CancellationToken cancellationToken)
@@ -83,7 +202,12 @@ public sealed class OpenCollectionFormat : ICollectionFormat
         }
     }
 
-    private sealed class Walk(string root, IFileSystem fileSystem, IReadOnlyList<string> ignore, CancellationToken cancellationToken)
+    private sealed class Walk(
+        string root,
+        IFileSystem fileSystem,
+        IReadOnlyList<string> ignore,
+        Dictionary<string, (FileStamp Stamp, CollectionRequest Request)>? reuse,
+        CancellationToken cancellationToken)
     {
         private readonly List<CollectionBrokenFile> _broken = [];
 
@@ -91,13 +215,33 @@ public sealed class OpenCollectionFormat : ICollectionFormat
 
         public int RequestCount { get; private set; }
 
-        public async Task<List<CollectionItem>> ItemsAsync(string directory)
+        /// <summary>Requests taken from the previous read because their files hadn't changed.</summary>
+        public int Reused { get; private set; }
+
+        /// <summary>Every tracked file as it was listed before it was read.</summary>
+        public Dictionary<string, FileStamp> Files { get; } = new(StringComparer.Ordinal);
+
+        public HashSet<string> Directories { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The files the requests' file bodies send, which a tab holds the bytes of.</summary>
+        public HashSet<string> BodyFiles { get; } = new(StringComparer.Ordinal);
+
+        public async Task<List<CollectionItem>> ItemsAsync(string directory, IReadOnlyList<FileStamp> listing)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            Directories.Add(directory);
+            foreach (var stamp in listing)
+            {
+                if (IsTracked(stamp.Path))
+                {
+                    Files[stamp.Path] = stamp;
+                }
+            }
+
             var folders = new List<CollectionFolder>();
             foreach (var child in fileSystem.ListDirectories(directory))
             {
-                if (IsIgnored(child))
+                if (IsIgnored(root, ignore, child))
                 {
                     continue;
                 }
@@ -107,12 +251,20 @@ public sealed class OpenCollectionFormat : ICollectionFormat
 
             var requests = new List<CollectionRequest>();
             var broken = new List<CollectionBrokenFile>();
-            var files = fileSystem.ListFiles(directory).OrderBy(Path.GetFileName, StringComparer.Ordinal);
-            foreach (var file in files)
+            foreach (var stamp in listing.OrderBy(f => Path.GetFileName(f.Path), StringComparer.Ordinal))
             {
+                var file = stamp.Path;
                 var name = Path.GetFileName(file);
                 if (name is CollectionFileName or FolderFileName || !Path.GetExtension(name).Equals(RequestExtension, StringComparison.Ordinal))
                 {
+                    continue;
+                }
+
+                if (reuse is not null && reuse.TryGetValue(file, out var previous) && previous.Stamp == stamp)
+                {
+                    // Unchanged since the last read: its parsed text is shared, not read and parsed again.
+                    requests.Add(previous.Request.CopyForNewTree());
+                    Reused++;
                     continue;
                 }
 
@@ -135,6 +287,14 @@ public sealed class OpenCollectionFormat : ICollectionFormat
 
             RequestCount += requests.Count;
             _broken.AddRange(broken);
+            foreach (var request in requests)
+            {
+                if (CollectionRequestPreparer.BodyFilePath(root, request.Body) is { } bodyFile)
+                {
+                    BodyFiles.Add(bodyFile);
+                }
+            }
+
 
             // Folders by name then seq, requests by seq (a stable sort, so equal seqs stay in name order).
             var items = new List<CollectionItem>(folders.Count + requests.Count + broken.Count);
@@ -146,6 +306,7 @@ public sealed class OpenCollectionFormat : ICollectionFormat
 
         private async Task<CollectionFolder> FolderAsync(string directory)
         {
+            var listing = fileSystem.ListFileStamps(directory);
             var folderFile = Path.Join(directory, FolderFileName);
             FolderSettings? settings = null;
             CollectionBrokenFile? brokenFolderFile = null;
@@ -175,7 +336,7 @@ public sealed class OpenCollectionFormat : ICollectionFormat
                 Defaults = settings?.Defaults ?? CollectionDefaults.None,
                 File = settings?.File,
             };
-            var items = await ItemsAsync(directory).ConfigureAwait(false);
+            var items = await ItemsAsync(directory, listing).ConfigureAwait(false);
             if (brokenFolderFile is not null)
             {
                 // Its folder still opens, without the folder's own settings, and says why.
@@ -190,31 +351,32 @@ public sealed class OpenCollectionFormat : ICollectionFormat
         private static CollectionBrokenFile BrokenItem(string path, CollectionFileError error) =>
             new() { Name = Path.GetFileName(path), Path = path, Error = error };
 
-        private bool IsIgnored(string directory)
+    }
+
+    private static bool IsIgnored(string root, IReadOnlyList<string> ignore, string directory)
+    {
+        var name = Path.GetFileName(directory);
+        if (name is ".git" or "node_modules")
         {
-            var name = Path.GetFileName(directory);
-            if (name is ".git" or "node_modules")
-            {
-                return true;
-            }
-
-            var relative = Path.GetRelativePath(root, directory).Replace('\\', '/');
-            if (relative == "environments")
-            {
-                return true;
-            }
-
-            foreach (var entry in ignore)
-            {
-                var trimmed = entry.Replace('\\', '/').Trim('/');
-                if (trimmed == name || trimmed == relative)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return true;
         }
+
+        var relative = Path.GetRelativePath(root, directory).Replace('\\', '/');
+        if (relative == "environments")
+        {
+            return true;
+        }
+
+        foreach (var entry in ignore)
+        {
+            var trimmed = entry.Replace('\\', '/').Trim('/');
+            if (trimmed == name || trimmed == relative)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

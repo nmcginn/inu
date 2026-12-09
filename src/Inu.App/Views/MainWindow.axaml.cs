@@ -65,6 +65,9 @@ public sealed partial class MainWindow : Window
                 }
             },
             RoutingStrategies.Tunnel);
+
+        // Coming back to INU after editing a collection elsewhere checks it at once (decision 96).
+        Activated += (_, _) => ViewModel?.Collections.CheckSoon();
     }
 
     private MainWindowViewModel? _subscribed;
@@ -108,6 +111,7 @@ public sealed partial class MainWindow : Window
         if (change.Property == WindowStateProperty)
         {
             ViewModel?.History.SetActive(WindowState != WindowState.Minimized);
+            ViewModel?.Collections.SetActive(WindowState != WindowState.Minimized);
         }
     }
 

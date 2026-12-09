@@ -43,6 +43,13 @@ public interface IFileSystem
     IReadOnlyList<string> ListFiles(string directory);
 
     /// <summary>
+    /// The files directly in <paramref name="directory"/> with their size and last-write time, as
+    /// one listing reads them; empty when it doesn't exist. Lets a caller tell whether a file has
+    /// changed since it was read without reading it again (decision 96).
+    /// </summary>
+    IReadOnlyList<FileStamp> ListFileStamps(string directory);
+
+    /// <summary>
     /// The paths of the directories directly in <paramref name="directory"/>, leaving out symbolic
     /// links and junctions, so walking a tree can't loop; empty when it doesn't exist.
     /// </summary>
@@ -60,6 +67,12 @@ public interface IFileSystem
     /// <summary>Deletes a file. Does nothing if it doesn't exist.</summary>
     void DeleteFile(string path);
 }
+
+/// <summary>A file as a directory listing saw it: two stamps that differ mean the file changed.</summary>
+/// <param name="Path">The file's full path.</param>
+/// <param name="LengthBytes">Its size.</param>
+/// <param name="LastWriteUtc">When it was last written, to the file system's precision.</param>
+public readonly record struct FileStamp(string Path, long LengthBytes, DateTime LastWriteUtc);
 
 /// <summary>An open file read at any offset. Reads are safe from several threads at once.</summary>
 public interface IReadableFile : IDisposable

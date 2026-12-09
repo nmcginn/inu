@@ -84,6 +84,12 @@ public sealed class PhysicalFileSystem : IFileSystem
     public IReadOnlyList<string> ListFiles(string directory) =>
         Directory.Exists(directory) ? Directory.GetFiles(directory) : [];
 
+    // On Windows the size and time come with the listing itself; elsewhere each is one stat.
+    public IReadOnlyList<FileStamp> ListFileStamps(string directory) =>
+        Directory.Exists(directory)
+            ? [.. new DirectoryInfo(directory).EnumerateFiles().Select(f => new FileStamp(f.FullName, f.Length, f.LastWriteTimeUtc))]
+            : [];
+
     // LinkTarget is set for symbolic links and junctions only. Other reparse points, such as a
     // OneDrive folder whose files are online-only, are ordinary folders to the user, and to Bruno.
     public IReadOnlyList<string> ListDirectories(string directory) =>

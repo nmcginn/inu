@@ -29,7 +29,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         var store = services.History is { } options ? new HistoryStore(options) : null;
         History = new HistoryViewModel(store, services.Unavailable, services.Time, services.HistoryPollInterval);
         Settings = new SettingsViewModel(services.Settings);
-        Collections = new CollectionsViewModel(services.Folders, services.CollectionFiles, Settings.SaveOpenCollections);
+        Collections = new CollectionsViewModel(services.Folders, services.CollectionFiles, Settings.SaveOpenCollections, OnCollectionChangedOutsideAsync);
         Collections.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(CollectionsViewModel.SelectedRow))
@@ -125,6 +125,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             _listening = Task.Run(() => ListenAsync(endpoint, fileSystem, _stopListening.Token));
         }
 
+        Collections.StartWatching(_services.CollectionPollInterval);
         await Settings.LoadAsync().ConfigureAwait(true);
         if (Settings.OpenCollections.Count > 0)
         {
@@ -343,6 +344,137 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
     }
 
+    /// <summary>
+    /// A collection's files changed outside INU, and it has been read again (decision 96). Each tab
+    /// opened from it is compared with what its file now sends: one that would send the same only
+    /// takes the new name and notes; one that hasn't been edited, and isn't sending, is opened again
+    /// from the file, keeping its response; one with edits, or sending, says what changed and
+    /// offers to reload; one whose file is gone or can't be read says so and keeps what it has.
+    /// </summary>
+    private async Task OnCollectionChangedOutsideAsync(CollectionTree old, CollectionTree collection)
+    {
+        var prefix = collection.Directory + Path.DirectorySeparatorChar;
+        foreach (var tab in Tabs.Where(t => t.CollectionPath?.StartsWith(prefix, StringComparison.Ordinal) == true).ToList())
+        {
+            await BringUpToDateAsync(tab, old, collection).ConfigureAwait(true);
+        }
+    }
+
+    private async Task BringUpToDateAsync(RequestTabViewModel tab, CollectionTree old, CollectionTree collection)
+    {
+        var path = tab.CollectionPath!;
+        var file = Path.GetFileName(path);
+        switch (collection.FindItem(path))
+        {
+            case CollectionBrokenFile broken:
+                tab.ShowFileChange($"{file} changed outside INU and can't be read now ({broken.Error}). This tab keeps the request as it is.", pending: null);
+                return;
+            case not CollectionRequest:
+                tab.ShowFileChange($"{file} was deleted or moved outside INU. This tab keeps the request as it is, and takes the file up again if it comes back.", pending: null);
+                return;
+        }
+
+        var request = (CollectionRequest)collection.FindItem(path)!;
+        var files = _services.CollectionFiles;
+        var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(collection, request, files, CancellationToken.None)).ConfigureAwait(true);
+        if (!Tabs.Contains(tab) || tab.CollectionPath != path)
+        {
+            return;
+        }
+
+        if (prepared.Request is not { } now)
+        {
+            tab.ShowFileChange($"{file} changed outside INU, and INU can't send it as it is now: {prepared.Error} This tab keeps the request as it is.", pending: null);
+            return;
+        }
+
+        if (tab.OpenedFrom is { } before && now.SendsSameAs(before))
+        {
+            tab.TakeDetails(now);
+            return;
+        }
+
+        var what = WhatChanged(old, collection, request);
+        if (!tab.HasEdits && !tab.IsSending)
+        {
+            await ReplaceFromFileAsync(tab, now, path, $"Reloaded, because {what} changed outside INU.", what).ConfigureAwait(true);
+            return;
+        }
+
+        tab.ShowFileChange(tab.IsSending ? SendingMessage(what) : EditedMessage(what), now);
+    }
+
+    private static string EditedMessage(string what) =>
+        $"Changed outside INU since this tab opened: {what}. This tab has edits: reload it from the file and lose them, or keep them.";
+
+    private static string SendingMessage(string what) =>
+        $"Changed outside INU while this request was sending: {what}. Reload it from the file once the send is done, or keep what the tab has.";
+
+    /// <summary>Which file's change made the request send something else, for people: the request's own, a folder's, the collection's, or its body's.</summary>
+    private static string WhatChanged(CollectionTree old, CollectionTree collection, CollectionRequest request)
+    {
+        if (old.FindItem(request.Path) is not CollectionRequest before || before.File.Document.Source != request.File.Document.Source)
+        {
+            return Path.GetFileName(request.Path);
+        }
+
+        var folders = request.Parent?.PathFromRoot() ?? [];
+        for (var i = folders.Count - 1; i >= 1; i--)
+        {
+            var folder = folders[i];
+            if ((old.FindItem(folder.Path) as CollectionFolder)?.File?.Document.Source != folder.File?.Document.Source)
+            {
+                return $"the folder.yml of {folder.Name}";
+            }
+        }
+
+        return old.File.Document.Source != collection.File.Document.Source
+            ? $"the opencollection.yml of {collection.Name}"
+            : "the file its body sends";
+    }
+
+    /// <summary>The tab's "Reload from file": opened again as the file now has it, keeping its response.</summary>
+    public async Task ReloadFromFileAsync(RequestTabViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        if (tab.PendingReload is { } prepared && tab.CollectionPath is { } path && !tab.IsSending)
+        {
+            await ReplaceFromFileAsync(tab, prepared, path, notice: null, asked: true).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Swaps <paramref name="tab"/> for one opened from <paramref name="prepared"/>, in its place,
+    /// with its response. If it was edited, or started sending, while the new tab was built, the
+    /// reload is offered instead, so nothing typed meanwhile is lost.
+    /// </summary>
+    /// <param name="asked">The user chose Reload from file, so the tab's edits are meant to go.</param>
+    private async Task ReplaceFromFileAsync(RequestTabViewModel tab, PreparedRequest prepared, string path, string? notice, string? what = null, bool asked = false)
+    {
+        var fresh = await RequestTabViewModel.FromCollectionAsync(this, prepared, path).ConfigureAwait(true);
+        var index = Tabs.IndexOf(tab);
+        if (index < 0 || tab.IsSending || (!asked && tab.HasEdits))
+        {
+            fresh.Release();
+            if (index >= 0 && !asked)
+            {
+                tab.ShowFileChange(tab.IsSending ? SendingMessage(what ?? Path.GetFileName(path)) : EditedMessage(what ?? Path.GetFileName(path)), prepared);
+            }
+
+            return;
+        }
+
+        fresh.TakeResponse(tab);
+        fresh.ShowFileChange(notice, pending: null);
+        var selected = SelectedTab == tab;
+        Tabs[index] = fresh;
+        tab.Release();
+        if (selected)
+        {
+            SelectedTab = fresh;
+        }
+    }
+
     [RelayCommand]
     private void NewTab()
     {
@@ -538,6 +670,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         await History.DisposeAsync().ConfigureAwait(false);
+        await Collections.DisposeAsync().ConfigureAwait(false);
 
         // Stop listening, so the next INU can (on macOS and Linux this deletes the socket file).
         await _stopListening.CancelAsync().ConfigureAwait(false);

@@ -55,7 +55,8 @@ src/
       HexDump.cs            #     hexdump -C layout
       BodyFileName.cs       #     the name "save to file" suggests
     Storage/                #   IFileSystem, and PhysicalFileSystem: the only Core type that touches the disk (decision 50);
-                            #   files read by offset, and temporary files gone when closed or the process ends (decision 70)
+                            #   files read by offset, and temporary files gone when closed or the process ends (decision 70);
+                            #   a folder's files listed with their size and last-write time (FileStamp, decision 96)
     Settings/               #   SettingsStore: settings.json beside the history database (decision 58)
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
@@ -72,10 +73,14 @@ src/
       HistoryIds.cs         #     what an id looks like (1 to 32 of 0-9a-f), checked before an id from outside is used
       HistoryRecord.cs, HistoryEntry.cs, HistoryQueries.cs, HistoryStoreOptions.cs, HistoryNames.cs
     Collections/            #   Bruno collections (decisions 43, 82, 83):
-      ICollectionFormat.cs  #     a format on disk, and CollectionFormats: open a directory in whichever it's in
-      CollectionModel.cs    #     CollectionTree, folders, requests, broken files with file/line/column, unknown blocks
+      ICollectionFormat.cs  #     a format on disk, and CollectionFormats: open a directory in whichever it's in; whether
+                            #     an open one's files changed, listing them and reading none, and reading it again
+                            #     with every unchanged request taken from the last read (decision 96)
+      CollectionModel.cs    #     CollectionTree, folders, requests, broken files with file/line/column, unknown blocks;
+                            #     CollectionSnapshot, every file's stamp as listed before it was read (decision 96)
       CollectionRequestPreparer.cs  # a request and its folders -> PreparedRequest: rows, body bytes, options, notes;
-                            #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it
+                            #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it; whether two
+                            #     prepared requests send the same (decision 96)
       NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91),
                             #     or a new request's inherited auth (decision 95)
       HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, the body type whose bytes match,
@@ -130,9 +135,11 @@ src/
     FolderPicker.cs         #   IFolderPicker and the platform's folder dialog, for opening a collection
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
       MainWindowViewModel.cs  # tabs, opening history entries (from the sidebar, --open, or the inu open listener it
-                              # starts), saving each send (the tabs' ISendHost)
+                              # starts), saving each send (the tabs' ISendHost); bringing a collection's tabs up to
+                              # date when its files change outside INU, and reloading one on request (decision 96)
       RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59);
-                              # bodies too large to edit kept as bytes, pastes included (decision 68)
+                              # bodies too large to edit kept as bytes, pastes included (decision 68); a collection
+                              # tab's edits since it opened, and the notice when its file changes (decision 96)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
@@ -140,7 +147,8 @@ src/
       AppendSlices.cs         # how much of the rest goes in per slice: about 8 ms on whatever machine (decision 90)
       HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
       CollectionsViewModel.cs # open collections as a flat list of the rows in view, expanded by path; opening off the
-                              # UI thread; reopened at start from settings (decisions 84, 85)
+                              # UI thread; reopened at start from settings (decisions 84, 85); checked every 2 s
+                              # and on activation for changes outside INU, read again keeping unchanged rows (96)
       SaveToCollectionViewModel.cs # "Save to collection" (decision 94): a history entry into a folder of an open
                               # collection through Core's CollectionSaver; the entry read, compared with the tab's
                               # editor, and the file written off the UI thread; the new request revealed in the sidebar

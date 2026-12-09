@@ -233,6 +233,9 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
         var token = _cancel.Token;
         IsSaving = true;
         Error = null;
+
+        // INU's own change, so the check for changes made outside INU waits until it's done (decision 96).
+        using var paused = _collections.PauseWatching();
         try
         {
             var saving = Task.Run(() => CollectionSaver.SaveHistoryEntryAsync(entry, folder.Folder.Path, name, _files, token), token);
@@ -250,7 +253,7 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
             SavedFile = file;
 
             // The sidebar shows it, selected, so the next save offers the same folder.
-            await _collections.OpenAsync(folder.Collection.Directory, save: false).ConfigureAwait(true);
+            await _collections.ReadAgainAsync(folder.Collection.Directory).ConfigureAwait(true);
             _collections.Reveal(file);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)

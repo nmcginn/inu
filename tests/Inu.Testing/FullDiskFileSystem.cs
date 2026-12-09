@@ -41,6 +41,8 @@ public sealed class FullDiskFileSystem : IFileSystem
 
     public IReadOnlyList<string> ListFiles(string directory) => _disk.ListFiles(directory);
 
+    public IReadOnlyList<FileStamp> ListFileStamps(string directory) => _disk.ListFileStamps(directory);
+
     public IReadOnlyList<string> ListDirectories(string directory) => _disk.ListDirectories(directory);
 
     public void Move(string source, string destination) => _disk.Move(source, destination);

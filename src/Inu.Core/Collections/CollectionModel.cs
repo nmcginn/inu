@@ -1,4 +1,5 @@
 using Inu.Core.Collections.Yaml;
+using Inu.Core.Storage;
 
 namespace Inu.Core.Collections;
 
@@ -32,6 +33,87 @@ public sealed class CollectionTree
     public IReadOnlyList<CollectionBrokenFile> BrokenFiles { get; init; } = [];
 
     public int RequestCount { get; init; }
+
+    /// <summary>
+    /// The collection's files as they were listed when it was read, to tell whether any has changed
+    /// on disk since (decision 96); <c>null</c> when not known, which counts as changed.
+    /// </summary>
+    public CollectionSnapshot? Snapshot { get; init; }
+
+    /// <summary>How many requests a read again took from the previous read, their files unchanged.</summary>
+    public int ReusedRequests { get; init; }
+
+    /// <summary>The folder, request, or unreadable file at <paramref name="path"/>, as the walk named it; <c>null</c> when there is none.</summary>
+    public CollectionItem? FindItem(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return string.Equals(Root.Path, path, StringComparison.Ordinal) ? Root : Find(Root, path);
+
+        static CollectionItem? Find(CollectionFolder folder, string path)
+        {
+            foreach (var item in folder.Items)
+            {
+                if (string.Equals(item.Path, path, StringComparison.Ordinal))
+                {
+                    return item;
+                }
+
+                if (item is CollectionFolder child && path.StartsWith(child.Path, StringComparison.Ordinal) && Find(child, path) is { } found)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+    }
+}
+
+/// <summary>
+/// Every file a collection was read from, and every file a request's file body sends, with its
+/// size and last-write time, and every folder walked: what a collection's files look like without reading them. Two snapshots that differ
+/// mean something was added, removed, or written (decision 96).
+/// </summary>
+public sealed class CollectionSnapshot
+{
+    internal CollectionSnapshot(IReadOnlyDictionary<string, FileStamp> files, IReadOnlySet<string> directories, IReadOnlyList<string> ignore, IReadOnlySet<string> bodyFiles)
+    {
+        Files = files;
+        Directories = directories;
+        Ignore = ignore;
+        BodyFiles = bodyFiles;
+    }
+
+    internal IReadOnlyDictionary<string, FileStamp> Files { get; }
+
+    internal IReadOnlySet<string> Directories { get; }
+
+    /// <summary>The collection's ignore list when it was read, so a scan walks the same folders.</summary>
+    internal IReadOnlyList<string> Ignore { get; }
+
+    /// <summary>The files the requests' file bodies send; their stamps are in <see cref="Files"/> while they're there.</summary>
+    internal IReadOnlySet<string> BodyFiles { get; }
+
+    public int FileCount => Files.Count;
+
+    /// <summary>Whether the two saw the same files, each the same size and written at the same time, and the same folders.</summary>
+    public bool SameAs(CollectionSnapshot? other)
+    {
+        if (other is null || other.Files.Count != Files.Count || !other.Directories.SetEquals(Directories))
+        {
+            return false;
+        }
+
+        foreach (var (path, stamp) in Files)
+        {
+            if (!other.Files.TryGetValue(path, out var theirs) || theirs != stamp)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
 
 /// <summary>What a collection or folder gives the requests under it: headers, auth, and scripts.</summary>
@@ -142,6 +224,30 @@ public sealed class CollectionRequest : CollectionItem
     public string? Docs { get; init; }
 
     public required CollectionFile File { get; init; }
+
+    /// <summary>
+    /// The same request, for a tree read again while its file is unchanged: everything shared,
+    /// nothing parsed again, and the old tree left as it was, since only the copy gets the new parent.
+    /// </summary>
+    internal CollectionRequest CopyForNewTree() => new()
+    {
+        Name = Name,
+        Path = Path,
+        Kind = Kind,
+        Seq = Seq,
+        Method = Method,
+        Url = Url,
+        Headers = Headers,
+        Params = Params,
+        Body = Body,
+        Auth = Auth,
+        Settings = Settings,
+        HasScripts = HasScripts,
+        HasVariables = HasVariables,
+        HasAssertions = HasAssertions,
+        Docs = Docs,
+        File = File,
+    };
 }
 
 /// <summary>A file in the collection that couldn't be read, and where it went wrong.</summary>
