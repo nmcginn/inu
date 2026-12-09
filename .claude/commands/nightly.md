@@ -90,7 +90,7 @@ gh api repos/nmcginn/inu/pulls \
   -F body=@<file with the description>
 ```
 
-If the change touches code that behaves differently on macOS (launching or finding INU, the handoff socket, packaging or `Info.plist`, file-system or console paths, anything behind an `OperatingSystem.IsMacOS()` or a `#if`), label the PR `macos` so CI runs both Macs on it too (decision 93): `gh api repos/nmcginn/inu/issues/<n>/labels -f 'labels[]=macos'`. Without the label they first run after the merge.
+If the change touches code that behaves differently on macOS (launching or finding INU, the handoff socket, packaging or `Info.plist`, file-system or console paths, anything behind an `OperatingSystem.IsMacOS()` or a `#if`), label the PR `macos` so CI runs the Intel Mac on it too (decisions 93, 113): `gh api repos/nmcginn/inu/issues/<n>/labels -f 'labels[]=macos'`. Without the label they first run after the merge.
 
 Fill in `.github/pull_request_template.md`. The description is the entire handover, so make it carry:
 

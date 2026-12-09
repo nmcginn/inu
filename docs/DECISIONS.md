@@ -795,3 +795,12 @@ A fix to decision 96 that the Intel macOS runner found (`release (osx-x64)` on 0
 - **Renaming and moving** a request never touch its body's file: its path is from the root, not the request's folder (decision 107).
 - **What Bruno shows:** a folder that holds no requests is a folder in Bruno's CLI walk (`collection.js`, any directory but `environments/`, `.git`, and `node_modules`), so `data/` appears as an empty folder in Bruno, as it does in INU's sidebar. Bruno's app wasn't run; `fixtures/bruno/saved/` now has two requests with `data/` bodies for the maintainer to open there.
 - `IFileSystem` gains `DeleteEmptyDirectory`, for taking the folder back.
+
+### 113. CI's Mac is Intel only, on macOS 26
+
+*By the maintainer's decision.* `macos.yml` runs one job, `osx-x64` on `macos-26-intel` (a label in `actions/runner-images`' table), instead of `osx-arm64` on `macos-15` and `osx-x64` on `macos-15-intel`. It stays pinned rather than `macos-latest` (decision 93).
+
+- **Why Apple silicon went:** its jobs too often never got a runner. Moving to `macos-26` didn't fix that. Its trial run on this branch waited 10 minutes for one, and GitHub's notice on the run said arm64 macOS runners have longer queue times because of capacity. Most development is moving to the maintainer's Mac mini, which is Apple silicon, and INU has little that differs between the two architectures. So that build is checked there: `make check`, `make perf`, `make package RID=osx-arm64`, and `make footprint` against `bench/footprint/osx-arm64.json`, which stays. Its idle GUI was last measured at 125.4 MB on `macos-26`, over PLAN §4.9's 120 MB, as on `macos-15` (decision 102).
+- **What may move on Intel:** the footprint baseline (`bench/footprint/osx-x64.json`) and the stall timings were measured on macOS 15. The trial run's idle GUI was 84.6 MB, 21% over the 69.7 MB baseline and still under 120 MB. Both are reported, never gated (decisions 93, 102). Re-recording the baseline is the maintainer's call.
+- **The binaries are built with the runner's Xcode,** now macOS 26's. `LSMinimumSystemVersion` in `Info.plist` is unchanged, and NativeAOT passes its own minimum macOS version to the linker, so the build should still open on older Intel Macs. M6's go/no-go on the oldest Mac at hand confirms it.
+- **The cost:** a break that shows only on Apple silicon reaches `master` unless it turns up on the maintainer's Mac first. The pull-request label is still `macos`, and it now runs the Intel job.
