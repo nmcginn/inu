@@ -117,7 +117,7 @@ src/
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
       ResultJson.cs         #     --json-result, with sensitive header values redacted
       JsonPrettyPrinter.cs  #     Core's JsonFormatter with jq's ANSI colours, for a terminal
-    History/                #   `inu history` (decision 53), and how both commands open the store (CliHistory)
+    History/                #   `inu history` (decision 53), and how the commands open the store (CliHistory; a send's store honours the keep-full-bodies setting, decision 97)
     Open/                   #   `inu open` (decision 81): OpenCommand checks the entry and hands it over; GuiLaunch
                             #     builds each platform's launch command (decision 26) and runs it
     Save/                   #   `inu save` (decision 92): SaveCommand, arguments and output over Core's CollectionSaver

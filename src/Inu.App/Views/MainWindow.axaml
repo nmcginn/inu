@@ -120,7 +120,7 @@
                   <TextBlock TextWrapping="Wrap" Text="Keep history bodies over 8 MB whole" />
                 </CheckBox>
                 <TextBlock Classes="notice" Opacity="0.75" FontSize="12"
-                           Text="Off, history keeps the first 8 MB of a larger body. On, it keeps all of it, so older entries are pruned sooner. What is sent and shown is the same either way." />
+                           Text="Off, history keeps the first 8 MB of a larger body. On, it keeps all of it, so older entries are pruned sooner. What is sent and shown is the same either way. inu send follows this too, unless INU_HISTORY_FULL_BODIES is set." />
                 <Border Classes="error" IsVisible="{Binding Settings.HasError}">
                   <TextBlock Classes="notice" Text="{Binding Settings.Error}" />
                 </Border>
