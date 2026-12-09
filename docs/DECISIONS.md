@@ -689,3 +689,27 @@ Each row is two text blocks (the expander or method and the name as runs of one,
 ### 99. Minimising the window overtakes a collection check in flight
 
 A fix to decision 96 that the macOS runner found (`release (osx-arm64)` on e22e478). A tick the watch loop posted while the window was visible could run after it was minimised, and a check already listing files when it was minimised applied what it found. The posted tick now asks again whether the window is visible when it runs, and minimising bumps the generation, so a check in flight applies nothing, as with any other check something overtook; restoring checks at once and finds the same change.
+
+### 100. Settings live in the history database, the GUI's proxy has a mode, and the MVP has no secret store
+
+*Decided by the maintainer*, answering the review of decision 98. Task M22 builds it.
+
+- **One place.** All of INU's application data goes in the SQLite database history already uses (decision 48), not beside it, so `settings.json` (decision 58) goes. Its settings (keep-full-bodies, the open collections, the proxy) move into the database, and a `settings.json` already there is read in once. The CLI reads keep-full-bodies from the database (decisions 64, 97). Collections stay the user's own files. Body files over 256 KB stay files beside the database (decision 49) until the maintainer says otherwise; moving them in too would change how history stores and reads large bodies, a larger change than settings.
+- **The proxy has a mode and a value.** The mode is "use the environment" (`http_proxy` and the other variables, decision 63), "always use" the value, or "never use" a proxy. The default is the environment. A non-empty `proxy` from an old `settings.json` becomes "always use" with that value. Like `settings.json`'s `proxy` field (decision 98), the mode is the GUI's, and `inu send` keeps curl's rules: `-x`, `--noproxy`, and the variables.
+- **No OS secret store in the MVP.** "Functionality first, hardening later." The proxy's credentials are stored as typed in the database, and so are M10's secret variables. Amends decision 98's note on credentials and PLAN §4.6's secret variables.
+
+### 101. M10 may write secret values into collection files
+
+*Decided by the maintainer*, with decision 100: functionality first, hardening later. M10's acceptance line "Secret values never appear in any written collection file" is removed. Two related rules stay as they are until the maintainer says otherwise, because the answer named only M10: `CLAUDE.md`'s guardrail against plain-text secrets in collection files, and `inu save` and "Save to collection" writing `Authorization`, `Proxy-Authorization`, and `Cookie` as variable references (decision 92).
+
+### 102. Performance numbers are reported, by the loop as well as by CI
+
+*Decided by the maintainer.* Decision 93 made timings, the performance tests, and the footprint a report, not a gate. That applies to the nightly loop too. A session quotes the numbers that matter for its change in the PR. It doesn't investigate a timing warning, raise one as a question, add a task for it, or re-record a baseline, unless the maintainer asks. So:
+
+- The footprint baselines stay as M6 recorded them, and the noise in their cold-send warnings is accepted.
+- On Windows, saving to history's share of `inu send` (about 41 ms of 61 ms on CI's runner, decision 54) is watched through the report, not worked on.
+- The 50 ms UI-stall bar and the §4.9 budgets don't change (`CLAUDE.md`). A miss is still a line in the PR.
+
+### 103. Linux under Xvfb isn't held to the GUI's memory budgets
+
+*Decided by the maintainer.* Linux isn't a target platform (decision 23), and under Xvfb most of the idle GUI's 150 MB or so is Mesa's software OpenGL. On linux-x64, the footprint report still measures both GUI working sets and compares them with the baseline, but it shows them as "not held" against PLAN's budget and raises no warning for them. Every other platform, Apple silicon's 123 to 126 MB included, is held to the budget and reported as before.

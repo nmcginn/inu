@@ -162,7 +162,7 @@ The CLI and the GUI ship as separate executables.
 - **Resolution order:** request variables, then folder, then collection, then environment, then global.
 - **Undefined variables:** highlighted before sending, and sending warns about them.
 - **Cycles:** detected and reported, never looped.
-- **Secret variables:** stored in the OS secret store (Keychain on macOS, DPAPI on Windows). They are never written into `.bru` files. A request they resolve into is saved to history as sent, like any other (decision 51).
+- **Secret variables:** stored in the OS secret store (Keychain on macOS, DPAPI on Windows). They are never written into `.bru` files. A request they resolve into is saved to history as sent, like any other (decision 51). *Amended by the maintainer (decisions 100, 101):* the MVP has no secret store. Secret values are kept in plain text in INU's database, and M10 may write them into collection files: functionality first, hardening later.
 
 ### 4.7 Collections (Bruno compatibility)
 

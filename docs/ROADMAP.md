@@ -13,16 +13,13 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 Update this at the end of every session.
 
 - Current: M0 to M8, M14, and M17 to M21 are merged, and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M9's Save (Ctrl+S on a collection tab), which waits on Q4. M10, M13, and M15 need M9 finished, so while Q4 is open no task in Open can start. Answering Q4 unblocks all of them; answering Q5 instead lets the loop start a part of M15 or M13 that doesn't need Save.
-- Open PRs waiting on review: only the `[BLOCKED]` PR for Q4 and Q5, which changes nothing but this file.
-- For the maintainer, not blocking: four of master's last five CI runs warn that `inu send`'s cold times on Linux are 30 to 59% over the baselines M6 measured (`--no-save` 18 to 21 ms against 13.2 ms), and Intel macOS's runner says much the same. A local A/B shows almost none of that: the AOT `inu` built from M6 (30da397) and from master, run in turn against a loopback server on one machine (41 rounds each), took medians of 8.1 and 8.9 ms with `--no-save` (8.2 and 8.8 ms on a second pass), and 14.2 and 14.0 ms saving to history. The binary grew from 8.4 to 9.1 MB on Linux in that time (`inu open` and `inu save`). Each baseline is one run on one runner, so a warning that comes and goes between merges (#26's run had none) says more about the runner than about `inu`. Re-measuring the baselines is yours to decide; the loop hasn't.
-- For the maintainer, from M18: the proxy setting keeps credentials typed into its address (`http://user:password@host:port`) in `settings.json` in plain text, as the variables it stands in for do in a shell profile (decision 98). Say if they should go elsewhere instead.
+- Next up: M22, settings in the history database with a proxy mode (decision 100). M9's Save (Ctrl+S on a collection tab) waits on Q4, and M10, M13, and M15 need M9 finished. Answering Q4 unblocks all of them; answering Q5 instead lets the loop start a part of M15 or M13 that doesn't need Save.
+- Open PRs waiting on review: the docs-only PR that records the maintainer's answers (decisions 100 to 103), adds M22, and asks Q4 and Q5.
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- Four questions are open. Q2: how to save a history entry whose body isn't text. Q3: whether the GUI's "Save to collection" should save a tab's edits that haven't been sent. Q4: how Save writes a collection tab back to its file, which blocks M9's Save and so every task in Open. Q5: whether, while Q4 is open, the loop may start the parts of M15 or M13 that don't need Save.
+- Four questions are open; the maintainer's answers on settings, secrets, and performance are decisions 100 to 103. Q2: how to save a history entry whose body isn't text. Q3: whether the GUI's "Save to collection" should save a tab's edits that haven't been sent. Q4: how Save writes a collection tab back to its file, which blocks M9's Save and so every task in Open but M22. Q5: whether, while Q4 is open, the loop may start the parts of M15 or M13 that don't need Save.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run has `inu-win-x64`, and of a macOS run on `master` `inu-osx-arm64` and `inu-osx-x64`; the README says how to open them unsigned.
-- For the maintainer, not blocking: the idle GUI is over the 120 MB budget on Apple silicon (122.8 and 126.2 MB on CI's runner, against 70 MB on Intel macOS and 80 MB on Windows) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL). Decision 23 names the Fluent theme as the first thing to try; the go/no-go run on a real Mac will say whether the runner's number holds.
-- For the maintainer, not blocking: on Windows, saving to history costs about 41 ms of `inu send`'s 61 ms on CI's runner (8 to 11 ms on Linux); decision 54 expected fsync to cost more on real disks. Within the 75 ms budget there, but with little room on an older laptop. A Ctrl+C mid-save waits for it (decision 77).
+- Reported, not chased (decision 102): the idle GUI is over the 120 MB budget on Apple silicon's runner (122.8 to 126.2 MB, against 70 MB on Intel macOS and 80 MB on Windows). Linux under Xvfb isn't held to it (decision 103).
 - For the maintainer, not blocking: the UI-stall tests run on every platform and are reported, not gated (decision 93), at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). A stall over the bar is a warning on the run: worth reading, because work moved onto the UI thread shows there first.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
@@ -54,7 +51,7 @@ A collection tab shows the request as INU will send it (decision 83), not as the
 
 *Recommendation:* B. It is what a Bruno user expects Save to mean, and M10 to M12 need the same tab. A is quicker, but its refusals would come as surprises at the moment of saving; C is A with the surprises moved earlier.
 
-**Q5. While Q4 is open, may the loop start a part of M15 or M13 that doesn't need Save?** *Blocks:* every task in Open, for as long as Q4 is open. Answering Q4 makes this question moot.
+**Q5. While Q4 is open, may the loop start a part of M15 or M13 that doesn't need Save?** *Blocks:* every task in Open but M22, for as long as Q4 is open. Answering Q4 makes this question moot.
 M15, M10, and M13 each list M9 as a Need, so none can start until Save lands. Two parts of them touch nothing Save does:
 - **A.** Wait for Q4. Nothing starts; the loop opens no PR while nothing changes.
 - **B.** M15's reading half: `.bru` collections parse with located errors, round-trip byte for byte with unknown blocks kept, and open, browse, and send in the GUI as YAML collections do (M8's acceptance, for `.bru`). Writing `.bru` (create, rename, move, `inu save`, and Save) stays behind M9, as one task after it.
@@ -65,6 +62,22 @@ M15, M10, and M13 each list M9 as a Need, so none can start until Save lands. Tw
 ---
 
 ## Open
+
+### M22: Settings in the history database, and a proxy mode
+
+- [ ] **Keep every setting in the SQLite database history uses, and let the GUI's proxy be the environment's, always one address, or none.**
+  *Needs:* M17, M18. *Decided (decision 100):* all application data in one place, the proxy as a mode and a value, and no secret store in the MVP.
+  - The settings `settings.json` holds today (keep-full-bodies, the open collections, the proxy) move into the database, in a table history's retention never touches. Settings the running version doesn't know survive its saves, as decision 58 required of the file.
+  - A `settings.json` from an earlier INU is read in once, the first time the database has no settings, then deleted. A damaged one gives the defaults and one message, as today.
+  - Settings shows the proxy as three choices: use the environment (the default, decision 63), always use this address, or never use a proxy. An old non-empty `proxy` becomes "always use" with its value. `inu send` keeps curl's rules (`-x`, `--noproxy`, the variables).
+  - `inu send` reads keep-full-bodies from the database, still only for a send with a body over 8 MB, with `INU_HISTORY_FULL_BODIES` overriding it (decisions 64, 97).
+
+  *Acceptance:*
+  - Against a loopback proxy, with `http_proxy` set to it: "environment" goes through it, "always use" goes through the address given (and `no_proxy` still applies to it, as to `-x`), and "never use" goes direct. History records which, naming INU's proxy setting where it decided.
+  - Proxy credentials typed into the address are kept as typed (decision 100) and never shown in messages, which name only `host:port`.
+  - An old `settings.json`, a damaged one, and none at all each start with the right settings, and only the first two leave a message. The import happens once, even with two INUs starting at once.
+  - The awkward history cases hold for settings too: the CLI writing history while the GUI changes a setting, and an unwritable or full database. A setting that can't be saved says so, and the change applies until INU quits.
+  - `docs/ARCHITECTURE.md` and decision 58 say where settings live now.
 
 ### M9: Bruno collections (write), and saving from history
 
@@ -101,7 +114,7 @@ M15, M10, and M13 each list M9 as a Need, so none can start until Save lands. Tw
   *Acceptance:*
   - Tests cover scope precedence, undefined variables (with the warning), cycles (reported, never looped), and nested references.
   - `inu run` and the GUI send identical requests for the same file and environment.
-  - Secret values never appear in any written collection file. History keeps the requests they resolve into as sent (decision 51).
+  - History keeps the requests secret values resolve into as sent (decision 51). *Decided (decisions 100, 101):* there is no OS secret store in the MVP; secret values are kept in plain text in INU's database, and may appear in written collection files.
 
 ### M11: Auth
 

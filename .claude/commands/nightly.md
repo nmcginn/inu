@@ -32,7 +32,7 @@ These hold whatever the task says. If tonight's task seems to need breaking one,
    - `gh api repos/nmcginn/inu/pulls/<n>/comments` (inline)
    - `gh api repos/nmcginn/inu/issues/<n>/comments` (conversation)
 4. Check for maintainer answers: a question deleted or answered in `docs/ROADMAP.md` on `master`, or an answer in a PR comment.
-5. Check `master`'s latest CI and macOS runs: `gh api 'repos/nmcginn/inu/actions/runs?branch=master&per_page=10'`, then `gh api repos/nmcginn/inu/actions/runs/<id>/jobs` for any that failed. macOS runs only after a merge (decision 93), so this is where a macOS-only break first shows. A failed job there is a functional failure, never a slow runner (timings don't fail CI), and fixing it comes before anything in step 2 but review feedback. Read the run's warnings too: a timing far over its allowance, a performance test that failed, or a footprint regression is worth a line in tonight's PR, or a fix if tonight's work caused it.
+5. Check `master`'s latest CI and macOS runs: `gh api 'repos/nmcginn/inu/actions/runs?branch=master&per_page=10'`, then `gh api repos/nmcginn/inu/actions/runs/<id>/jobs` for any that failed. macOS runs only after a merge (decision 93), so this is where a macOS-only break first shows. A failed job there is a functional failure, never a slow runner (timings don't fail CI), and fixing it comes before anything in step 2 but review feedback. Read the run's warnings too, and quote any that bear on tonight's change in its PR. Performance numbers are reported, not chased (decision 102): don't investigate a timing or footprint warning, raise it as a question, add a task for it, or re-record a baseline unless the maintainer asks.
 
 ## 2. Choose tonight's work
 
