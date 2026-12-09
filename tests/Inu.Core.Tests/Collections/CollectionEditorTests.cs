@@ -235,6 +235,49 @@ public sealed class CollectionEditorTests
         AssertOnlyChanged(before, Snapshot(root));
     }
 
+    [Fact]
+    public async Task A_name_taken_but_for_case_is_said_the_same_where_the_file_system_ignores_case()
+    {
+        var root = CopyFixture("orders-api");
+        var collection = await OpenAsync(root);
+        var disk = new CaseBlindFileSystem();
+
+        var renamed = await CollectionEditor.RenameRequestAsync(Request(collection, "users/get-user.yml"), "Renamed", "Create-User", disk, Token);
+        var created = await CollectionEditor.CreateRequestAsync(collection, Folder(collection, "users"), "New", "GET-USER", "GET", "", disk, Token);
+
+        Assert.Equal("Users already has create-user.yml, which Windows and macOS would take for the same file as Create-User.yml. Choose another file name.", renamed.Error);
+        Assert.Equal("Users already has get-user.yml, which Windows and macOS would take for the same file as GET-USER.yml. Choose another file name.", created.Error);
+    }
+
+    /// <summary>The real disk, except that a file's name is found whatever its case, as on macOS and Windows.</summary>
+    private sealed class CaseBlindFileSystem : IFileSystem
+    {
+        public void CreateDirectory(string path) => Disk.CreateDirectory(path);
+
+        public bool FileExists(string path) =>
+            Disk.ListFiles(Path.GetDirectoryName(path)!).Any(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));
+
+        public Task WriteAllBytesAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) => Disk.WriteAllBytesAsync(path, bytes, cancellationToken);
+
+        public Stream CreateFile(string path) => Disk.CreateFile(path);
+
+        public Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken) => Disk.ReadAllBytesAsync(path, cancellationToken);
+
+        public IReadableFile OpenRead(string path) => Disk.OpenRead(path);
+
+        public ITemporaryFile CreateTemporaryFile(string directory) => Disk.CreateTemporaryFile(directory);
+
+        public IReadOnlyList<string> ListFiles(string directory) => Disk.ListFiles(directory);
+
+        public IReadOnlyList<string> ListDirectories(string directory) => Disk.ListDirectories(directory);
+
+        public void Move(string source, string destination) => Disk.Move(source, destination);
+
+        public void Replace(string source, string destination) => Disk.Replace(source, destination);
+
+        public void DeleteFile(string path) => Disk.DeleteFile(path);
+    }
+
     [Theory]
     [InlineData("", "needs a name")]
     [InlineData("two\nlines", "one line")]

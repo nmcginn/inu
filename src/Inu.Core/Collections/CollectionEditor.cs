@@ -331,19 +331,22 @@ public static class CollectionEditor
     /// </summary>
     private static string? Taken(CollectionFolder folder, string path, IFileSystem fileSystem, string? except)
     {
+        // The listing first: where the file system ignores case (macOS, Windows), FileExists is
+        // also true for a name that differs only in case, and the message should name the real file.
         var file = Path.GetFileName(path);
-        if (fileSystem.FileExists(path))
+        var there = fileSystem.ListFiles(folder.Path)
+            .Where(f => !string.Equals(f, except, StringComparison.Ordinal))
+            .Select(Path.GetFileName)
+            .Where(f => string.Equals(f, file, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (there.Contains(file, StringComparer.Ordinal) || (there.Count == 0 && fileSystem.FileExists(path)))
         {
             return $"{folder.Name} already has a request file called {file}, and INU never replaces one. Choose another file name.";
         }
 
-        var near = fileSystem.ListFiles(folder.Path)
-            .Where(f => !string.Equals(f, except, StringComparison.Ordinal))
-            .Select(Path.GetFileName)
-            .FirstOrDefault(f => string.Equals(f, file, StringComparison.OrdinalIgnoreCase));
-        return near is null
+        return there.Count == 0
             ? null
-            : $"{folder.Name} already has {near}, which Windows and macOS would take for the same file as {file}. Choose another file name.";
+            : $"{folder.Name} already has {there[0]}, which Windows and macOS would take for the same file as {file}. Choose another file name.";
     }
 
     /// <summary>Writes beside the file first, then over it in one step, so nobody ever reads half a request.</summary>
