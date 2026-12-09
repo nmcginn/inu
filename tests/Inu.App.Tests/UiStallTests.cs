@@ -430,6 +430,88 @@ public sealed class UiStallTests(ServerFixture fixture)
         return panel.SavedFile!;
     }
 
+    /// <summary>
+    /// M9's New request, Rename, and Move (decision 95) in a 2,000-request collection: renaming the
+    /// last of the 1,500 requests in its expanded folder, moving it to another folder, and creating
+    /// one there, each with the collection read again and the request revealed, with no stall.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Creating_renaming_and_moving_in_a_2000_request_collection_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warmed = await CollectionWindowAsync())
+        {
+            await RequestFileStepsAsync(warmed, warm, probe: null);
+        }
+
+        await using var shown = await CollectionWindowAsync();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var created = await RequestFileStepsAsync(shown, large, probe);
+        probe.Dispose();
+
+        Assert.Equal(Path.Combine(large, "folder-01", "Created.yml"), created);
+        Assert.True(File.Exists(Path.Combine(large, "folder-01", "Renamed.yml")));
+        Assert.Equal(2_001, shown.Vm.Collections.Open.Single().RequestCount);
+        Report("New request, Rename, Move: 2,000-request collection, the last of a 1,500-request folder", probe);
+        Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>
+    /// Opens the collection, opens the bulk folder's last request, renames it, moves it to
+    /// folder-01, and creates a request there. Returns the new request's file.
+    /// </summary>
+    private static async Task<string> RequestFileStepsAsync(CollectionWindow shown, string directory, DispatcherStallProbe? probe)
+    {
+        var (vm, window) = shown;
+        await vm.Collections.OpenAsync(directory, save: false);
+        var bulk = vm.Collections.Rows.Single(r => r.Name == "bulk");
+        vm.Collections.Toggle(bulk);
+        var last = vm.Collections.Rows.Last(r => r.IsRequest && r.Item.Parent?.Name == "bulk");
+        vm.Collections.SelectedRow = last;
+        window.Named<ListBox>("CollectionList").ScrollIntoView(last);
+        await vm.OpenCollectionRowCommand.ExecuteAsync(last);
+        await SettleAsync();
+
+        probe?.Mark("open Rename");
+        vm.RenameRequestCommand.Execute(last);
+        var panel = vm.RequestFile!;
+        await SettleAsync();
+        probe?.Mark("type a name");
+        panel.Name = "Renamed";
+        await SettleAsync();
+        probe?.Mark("rename, read again, and reveal");
+        await panel.CommitCommand.ExecuteAsync(null);
+        Assert.Null(panel.Error);
+        await SettleAsync();
+
+        probe?.Mark("open Move");
+        vm.MoveRequestCommand.Execute(null);
+        panel = vm.RequestFile!;
+        panel.SelectedFolder = panel.Folders.Single(f => f.Folder.Name == "folder-01");
+        await SettleAsync();
+        probe?.Mark("move, read again, reveal, and follow the tab");
+        await panel.CommitCommand.ExecuteAsync(null);
+        Assert.Null(panel.Error);
+        await SettleAsync();
+
+        probe?.Mark("open New request");
+        vm.NewRequestCommand.Execute(null);
+        panel = vm.RequestFile!;
+        panel.Name = "Created";
+        await SettleAsync();
+        probe?.Mark("create, read again, reveal, and open it");
+        await panel.CommitCommand.ExecuteAsync(null);
+        Assert.Null(panel.Error);
+        await SettleAsync();
+        probe?.Mark("done");
+        return vm.SelectedTab!.CollectionPath!;
+    }
+
     private sealed record CollectionWindow(MainWindowViewModel Vm, MainWindow Window) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()

@@ -239,14 +239,19 @@ public sealed partial class RequestTabViewModel : ObservableObject
         ? "Send the request first: what's saved into a collection is a request as it was sent, from history."
         : "Save this request, as it was last sent, into an open collection (Ctrl+S, or Cmd+S on macOS)";
 
-    /// <summary>The collection request file this tab was opened from, if any.</summary>
-    public string? CollectionPath { get; private init; }
+    /// <summary>The collection request file this tab was opened from, if any; it follows a rename or move.</summary>
+    [ObservableProperty]
+    public partial string? CollectionPath { get; private set; }
 
     /// <summary>The collection request's name, which titles the tab.</summary>
-    public string? RequestName { get; private init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title))]
+    public partial string? RequestName { get; private set; }
 
     /// <summary>Where a collection request came from: "Orders API › Users › create-user.yml".</summary>
-    public string? Source { get; private init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSource))]
+    public partial string? Source { get; private set; }
 
     public bool HasSource => Source is not null;
 
@@ -254,9 +259,14 @@ public sealed partial class RequestTabViewModel : ObservableObject
     /// What Bruno would do with a collection request that INU won't (decision 83), one line each,
     /// so a difference is never silent.
     /// </summary>
-    public string? Notes { get; private init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNotes))]
+    public partial string? Notes { get; private set; }
 
     public bool HasNotes => Notes is not null;
+
+    /// <summary>The request a collection tab sends as it was opened, to tell whether it has been edited since.</summary>
+    private (RequestSpec Request, bool FollowRedirects, int? TimeoutMs)? _openedAs;
 
     public string Title
     {
@@ -340,13 +350,57 @@ public sealed partial class RequestTabViewModel : ObservableObject
         {
             IsEnabled = h.Enabled,
         });
-        return new RequestTabViewModel(host, prepared.Method, prepared.Url, rows, document, kept, prepared.Options)
+        var tab = new RequestTabViewModel(host, prepared.Method, prepared.Url, rows, document, kept, prepared.Options)
         {
             CollectionPath = path,
             RequestName = prepared.Name,
             Source = prepared.Source,
             Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes),
         };
+        tab._openedAs = tab.TryBuild(out var spec, out var options, out _) ? (spec, options.FollowRedirects, options.TimeoutMs) : null;
+        return tab;
+    }
+
+    /// <summary>
+    /// Whether this collection tab would still send exactly what it opened with, and shows nothing
+    /// else worth keeping: no response, and not sending. Such a tab can be opened again from the
+    /// file without losing anything.
+    /// </summary>
+    internal bool IsAsOpened
+    {
+        get
+        {
+            if (_openedAs is not { } opened || Response is not null || IsSending || !TryBuild(out var now, out var options, out _))
+            {
+                return false;
+            }
+
+            return now.Method == opened.Request.Method
+                && now.Url == opened.Request.Url
+                && now.Headers.SequenceEqual(opened.Request.Headers)
+                && now.Body.Span.SequenceEqual(opened.Request.Body.Span)
+                && options.FollowRedirects == opened.FollowRedirects
+                && options.TimeoutMs == opened.TimeoutMs
+                && !options.AllowInvalidCertificates;
+        }
+    }
+
+    /// <summary>
+    /// The request this tab was opened from was renamed or moved in its collection (decision 95):
+    /// the tab follows it. A move to another folder can change what the folder gives the request,
+    /// which this tab's rows don't show, so it says so.
+    /// </summary>
+    internal void Relocate(string path, string name, string source, bool folderChanged)
+    {
+        var from = Source;
+        CollectionPath = path;
+        RequestName = name;
+        Source = source;
+        if (folderChanged)
+        {
+            var note = $"Moved here from {from} since this tab opened. Its rows are still the ones it opened with there; close the tab and open the request again for what this folder gives it.";
+            Notes = Notes is null ? note : Notes + "\n" + note;
+        }
     }
 
     /// <summary>Asks the window to save the last send into a collection.</summary>

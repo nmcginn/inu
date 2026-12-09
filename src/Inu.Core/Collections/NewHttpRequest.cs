@@ -1,8 +1,9 @@
 namespace Inu.Core.Collections;
 
 /// <summary>
-/// An HTTP request to write as a new collection file: only what a request saved from history can
-/// hold (decision 91). Every header is written enabled, and the request's auth is none.
+/// An HTTP request to write as a new collection file: what a request saved from history can hold
+/// (decision 91), or a new request made in a collection (decision 95). The request's auth is none,
+/// or inherited from its folder and collection.
 /// </summary>
 public sealed record NewHttpRequest
 {
@@ -34,4 +35,10 @@ public sealed record NewHttpRequest
     public bool FollowRedirects { get; init; }
 
     public int MaxRedirects { get; init; }
+
+    /// <summary>
+    /// <c>auth: inherit</c>, as Bruno makes a new request: it uses whatever auth its folder or the
+    /// collection sets. Otherwise none, which Bruno leaves out of the file.
+    /// </summary>
+    public bool InheritAuth { get; init; }
 }

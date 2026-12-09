@@ -81,7 +81,7 @@ public static class CollectionSaver
             return CollectionSaveResult.Failed($"{path} already exists, and saving never replaces a request. Choose another name.");
         }
 
-        var seq = (int)Math.Floor(into.Items.OfType<CollectionRequest>().Select(r => r.Seq).DefaultIfEmpty(0).Max()) + 1;
+        var seq = NextSeq(into);
         var promoted = HistoryPromotion.Promote(entry, name, seq);
         if (promoted.Promoted is not { } promotion)
         {
@@ -175,23 +175,7 @@ public static class CollectionSaver
             _ => Uri.UnescapeDataString(segments[^1]),
         };
 
-        var name = new StringBuilder($"{method.Trim()} {last}".Trim());
-        for (var i = 0; i < name.Length; i++)
-        {
-            if (UnsafeNameCharacters.Contains(name[i]) || char.IsControl(name[i]))
-            {
-                name[i] = '-';
-            }
-        }
-
-        var text = name.ToString();
-        if (text.Length > 60)
-        {
-            // Never between the halves of a surrogate pair.
-            text = text[..(char.IsHighSurrogate(text[59]) ? 59 : 60)];
-        }
-
-        text = text.TrimEnd('.', ' ');
+        var text = FileNameFor($"{method.Trim()} {last}".Trim(), 60);
         if (NameProblem(text) is not null)
         {
             text = "New request";
@@ -205,6 +189,38 @@ public static class CollectionSaver
 
         return candidate;
     }
+
+    /// <summary>
+    /// A file name for a request called <paramref name="name"/>, as Bruno's dialogs make one: each
+    /// character that can't be in a file name everywhere becomes <c>-</c>, and the dots and spaces
+    /// Windows would take off the end are taken off. It may still be one <see cref="NameProblem"/>
+    /// refuses (empty, or a device name); a front end shows why.
+    /// </summary>
+    public static string FileNameFor(string name, int maxLength = 255)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var file = new StringBuilder(name.Trim());
+        for (var i = 0; i < file.Length; i++)
+        {
+            if (UnsafeNameCharacters.Contains(file[i]) || char.IsControl(file[i]))
+            {
+                file[i] = '-';
+            }
+        }
+
+        var text = file.ToString();
+        if (text.Length > maxLength)
+        {
+            // Never between the halves of a surrogate pair.
+            text = text[..(char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength)];
+        }
+
+        return text.TrimEnd('.', ' ');
+    }
+
+    /// <summary>The <c>seq</c> that puts a new request last in <paramref name="folder"/>: one more than its highest.</summary>
+    internal static int NextSeq(CollectionFolder folder) =>
+        (int)Math.Min(Math.Floor(folder.Items.OfType<CollectionRequest>().Select(r => r.Seq).DefaultIfEmpty(0).Max()) + 1, int.MaxValue);
 
     private static string? FindCollectionRoot(string directory, IFileSystem fileSystem)
     {
@@ -248,7 +264,7 @@ public static class CollectionSaver
     /// Writes a file that must not exist: to a temporary name beside it first, so Bruno and INU
     /// never see half a request, then renamed into place, which fails if the name was taken meanwhile.
     /// </summary>
-    private static async Task<string?> WriteNewFileAsync(string path, ReadOnlyMemory<byte> bytes, IFileSystem fileSystem, CancellationToken cancellationToken)
+    internal static async Task<string?> WriteNewFileAsync(string path, ReadOnlyMemory<byte> bytes, IFileSystem fileSystem, CancellationToken cancellationToken)
     {
         var temp = Path.Join(Path.GetDirectoryName(path), $".inu-{Guid.NewGuid():N}.tmp");
         try
@@ -271,7 +287,7 @@ public static class CollectionSaver
         }
     }
 
-    private static void TryDelete(IFileSystem fileSystem, string path)
+    internal static void TryDelete(IFileSystem fileSystem, string path)
     {
         try
         {

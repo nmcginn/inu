@@ -40,6 +40,10 @@ public static class OpenCollectionWriter
         }
 
         Body(yaml, request.Body);
+        if (request.InheritAuth)
+        {
+            yaml.Append("  auth: inherit\n");
+        }
 
         Block(yaml, "settings");
         yaml.Append("  encodeUrl: ").Append(request.EncodeUrl ? "true" : "false").Append('\n');
