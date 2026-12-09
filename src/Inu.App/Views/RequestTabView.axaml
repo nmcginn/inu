@@ -6,12 +6,13 @@
              xmlns:core="using:Inu.Core.Collections"
              x:Class="Inu.App.Views.RequestTabView"
              x:DataType="vm:RequestTabViewModel">
-  <Grid RowDefinitions="Auto,Auto,*,4,*" Margin="0,6,0,0">
+  <Grid RowDefinitions="Auto,Auto,*,9,*" Margin="0,6,0,0">
     <!-- The request line: method, URL, send. -->
     <Grid Grid.Row="0" ColumnDefinitions="120,*,Auto,Auto" ColumnSpacing="6">
       <ComboBox x:Name="MethodBox" Grid.Column="0" IsEditable="True" HorizontalAlignment="Stretch"
                 ItemsSource="{x:Static vm:RequestTabViewModel.CommonMethods}"
-                Text="{Binding Method}" FontFamily="{StaticResource MonoFont}" />
+                Text="{Binding Method}" FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold"
+                views:Tint.Method="{Binding Method}" />
       <TextBox x:Name="UrlBox" Grid.Column="1" Text="{Binding Url}"
                PlaceholderText="https://api.example.com/items"
                FontFamily="{StaticResource MonoFont}" />
@@ -219,6 +220,7 @@
       </TabItem>
     </TabControl>
 
+    <Border Grid.Row="3" Classes="divider" Height="1" VerticalAlignment="Center" />
     <GridSplitter Grid.Row="3" ResizeDirection="Rows" Background="Transparent" />
 
     <!-- What came back. -->

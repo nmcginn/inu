@@ -26,6 +26,13 @@ public sealed record AppServices
     public SettingsStore? Settings { get; init; }
 
     /// <summary>
+    /// A read of <see cref="Settings"/> already under way, which the window's settings use instead
+    /// of reading again. <c>Program.Main</c> starts it before Avalonia does (decision 119), so by
+    /// the time the window is made the theme is known, and its first frame is in that theme.
+    /// </summary>
+    public Task<SettingsLoadResult>? SettingsLoading { get; init; }
+
+    /// <summary>
     /// The process's environment, for the proxy variables the CLI reads too (decision 63); tests
     /// hand in their own, so the machine's proxy never decides where a loopback request goes.
     /// </summary>
@@ -60,6 +67,10 @@ public sealed record AppServices
 
     /// <summary>How often the history list checks for changes (PLAN §4.4: about once a second).</summary>
     public TimeSpan HistoryPollInterval { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>These services, with the settings being read on the thread pool from now on.</summary>
+    public AppServices StartLoadingSettings() =>
+        Settings is { } settings ? this with { SettingsLoading = Task.Run(() => settings.LoadAsync(CancellationToken.None)) } : this;
 
     /// <summary>The real machine: the OS resolver, the system clock, and PLAN §4.4's data directory, which the CLI uses too.</summary>
     public static AppServices ForThisMachine()

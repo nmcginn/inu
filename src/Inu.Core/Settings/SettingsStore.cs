@@ -36,14 +36,18 @@ public sealed record AppSettings
     /// </summary>
     public string Proxy { get; init; } = "";
 
+    /// <summary>Whether the GUI follows the operating system's light or dark look, or always uses one.</summary>
+    public ThemePreference Theme { get; init; } = ThemePreference.System;
+
     public bool Equals(AppSettings? other) =>
         other is not null
         && KeepFullHistoryBodies == other.KeepFullHistoryBodies
         && OpenCollections.SequenceEqual(other.OpenCollections, StringComparer.Ordinal)
         && ProxyMode == other.ProxyMode
-        && string.Equals(Proxy, other.Proxy, StringComparison.Ordinal);
+        && string.Equals(Proxy, other.Proxy, StringComparison.Ordinal)
+        && Theme == other.Theme;
 
-    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy);
+    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy, Theme);
 }
 
 /// <summary>
@@ -69,9 +73,10 @@ public static class SettingNames
     public const string OpenCollections = "openCollections";
     public const string ProxyMode = "proxyMode";
     public const string Proxy = "proxy";
+    public const string Theme = "theme";
 
     /// <summary>Every setting this version knows.</summary>
-    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy];
+    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy, Theme];
 }
 
 /// <summary>
@@ -100,6 +105,7 @@ public sealed class SettingsStore
     private const string OpenCollectionsName = SettingNames.OpenCollections;
     private const string ProxyModeName = SettingNames.ProxyMode;
     private const string ProxyName = SettingNames.Proxy;
+    private const string ThemeName = SettingNames.Theme;
 
     private const string CreateTable =
         "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) WITHOUT ROWID;";
@@ -352,7 +358,7 @@ public sealed class SettingsStore
         var unreadable = new List<string>();
         foreach (var (name, json) in rows)
         {
-            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName))
+            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName or ThemeName))
             {
                 // A newer INU's setting: kept, untouched.
                 continue;
@@ -408,6 +414,9 @@ public sealed class SettingsStore
             case ProxyModeName when value.ValueKind == JsonValueKind.String && ParseMode(value.GetString()!) is { } mode:
                 applied = settings with { ProxyMode = mode };
                 return true;
+            case ThemeName when value.ValueKind == JsonValueKind.String && ParseTheme(value.GetString()!) is { } theme:
+                applied = settings with { Theme = theme };
+                return true;
             default:
                 return false;
         }
@@ -428,6 +437,21 @@ public sealed class SettingsStore
         _ => "environment",
     };
 
+    private static ThemePreference? ParseTheme(string value) => value switch
+    {
+        "system" => ThemePreference.System,
+        "light" => ThemePreference.Light,
+        "dark" => ThemePreference.Dark,
+        _ => null,
+    };
+
+    private static string ThemeValue(ThemePreference theme) => theme switch
+    {
+        ThemePreference.Light => "light",
+        ThemePreference.Dark => "dark",
+        _ => "system",
+    };
+
     /// <summary>Every setting this version knows, as a row of JSON text.</summary>
     private static List<(string Name, string Json)> Rows(AppSettings settings) =>
     [
@@ -444,6 +468,7 @@ public sealed class SettingsStore
         })),
         (ProxyModeName, Json(w => w.WriteStringValue(ModeName(settings.ProxyMode)))),
         (ProxyName, Json(w => w.WriteStringValue(settings.Proxy))),
+        (ThemeName, Json(w => w.WriteStringValue(ThemeValue(settings.Theme)))),
     ];
 
     private static string Json(Action<Utf8JsonWriter> write)

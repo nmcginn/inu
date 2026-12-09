@@ -1004,6 +1004,65 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     /// <summary>
+    /// Decision 119: changing the theme re-resolves every themed colour in the window on the UI
+    /// thread, and redraws the JSON on screen in the new one. It can't move off that thread, so it
+    /// has to be quick with the window at its fullest: a 20 MB response's preview, a collection's
+    /// tree, history, and the settings flyout it is changed from.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Switching_between_light_and_dark_with_a_20_MB_response_open_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        RouteLargeBodies();
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warm = await LargeResponseAsync("/stall-3mb"))
+        {
+            await SwitchThemesAsync(warm, probe: null);
+        }
+
+        await using var shown = await LargeResponseAsync("/stall-20mb");
+        await shown.Vm.Collections.OpenAsync(Path.Combine(CollectionTests.Fixtures, "orders-api"));
+        await SettleAsync();
+        // Receiving 20 MB leaves its garbage behind, and collecting it paused every thread for up
+        // to 190 ms, the probe's too, before the first switch: that is the send's cost, which the
+        // large-response tests measure, not the switch's.
+        StartFromACollectedHeap();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        await SwitchThemesAsync(shown, probe);
+        probe.Dispose();
+
+        Assert.Equal(Avalonia.Styling.ThemeVariant.Dark, shown.Window.ActualThemeVariant);
+        Report("switching light and dark with 20 MB JSON open", probe);
+        Assert.True(probe.Samples > 20, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>Light, dark, light, dark from the settings flyout, the window drawn in each.</summary>
+    private static async Task SwitchThemesAsync(Shown shown, DispatcherStallProbe? probe)
+    {
+        var settingsButton = shown.Window.Named<Button>("SettingsButton");
+        var flyout = (Flyout)settingsButton.Flyout!;
+        flyout.ShowAt(settingsButton);
+        var panel = (Panel)flyout.Content!;
+        await WaitUntilAsync(() => panel.IsVisible && panel.IsArrangeValid, because: "the flyout to open");
+        foreach (var name in new[] { "ThemeLight", "ThemeDark", "ThemeLight", "ThemeDark" })
+        {
+            probe?.Mark(name);
+            panel.Named<RadioButton>(name).IsChecked = true;
+            await SettleAsync();
+            using (shown.Window.CaptureRenderedFrame())
+            {
+            }
+
+            probe?.Mark("drawn");
+            await shown.Vm.Settings.Saving;
+        }
+
+        flyout.Hide();
+    }
+
+    /// <summary>
     /// Collects whatever earlier tests left on the heap, so a collection of their garbage isn't
     /// measured as this test's stall. The stall tests share one process, and the large-body ones
     /// leave hundreds of megabytes behind.

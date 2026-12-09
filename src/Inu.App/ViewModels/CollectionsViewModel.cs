@@ -93,6 +93,9 @@ public sealed partial class CollectionRowViewModel : ObservableObject
 
     public string Glyph => IsBroken ? "!" : !IsExpandable ? "" : IsExpanded ? "▾" : "▸";
 
+    /// <summary>The method a request's row is coloured by; nothing for a folder's expander or a broken file's mark.</summary>
+    public string? MethodTint => IsRequest ? Method : null;
+
     /// <summary>What goes before the name: the expander, the method, or the broken file's mark.</summary>
     public string Prefix => IsRequest ? Method + " " : Glyph + " ";
 
