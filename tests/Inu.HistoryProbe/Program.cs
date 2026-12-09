@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using Inu.Core.History;
 using Inu.Core.Http;
+using Inu.Core.Settings;
 
 // inu-history-probe write <directory> <tag> <count> [maxEntries]
 //   Saves <count> entries as fast as it can, pruning to [maxEntries] if given. Any failed save is
@@ -10,9 +11,45 @@ using Inu.Core.Http;
 // inu-history-probe read <directory> <expected> <timeoutMs>
 //   Lists every entry until there are <expected>, printing each distinct count seen on one
 //   line. Exit 1 on a failed read, a count that went down, or the timeout.
+// inu-history-probe load-settings <directory>
+//   Loads settings as the GUI does at start (moving settings.json in), printing "notice" or
+//   "quiet", then the settings. Exit 1 when the load reports an error.
+// inu-history-probe save-settings <directory> <count>
+//   Saves settings <count> times, toggling keep-full-bodies. Any failed save is printed to
+//   stderr, exit 1.
+if (args.Length >= 2 && args[0] is "load-settings" or "save-settings")
+{
+    var settings = new SettingsStore(new HistoryStoreOptions { Directory = args[1] });
+    if (args[0] == "load-settings")
+    {
+        var loaded = await settings.LoadAsync(CancellationToken.None);
+        if (loaded.Error is not null)
+        {
+            Console.Error.WriteLine(loaded.Error);
+            return 1;
+        }
+
+        var s = loaded.Settings;
+        Console.WriteLine($"{(loaded.Notice is null ? "quiet" : "notice")} {s.KeepFullHistoryBodies} {s.ProxyMode} {s.Proxy} {string.Join('|', s.OpenCollections)}");
+        return 0;
+    }
+
+    var saves = int.Parse(args[2], CultureInfo.InvariantCulture);
+    for (var i = 0; i < saves; i++)
+    {
+        if (await settings.SaveAsync(new AppSettings { KeepFullHistoryBodies = i % 2 == 0, OpenCollections = [$"/work/{i}"] }, CancellationToken.None) is { } error)
+        {
+            Console.Error.WriteLine($"settings save {i} failed: {error}");
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 if (args.Length != 4 && !(args.Length == 5 && args[0] == "write"))
 {
-    Console.Error.WriteLine("usage: write <dir> <tag> <count> [maxEntries] | read <dir> <expected> <timeoutMs>");
+    Console.Error.WriteLine("usage: write <dir> <tag> <count> [maxEntries] | read <dir> <expected> <timeoutMs> | load-settings <dir> | save-settings <dir> <count>");
     return 2;
 }
 

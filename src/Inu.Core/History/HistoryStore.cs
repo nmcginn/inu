@@ -672,6 +672,16 @@ public sealed class HistoryStore
         }
     }
 
+    /// <summary>
+    /// A connection for writing, creating the directory and the database as a save would. For the
+    /// settings that live in the same database (decision 100).
+    /// </summary>
+    internal Task<SqliteConnection> OpenForWriteAsync(CancellationToken cancellationToken)
+    {
+        _options.FileSystem.CreateDirectory(_options.Directory);
+        return OpenAsync(create: true, cancellationToken);
+    }
+
     /// <summary>A connection for reading, or <c>null</c> when there is no history yet.</summary>
     internal async Task<SqliteConnection?> OpenForReadAsync(CancellationToken cancellationToken)
     {

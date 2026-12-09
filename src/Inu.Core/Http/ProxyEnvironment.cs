@@ -1,5 +1,18 @@
 namespace Inu.Core.Http;
 
+/// <summary>How the GUI's proxy setting chooses a proxy (decision 100). <c>inu send</c> keeps curl's rules instead.</summary>
+public enum ProxyMode
+{
+    /// <summary>The proxy variables decide, as they do for <c>inu send</c> without <c>-x</c> (decision 63). The default.</summary>
+    Environment,
+
+    /// <summary>Every URL goes through the setting's address, as with <c>-x</c>; <c>no_proxy</c> still applies.</summary>
+    Always,
+
+    /// <summary>Every URL connects directly, whatever the variables say.</summary>
+    Never,
+}
+
 /// <summary>
 /// What a front end says about the proxy on top of the environment: the CLI's <c>-x</c>,
 /// <c>--noproxy</c>, and <c>-U</c>, or the GUI's proxy setting (decision 63).
@@ -74,6 +87,37 @@ public static class ProxyEnvironment
             NoProxy = NoProxyList.Parse(noProxy),
             UserPassword = overrides.UserPassword,
         };
+    }
+
+    /// <summary>
+    /// The proxy the GUI's setting chooses (decision 100): the variables, its address for every URL
+    /// (with <c>no_proxy</c> applying, as it does to <c>-x</c>), or none. "Never" is settings that
+    /// name <paramref name="settingName"/> as what turned proxies off, so history can say so; a blank
+    /// address under "always" is a proxy a send fails on, saying it has no address, rather than a
+    /// silent direct connection.
+    /// </summary>
+    public static ProxySettings? ForSetting(ProxyMode mode, string address, string settingName, Func<string, string?> environment)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        ArgumentNullException.ThrowIfNull(settingName);
+        ArgumentNullException.ThrowIfNull(environment);
+        switch (mode)
+        {
+            case ProxyMode.Never:
+                return new ProxySettings { DirectBy = settingName };
+            case ProxyMode.Always when !string.IsNullOrWhiteSpace(address):
+                return Resolve(new ProxyOverrides { Proxy = address.Trim(), ProxySettingName = settingName }, environment);
+            case ProxyMode.Always:
+                var none = new ConfiguredProxy("", settingName);
+                return new ProxySettings
+                {
+                    Http = none,
+                    Https = none,
+                    NoProxy = NoProxyList.Parse(environment("no_proxy") ?? environment("NO_PROXY") ?? ""),
+                };
+            default:
+                return Resolve(ProxyOverrides.None, environment);
+        }
     }
 
     /// <summary>The scheme's own variables, then <c>all_proxy</c> and <c>ALL_PROXY</c>; the first that is set decides.</summary>

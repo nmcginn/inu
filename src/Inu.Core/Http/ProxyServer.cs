@@ -65,6 +65,14 @@ public sealed class ProxyServer
         ArgumentNullException.ThrowIfNull(settingName);
         proxy = null;
 
+        if (string.IsNullOrWhiteSpace(address))
+        {
+            // An empty -x or variable means no proxy and never gets here; the GUI's "always use"
+            // with no address does, and so would an -x or variable of only spaces.
+            error = $"The proxy in {settingName} has no address. Give one, as http://host:port.";
+            return false;
+        }
+
         if (address.Any(char.IsControl))
         {
             error = $"The proxy in {settingName} contains a control character. Remove it.";

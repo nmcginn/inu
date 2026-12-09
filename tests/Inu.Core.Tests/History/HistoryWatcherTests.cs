@@ -35,6 +35,43 @@ public sealed class HistoryWatcherTests
     }
 
     [Fact]
+    public async Task A_setting_saved_in_the_same_database_is_not_a_history_change_but_the_next_save_is()
+    {
+        var directory = NewDirectory();
+        await Store(directory).SaveAsync(Record());
+        await using var watcher = Store(directory).Watch();
+        Assert.True((await watcher.PollAsync(Token)).Changed);
+        var settings = new Inu.Core.Settings.SettingsStore(new HistoryStoreOptions { Directory = directory });
+
+        Assert.Null(await settings.SaveAsync(new Inu.Core.Settings.AppSettings { KeepFullHistoryBodies = true }, Token));
+        var afterSetting = await watcher.PollAsync(Token);
+        Assert.Null(await settings.SaveAsync(new Inu.Core.Settings.AppSettings { Proxy = "http://p.test:1" }, Token));
+        var afterAnother = await watcher.PollAsync(Token);
+        await Store(directory).SaveAsync(Record(url: "http://api.test/second"));
+        var afterSave = await watcher.PollAsync(Token);
+
+        Assert.True(afterSetting.Succeeded, afterSetting.Error);
+        Assert.False(afterSetting.Changed);
+        Assert.False(afterAnother.Changed);
+        Assert.True(afterSave.Changed);
+    }
+
+    [Fact]
+    public async Task A_save_that_prunes_the_oldest_entry_is_a_change()
+    {
+        var directory = NewDirectory();
+        var capped = new HistoryStore(new HistoryStoreOptions { Directory = directory, MaxEntries = 1 });
+        await capped.SaveAsync(Record(startedAt: DateTimeOffset.UnixEpoch));
+        await using var watcher = Store(directory).Watch();
+        Assert.True((await watcher.PollAsync(Token)).Changed);
+
+        await capped.SaveAsync(Record(url: "http://api.test/second", startedAt: DateTimeOffset.UnixEpoch.AddMinutes(1)));
+
+        Assert.True((await watcher.PollAsync(Token)).Changed);
+        Assert.Equal("http://api.test/second", Assert.Single(await Store(directory).ListAsync()).Url);
+    }
+
+    [Fact]
     public async Task A_store_created_after_the_watcher_started_is_reported_when_it_appears()
     {
         var directory = NewDirectory();

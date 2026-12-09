@@ -40,6 +40,12 @@ public sealed class ProxySettings
     /// </summary>
     public string? UserPassword { get; init; }
 
+    /// <summary>
+    /// The setting that turned proxies off for every URL, when one did: the GUI's proxy setting set
+    /// to "never" (decision 100). History records it, so a direct send says why it was direct.
+    /// </summary>
+    public string? DirectBy { get; init; }
+
     /// <summary>True when no hop could ever use a proxy, so the front end can leave <see cref="SendOptions.Proxy"/> null.</summary>
     public bool IsEmpty => Http is null && Https is null;
 

@@ -12,9 +12,9 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, and M17 to M21 are merged, and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M22, settings in the history database with a proxy mode (decision 100). Then M9's Save, through a collection tab that edits the request as Bruno shows it (decision 105), and M9's non-text bodies under `data/` (decision 107). M15, reading `.bru` collections, needs only M8 now (decision 106).
-- Open PRs waiting on review: the PR that records the maintainer's answers (decisions 100 to 108) and adds M22 and M23. Its only code change is the footprint report's, for decision 103.
+- Current: M0 to M8, M14, and M17 to M21 are merged (M22 is in review), and M9's `inu save`, "Save to collection", create, rename, and move in the collections sidebar, and reload on external change. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M9's Save, through a collection tab that edits the request as Bruno shows it (decision 105), and M9's non-text bodies under `data/` (decision 107). M15, reading `.bru` collections, needs only M8 now (decision 106).
+- Open PRs waiting on review: M22, settings in the history database with a proxy mode (decisions 109, 110).
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
 - No questions are open. The maintainer's answers on settings, secrets, and performance are decisions 100 to 104, and Q2 to Q5 are decisions 105 to 108.
@@ -32,22 +32,6 @@ None open. Q2 to Q5 were answered as decisions 105 to 108.
 ---
 
 ## Open
-
-### M22: Settings in the history database, and a proxy mode
-
-- [ ] **Keep every setting in the SQLite database history uses, and let the GUI's proxy be the environment's, always one address, or none.**
-  *Needs:* M17, M18. *Decided (decision 100):* all application data in one place, the proxy as a mode and a value, and no secret store in the MVP.
-  - The settings `settings.json` holds today (keep-full-bodies, the open collections, the proxy) move into the database, in a table history's retention never touches. Settings the running version doesn't know survive its saves, as decision 58 required of the file.
-  - A `settings.json` from an earlier INU is read in once, the first time the database has no settings, then deleted. A damaged one gives the defaults and one message, as today.
-  - Settings shows the proxy as three choices: use the environment (the default, decision 63), always use this address, or never use a proxy. An old non-empty `proxy` becomes "always use" with its value. `inu send` keeps curl's rules (`-x`, `--noproxy`, the variables).
-  - `inu send` reads keep-full-bodies from the database, still only for a send with a body over 8 MB, with `INU_HISTORY_FULL_BODIES` overriding it (decisions 64, 97).
-
-  *Acceptance:*
-  - Against a loopback proxy, with `http_proxy` set to it: "environment" goes through it, "always use" goes through the address given (and `no_proxy` still applies to it, as to `-x`), and "never use" goes direct. History records which, naming INU's proxy setting where it decided.
-  - Proxy credentials typed into the address are kept as typed (decision 100) and never shown in messages, which name only `host:port`.
-  - An old `settings.json`, a damaged one, and none at all each start with the right settings, and only the first two leave a message. The import happens once, even with two INUs starting at once.
-  - The awkward history cases hold for settings too: the CLI writing history while the GUI changes a setting, and an unwritable or full database. A setting that can't be saved says so, and the change applies until INU quits.
-  - `docs/ARCHITECTURE.md` and decision 58 say where settings live now.
 
 ### M9: Bruno collections (write), and saving from history
 
@@ -133,6 +117,7 @@ None open. Q2 to Q5 were answered as decisions 105 to 108.
 
 ## Done
 
+- M22 Settings in the history database, and a proxy mode: a `settings` table in `history.db`, one JSON row per setting, schema version unchanged, rows a newer INU added kept, retention never touching it; an earlier `settings.json` moved in once by the GUI (once across two INUs starting together) and deleted, read where it is by the CLI until then; the CLI never writes settings and warns only when keep-full-bodies can't be read; the GUI's proxy as "use the environment", "always use" an address (`no_proxy` still applying), or "never", which history records; the history list no longer reloads on a settings save (100, 109, 110).
 - M18 Proxy support in the GUI: Core's `ProxyEnvironment` resolves both front ends' proxy from the same variables (the same cases run against `inu send` and the GUI); a proxy field in Settings overrides them as `-x` does, recorded in history as "INU's proxy setting"; a history entry is re-sent through the proxy resolved now; a proxy's 407 shows the CLI's words (`ProxyAnswers`); the timing table names the proxy beside the tunnel phase. Also: minimising the window overtakes a collection check in flight, the macOS failure on master (98, 99).
 - M17 The CLI honours the GUI's keep-full-bodies setting: `inu send` reads `keepFullHistoryBodies` from `settings.json` only for a send with a body over 8 MB (`HistoryStore.HasBodyOverCut`), `INU_HISTORY_FULL_BODIES` set and not empty overriding it both ways; a damaged file is the cut and one warning line; no measurable cold-send cost (64, 97).
 - M21 The 20 MB response's first display on Intel macOS: INU's append slices sized to the machine, and the test no longer timing the window's opening; the remaining high stalls there are the runner's, and by the maintainer's decision the stall tests report on every platform without gating, so the last acceptance line (8 green rounds in a row) no longer applies (90, 93).

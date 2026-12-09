@@ -138,7 +138,7 @@ The CLI and the GUI ship as separate executables.
 
 ### 4.4 Shared history store
 
-- **Location:** one SQLite database in WAL mode in the platform data directory: `%LOCALAPPDATA%\INU` on Windows, `~/Library/Application Support/INU` on macOS.
+- **Location:** one SQLite database in WAL mode in the platform data directory: `%LOCALAPPDATA%\INU` on Windows, `~/Library/Application Support/INU` on macOS. *Amended by the maintainer (decision 100):* INU's settings live in the same database, in a table retention never touches (built in decision 109).
 - **Concurrent access:** the CLI and the GUI may both have it open at the same time. Writers use a busy timeout and short transactions.
 - **Large bodies:** bodies over 256 KB are stored as files beside the database, referenced by content hash. Bodies over 8 MB are stored truncated unless the user opts into keeping them in full: a GUI setting from M4, which `inu send` reads too, and `INU_HISTORY_FULL_BODIES` (`1` or `0`) to decide for one CLI run (decisions 55, 64, 97).
 - **Live updates:** the GUI checks `PRAGMA data_version` about once a second while it's visible. That's cheap, and it works on both platforms, unlike file watchers. A request sent from the CLI appears in an open GUI within about a second.

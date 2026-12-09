@@ -22,6 +22,7 @@ public sealed record AppServices
     /// <summary>Where history lives, or <c>null</c> when INU couldn't work out a data directory.</summary>
     public HistoryStoreOptions? History { get; init; }
 
+    /// <summary>INU's settings, in the history database (decision 100); <c>null</c> when there is no data directory.</summary>
     public SettingsStore? Settings { get; init; }
 
     /// <summary>
@@ -84,6 +85,7 @@ public sealed record AppServices
             };
         }
 
+        var history = new HistoryStoreOptions { Directory = directory, FileSystem = fileSystem };
         return new AppServices
         {
             Engine = engine,
@@ -92,8 +94,8 @@ public sealed record AppServices
             SaveFiles = new StorageSaveFilePicker(),
             Folders = new StorageFolderPicker(),
             OpenEndpoint = openEndpoint,
-            History = new HistoryStoreOptions { Directory = directory, FileSystem = fileSystem },
-            Settings = new SettingsStore(directory, fileSystem),
+            History = history,
+            Settings = new SettingsStore(history),
         };
     }
 }

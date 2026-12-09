@@ -515,9 +515,11 @@ internal sealed record ResponseSnapshot
     /// <summary>What "save to file" suggests: the server's file name, the URL's, or <c>response</c>.</summary>
     public string SuggestedFileName { get; init; } = "response";
 
-    public static ResponseSnapshot From(SendResult result)
+    /// <param name="result">What came back.</param>
+    /// <param name="proxies">The proxy settings it was sent with, so a send a setting kept direct says so.</param>
+    public static ResponseSnapshot From(SendResult result, ProxySettings? proxies = null)
     {
-        var hops = result.Exchanges.Select(e => (e.Timings, e.Request.Url, Via(e.Proxy?.Authority, e.Proxy?.SettingName))).ToList();
+        var hops = result.Exchanges.Select(e => (e.Timings, e.Request.Url, Via(e.Proxy?.Authority, e.Proxy?.SettingName, proxies?.DirectBy))).ToList();
         var response = result.Response;
         var last = result.Exchanges.Count == 0 ? null : result.Exchanges[^1];
         var error = ExplainProxy(
@@ -538,7 +540,7 @@ internal sealed record ResponseSnapshot
 
     public static ResponseSnapshot From(HistoryEntry entry, string origin)
     {
-        var hops = entry.Exchanges.Select(e => (e.Timings, e.Request.Url, Via(e.Proxy?.Authority, e.Proxy?.SettingName))).ToList();
+        var hops = entry.Exchanges.Select(e => (e.Timings, e.Request.Url, Via(e.Proxy?.Authority, e.Proxy?.SettingName, entry.Options.Proxy?.DirectBy))).ToList();
         var response = entry.Exchanges.Count == 0 ? null : entry.Exchanges[^1].Response;
         string? storedNote = null;
         if (response?.Body is { Missing: true })
@@ -601,14 +603,20 @@ internal sealed record ResponseSnapshot
         return shown;
     }
 
-    private static string? Via(string? authority, string? settingName) =>
-        authority is null ? null : $"{authority} (from {settingName})";
+    /// <summary>
+    /// The timing table's "Proxy" row: the proxy and where it came from, or "none" and the setting
+    /// that said so (decision 100), since a direct send otherwise looks like one no proxy was set for.
+    /// </summary>
+    private static string? Via(string? authority, string? settingName, string? directBy) =>
+        authority is not null ? $"{authority} (from {settingName})"
+        : directBy is not null ? $"none (from {directBy})"
+        : null;
 
     /// <summary>The GUI's counterpart of the CLI's <c>-U</c> hint: credentials go in the proxy's address, wherever that was set.</summary>
     private static string ProxyCredentialsHint(string settingName) =>
         settingName == SettingsViewModel.ProxySettingName
             ? "Credentials go in the proxy's address in Settings: http://user:password@host:port."
-            : $"Credentials go in the proxy's address in {settingName} (http://user:password@host:port), or in a proxy set in Settings, which INU uses instead.";
+            : $"Credentials go in the proxy's address in {settingName} (http://user:password@host:port), or in Settings under \"Always use this proxy\".";
 
     private static ResponseSnapshot Build(
         SendOutcome outcome,

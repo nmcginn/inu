@@ -19,13 +19,16 @@ internal static class CliHistory
     /// <summary>
     /// The store to save <paramref name="record"/> into, keeping bodies over 8 MB whole when the
     /// user asked to (decision 64): <c>INU_HISTORY_FULL_BODIES</c>, set and not empty, decides for
-    /// this run; otherwise the GUI's <c>keepFullHistoryBodies</c> in <c>settings.json</c> does.
+    /// this run; otherwise the GUI's keep-full-bodies setting, in the history database (decision
+    /// 100), does.
     /// </summary>
     /// <remarks>
-    /// The file is read only when the record has a body over the cut, the one case the setting
-    /// changes, so an ordinary send never touches it and a damaged file is mentioned only when it
-    /// mattered (decision 97). Reading it is never cancelled, like the save it belongs to; a file
-    /// that can't be read is the default, cut, plus the one warning line this returns.
+    /// The setting is read only when the record has a body over the cut, the one case it changes,
+    /// so an ordinary send never reads it and a damaged setting is mentioned only when it mattered
+    /// (decision 97). Before the GUI has moved an earlier INU's <c>settings.json</c> into the
+    /// database, the file is read where it is; the CLI never writes either. Reading is never
+    /// cancelled, like the save it belongs to; a setting that can't be read is the default, cut,
+    /// plus the one warning line this returns.
     /// </remarks>
     public static async Task<(HistoryStore? Store, string? Warning)> OpenForSaveAsync(CliHost host, HistoryRecord record)
     {
@@ -46,8 +49,8 @@ internal static class CliHistory
             return (store, null);
         }
 
-        var settings = await new SettingsStore(directory, host.FileSystem).LoadAsync(CancellationToken.None).ConfigureAwait(false);
-        if (settings.Error is { } error)
+        var settings = await new SettingsStore(options).ReadAsync(CancellationToken.None).ConfigureAwait(false);
+        if (settings.Error is { } error && settings.Unread.Contains(SettingNames.KeepFullHistoryBodies))
         {
             return (store, $"{error} History kept the first 8 MB of this send's bodies over 8 MB; {FullBodiesVariable}=1 keeps them whole.");
         }

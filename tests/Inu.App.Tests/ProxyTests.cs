@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using Inu.App.ViewModels;
 using Inu.Core.History;
 using Inu.Core.Http;
+using Inu.Core.Settings;
 using Inu.Testing;
 using static Inu.App.Tests.AppTestKit;
 
@@ -22,6 +23,13 @@ public sealed class ProxyTests(ServerFixture fixture)
     private static readonly string EncodedCredentials = Convert.ToBase64String(Encoding.UTF8.GetBytes("alice:" + Password));
 
     private LoopbackServer Server => fixture.Server;
+
+    /// <summary>"Always use this proxy", with <paramref name="address"/>, as the user chooses it in Settings.</summary>
+    private static void AlwaysUse(MainWindowViewModel vm, string address)
+    {
+        vm.Settings.Proxy = address;
+        vm.Settings.AlwaysUsesProxy = true;
+    }
 
     private static AppServices WithEnvironment(IReadOnlyDictionary<string, string> environment) =>
         Services() with { Environment = name => environment.GetValueOrDefault(name) };
@@ -75,7 +83,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         var services = WithEnvironment(new Dictionary<string, string> { ["https_proxy"] = fromEnvironment.Address, ["http_proxy"] = fromEnvironment.Address });
         await using var vm = new MainWindowViewModel(services);
         await vm.StartAsync();
-        vm.Settings.Proxy = $"http://{fromSettings.Address}";
+        AlwaysUse(vm, $"http://{fromSettings.Address}");
         await vm.Settings.Saving;
 
         var tab = await SendAsync(vm, Server.HttpsUrl("/echo"));
@@ -95,7 +103,7 @@ public sealed class ProxyTests(ServerFixture fixture)
     {
         await using var proxy = LoopbackProxy.Start();
         await using var vm = new MainWindowViewModel(WithEnvironment(new Dictionary<string, string> { ["no_proxy"] = "127.0.0.1" }));
-        vm.Settings.Proxy = proxy.Address;
+        AlwaysUse(vm, proxy.Address);
 
         var tab = await SendAsync(vm, Server.Url("/echo"));
 
@@ -103,18 +111,63 @@ public sealed class ProxyTests(ServerFixture fixture)
         Assert.Empty(proxy.Heads);
     }
 
-    [AvaloniaTheory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task A_blank_proxy_setting_leaves_the_choice_to_the_variables(string blank)
+    [AvaloniaFact]
+    public async Task Using_the_environment_leaves_the_choice_to_the_variables_whatever_address_is_kept()
     {
-        await using var proxy = LoopbackProxy.Start();
-        await using var vm = new MainWindowViewModel(WithEnvironment(new Dictionary<string, string> { ["http_proxy"] = proxy.Address }));
-        vm.Settings.Proxy = blank;
+        await using var variable = LoopbackProxy.Start();
+        await using var kept = LoopbackProxy.Start();
+        await using var vm = new MainWindowViewModel(WithEnvironment(new Dictionary<string, string> { ["http_proxy"] = variable.Address }));
+        AlwaysUse(vm, kept.Address);
+        vm.Settings.UsesEnvironmentProxy = true;
 
         await SendAsync(vm, Server.Url("/echo"));
 
-        Assert.StartsWith($"GET {Server.Url("/echo")} HTTP/1.1\r\n", Assert.Single(proxy.Heads), StringComparison.Ordinal);
+        Assert.Equal(kept.Address, vm.Settings.Proxy);
+        Assert.False(vm.Settings.HasProxyError);
+        Assert.StartsWith($"GET {Server.Url("/echo")} HTTP/1.1\r\n", Assert.Single(variable.Heads), StringComparison.Ordinal);
+        Assert.Empty(kept.Heads);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Never_using_a_proxy_goes_directly_whatever_the_variables_say_and_says_so_in_the_timing_table_and_history(bool https)
+    {
+        await using var variable = LoopbackProxy.Start();
+        var services = WithEnvironment(new Dictionary<string, string> { ["http_proxy"] = variable.Address, ["https_proxy"] = variable.Address, ["ALL_PROXY"] = variable.Address });
+        await using var vm = new MainWindowViewModel(services);
+        await vm.StartAsync();
+        AlwaysUse(vm, variable.Address);
+        vm.Settings.NeverUsesProxy = true;
+
+        var tab = await SendAsync(vm, https ? Server.HttpsUrl("/echo") : Server.Url("/echo"));
+        await WaitUntilAsync(() => vm.History.Items.Count == 1, because: "the send in history");
+        await vm.OpenEntryCommand.ExecuteAsync(vm.History.Items[0]);
+
+        Assert.StartsWith("GET /echo HTTP/1.1\r\n", EchoText(tab), StringComparison.Ordinal);
+        Assert.Empty(variable.Heads);
+        var named = new TimingLine("Proxy", $"none (from {SettingsViewModel.ProxySettingName})");
+        Assert.Equal(named, tab.Response!.Timings[0]);
+        Assert.Equal(named, vm.SelectedTab!.Response!.Timings[0]);
+        using var entry = (await Store(services).GetAsync(vm.History.Items[0].Id, Token)).Entry!;
+        Assert.Null(entry.Exchanges[^1].Proxy);
+        Assert.Equal(SettingsViewModel.ProxySettingName, entry.Options.Proxy?.DirectBy);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Always_using_a_proxy_with_no_address_is_flagged_and_a_send_says_so_instead_of_going_directly(string blank)
+    {
+        await using var vm = new MainWindowViewModel(WithEnvironment(new Dictionary<string, string>()));
+
+        AlwaysUse(vm, blank);
+
+        const string Expected = "The proxy in INU's proxy setting has no address. Give one, as http://host:port.";
+        Assert.Equal(Expected, vm.Settings.ProxyError);
+        var tab = await SendAsync(vm, Server.Url("/echo"));
+        Assert.Equal("Not sent", tab.Response!.StatusText);
+        Assert.Equal(Expected, tab.Response.ErrorMessage);
     }
 
     [AvaloniaFact]
@@ -124,9 +177,11 @@ public sealed class ProxyTests(ServerFixture fixture)
         await using var vm = new MainWindowViewModel(WithEnvironment(new Dictionary<string, string>()));
 
         var tab = await SendAsync(vm, Server.Url("/echo"));
-        vm.Settings.Proxy = proxy.Address;
+        AlwaysUse(vm, proxy.Address);
         await tab.SendAsync();
-        vm.Settings.Proxy = "";
+        vm.Settings.NeverUsesProxy = true;
+        await tab.SendAsync();
+        vm.Settings.UsesEnvironmentProxy = true;
         await tab.SendAsync();
 
         Assert.Single(proxy.Heads);
@@ -176,7 +231,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         // The same words inu send's warning has (Inu.Cli.Tests.ProxyTests), then the GUI's way to give credentials.
         Assert.Equal(
             $"The proxy {proxy.Address} (from http_proxy) answered HTTP/1.1 407 Proxy Authentication Required, so the request didn't reach the server. It wants credentials. "
-            + "Credentials go in the proxy's address in http_proxy (http://user:password@host:port), or in a proxy set in Settings, which INU uses instead.",
+            + "Credentials go in the proxy's address in http_proxy (http://user:password@host:port), or in Settings under \"Always use this proxy\".",
             tab.Response.ErrorMessage);
     }
 
@@ -186,7 +241,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         await using var proxy = LoopbackProxy.Start();
         proxy.RequiredAuthorization = "Basic " + Convert.ToBase64String("alice:other"u8);
         await using var vm = new MainWindowViewModel(WithEnvironment(new Dictionary<string, string>()));
-        vm.Settings.Proxy = $"http://alice:{Password}@{proxy.Address}";
+        AlwaysUse(vm, $"http://alice:{Password}@{proxy.Address}");
 
         var tab = await SendAsync(vm, Server.Url("/echo"));
 
@@ -216,7 +271,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         if (status == 407)
         {
             Assert.EndsWith(
-                "It didn't accept the credentials given. Credentials go in the proxy's address in https_proxy (http://user:password@host:port), or in a proxy set in Settings, which INU uses instead.",
+                "It didn't accept the credentials given. Credentials go in the proxy's address in https_proxy (http://user:password@host:port), or in Settings under \"Always use this proxy\".",
                 tab.Response.ErrorMessage,
                 StringComparison.Ordinal);
         }
@@ -281,11 +336,12 @@ public sealed class ProxyTests(ServerFixture fixture)
     [AvaloniaTheory]
     [InlineData("socks5://127.0.0.1:1080", "SOCKS")]
     [InlineData("https://127.0.0.1:3128", "HTTPS proxy")]
+    [InlineData("socks5://alice:hunter2-proxy@127.0.0.1:1080", "SOCKS")]
     public async Task A_proxy_setting_INU_cant_use_is_flagged_as_typed_and_a_send_through_it_says_why(string address, string named)
     {
         await using var vm = new MainWindowViewModel(WithEnvironment(new Dictionary<string, string>()));
 
-        vm.Settings.Proxy = address;
+        AlwaysUse(vm, address);
 
         Assert.True(vm.Settings.HasProxyError);
         Assert.Contains(named, vm.Settings.ProxyError, StringComparison.Ordinal);
@@ -293,9 +349,12 @@ public sealed class ProxyTests(ServerFixture fixture)
         var tab = await SendAsync(vm, Server.Url("/echo"));
         Assert.Equal("Not sent", tab.Response!.StatusText);
         Assert.Equal(vm.Settings.ProxyError, tab.Response.ErrorMessage);
+        AssertNoSecret(tab.Response.ErrorMessage!);
 
-        vm.Settings.Proxy = "";
+        // The address is kept, and not flagged, while the mode doesn't use it.
+        vm.Settings.UsesEnvironmentProxy = true;
         Assert.False(vm.Settings.HasProxyError);
+        Assert.Equal(address, vm.Settings.Proxy);
     }
 
     [AvaloniaFact]
@@ -305,6 +364,7 @@ public sealed class ProxyTests(ServerFixture fixture)
         await using (var first = new MainWindowViewModel(services))
         {
             await first.StartAsync();
+            first.Settings.AlwaysUsesProxy = true;
             // Typed a key at a time: each change saves, and the last one wins.
             foreach (var prefix in Enumerable.Range(1, "http://alice:pw@proxy.test:3128".Length).Select(n => "http://alice:pw@proxy.test:3128"[..n]))
             {
@@ -318,7 +378,10 @@ public sealed class ProxyTests(ServerFixture fixture)
         await using var second = new MainWindowViewModel(services);
         await second.StartAsync();
         Assert.Equal("http://alice:pw@proxy.test:3128", second.Settings.Proxy);
-        Assert.Equal("http://alice:pw@proxy.test:3128", (await services.Settings!.LoadAsync(Token)).Settings.Proxy);
+        Assert.True(second.Settings.AlwaysUsesProxy);
+        Assert.Equal(
+            new AppSettings { ProxyMode = ProxyMode.Always, Proxy = "http://alice:pw@proxy.test:3128" },
+            (await services.Settings!.LoadAsync(Token)).Settings);
     }
 
     private static void AssertNoSecret(string text)
@@ -328,11 +391,11 @@ public sealed class ProxyTests(ServerFixture fixture)
     }
 }
 
-/// <summary>The proxy field in the settings flyout, as the user meets it.</summary>
+/// <summary>The proxy choices in the settings flyout, as the user meets them (decision 100).</summary>
 public sealed class ProxySettingViewTests
 {
     [AvaloniaFact]
-    public async Task The_settings_flyout_has_a_proxy_field_bound_to_the_setting_that_flags_an_address_INU_cant_use()
+    public async Task The_settings_flyout_offers_three_proxy_choices_enabling_the_address_only_for_always_and_flags_one_INU_cant_use()
     {
         await using var vm = new MainWindowViewModel(Services());
         var main = new Inu.App.Views.MainWindow { DataContext = vm };
@@ -343,7 +406,12 @@ public sealed class ProxySettingViewTests
         var panel = (Avalonia.Controls.Panel)flyout.Content!;
         await WaitUntilAsync(() => panel.IsVisible && panel.IsArrangeValid, because: "the flyout to open");
         var box = panel.Named<Avalonia.Controls.TextBox>("ProxyBox");
+        Assert.True(panel.Named<Avalonia.Controls.RadioButton>("ProxyFromEnvironment").IsChecked);
+        Assert.False(box.IsEffectivelyEnabled);
 
+        panel.Named<Avalonia.Controls.RadioButton>("ProxyAlways").IsChecked = true;
+        await WaitUntilAsync(() => vm.Settings.AlwaysUsesProxy && box.IsEffectivelyEnabled, because: "choosing always to enable the address");
+        Assert.False(panel.Named<Avalonia.Controls.RadioButton>("ProxyFromEnvironment").IsChecked);
         box.Text = "socks5://127.0.0.1:1080";
         await WaitUntilAsync(() => vm.Settings.HasProxyError, because: "the setting to take the typed address");
         await WaitUntilAsync(() => true);
@@ -362,6 +430,14 @@ public sealed class ProxySettingViewTests
         using (var frame = main.CaptureRenderedFrame())
         {
             Frames.Keep(frame!, "settings-proxy");
+        }
+
+        panel.Named<Avalonia.Controls.RadioButton>("ProxyNever").IsChecked = true;
+        await WaitUntilAsync(() => vm.Settings.NeverUsesProxy && !box.IsEffectivelyEnabled, because: "choosing never to disable the address");
+        Assert.Equal("http://proxy.corp.test:3128", box.Text);
+        using (var frame = main.CaptureRenderedFrame())
+        {
+            Frames.Keep(frame!, "settings-proxy-never");
         }
 
         flyout.Hide();
