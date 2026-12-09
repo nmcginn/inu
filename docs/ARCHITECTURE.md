@@ -80,7 +80,8 @@ src/
       HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, the body type whose bytes match,
                             #     secrets as {{variables}}, notes for what a collection request can't say (decision 92)
       CollectionSaver.cs    #     find the collection and folder, write a new file without replacing any, read it back,
-                            #     prepare it, and list every difference from the entry (decision 92)
+                            #     prepare it, and list every difference from the entry (decision 92); a name's
+                            #     problems and a suggested name, for the GUI (decision 94)
       Yaml/                 #     the hand-written YAML reader: nodes with positions, the kept source, located errors;
                             #     YamlCoreSchema, plain values as JavaScript's String() makes them; YamlScalarWriter,
                             #     a string as the yaml library Bruno uses writes it (decision 91)
@@ -135,8 +136,12 @@ src/
       HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
       CollectionsViewModel.cs # open collections as a flat list of the rows in view, expanded by path; opening off the
                               # UI thread; reopened at start from settings (decisions 84, 85)
+      SaveToCollectionViewModel.cs # "Save to collection" (decision 94): a history entry into a folder of an open
+                              # collection through Core's CollectionSaver; the entry read, compared with the tab's
+                              # editor, and the file written off the UI thread; the new request revealed in the sidebar
       SettingsViewModel.cs    # the settings flyout over SettingsStore
-    Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab), RequestTabView (and its paste
+    Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
+                            #   Save to collection panel over it, SaveToCollectionView), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68)
 tests/

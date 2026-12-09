@@ -49,7 +49,7 @@ public static class HistoryPromotion
 
         if (request.Body.Truncated)
         {
-            return Failed($"entry {entry.Id}'s request body was over 8 MB, and history kept only its first 8 MB, so the request can't be saved as it was sent. Set INU_HISTORY_FULL_BODIES=1 and send it again to keep the whole body.");
+            return Failed($"entry {entry.Id}'s request body was over 8 MB, and history kept only its first 8 MB, so the request can't be saved as it was sent. Send it again with whole bodies kept (INU's setting 'Keep history bodies over 8 MB whole', or INU_HISTORY_FULL_BODIES=1 for inu send), then save that entry.");
         }
 
         var bodyBytes = request.Body.Content.ReadAll();

@@ -25,6 +25,9 @@ public interface ISendHost
 
     /// <summary>Asks where to save a response body; <c>null</c> where there is nobody to ask.</summary>
     ISaveFilePicker? SaveFiles { get; }
+
+    /// <summary>Offers to save the tab's last send into a collection ("Save to collection", decision 94).</summary>
+    Task SaveToCollectionAsync(RequestTabViewModel tab);
 }
 
 /// <summary>
@@ -57,6 +60,9 @@ public sealed partial class RequestTabViewModel : ObservableObject
     private readonly ISendHost _host;
     private readonly SendOptions _baseOptions;
     private bool _tooLargeToEdit;
+
+    /// <summary>Counts sends, so a slow history save never names an entry for a later send's response.</summary>
+    private int _sends;
 
     public RequestTabViewModel(ISendHost host)
         : this(host, "GET", "", NewRequestHeaders(), new TextDocument(), kept: null, SendOptions.Default)
@@ -168,6 +174,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle), nameof(ShowResponse), nameof(ShowPrompt))]
+    [NotifyCanExecuteChangedFor(nameof(SaveToCollectionCommand))]
     public partial bool IsSending { get; set; }
 
     public bool IsIdle => !IsSending;
@@ -210,6 +217,27 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     /// <summary>The history entry this tab was opened from, if any.</summary>
     public string? HistoryId { get; private init; }
+
+    /// <summary>
+    /// The history entry behind the response shown: the one the tab was opened from, then each send
+    /// once history has saved it. <c>null</c> while sending, and when history didn't save the send.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveToCollectionCommand))]
+    [NotifyPropertyChangedFor(nameof(SaveToCollectionHint))]
+    public partial string? EntryId { get; private set; }
+
+    /// <summary>
+    /// A tab that isn't a collection's request can save its last send into one. A collection request's
+    /// own tab saves back to its file instead, which M9's editing will add.
+    /// </summary>
+    public bool CanSaveToCollection => CollectionPath is null && EntryId is not null && !IsSending;
+
+    public bool OffersSaveToCollection => CollectionPath is null;
+
+    public string SaveToCollectionHint => EntryId is null
+        ? "Send the request first: what's saved into a collection is a request as it was sent, from history."
+        : "Save this request, as it was last sent, into an open collection (Ctrl+S, or Cmd+S on macOS)";
 
     /// <summary>The collection request file this tab was opened from, if any.</summary>
     public string? CollectionPath { get; private init; }
@@ -271,6 +299,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
         var tab = new RequestTabViewModel(host, request.Method, request.Url, RowsFromHistory(request), document, kept, entry.Options)
         {
             HistoryId = entry.Id,
+            EntryId = entry.Id,
         };
 
         var when = TimeZoneInfo.ConvertTime(entry.StartedAt, localZone);
@@ -319,6 +348,10 @@ public sealed partial class RequestTabViewModel : ObservableObject
             Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes),
         };
     }
+
+    /// <summary>Asks the window to save the last send into a collection.</summary>
+    [RelayCommand(CanExecute = nameof(CanSaveToCollection))]
+    private Task SaveToCollectionAsync() => _host.SaveToCollectionAsync(this);
 
     [RelayCommand]
     private void AddHeader() => Headers.Add(new HeaderRowViewModel("", ""));
@@ -399,6 +432,8 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
         RequestError = null;
         HistoryWarning = null;
+        EntryId = null;
+        var send = ++_sends;
         IsSending = true;
         try
         {
@@ -426,6 +461,11 @@ public sealed partial class RequestTabViewModel : ObservableObject
             // Sending again or closing the tab mustn't remove the body's file while history copies it.
             response.KeepOwnerUntil(saving);
             var saved = await saving.ConfigureAwait(true);
+            if (saved is { Saved: true, Id: { } id } && send == _sends)
+            {
+                EntryId = id;
+            }
+
             if (saved is { Saved: false, Error: { } saveError })
             {
                 HistoryWarning = $"Not saved to history: {saveError} The response above is unaffected.";

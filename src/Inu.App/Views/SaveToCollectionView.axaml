@@ -1,0 +1,82 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             x:Class="Inu.App.Views.SaveToCollectionView"
+             x:DataType="vm:SaveToCollectionViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+  </UserControl.KeyBindings>
+  <!-- "Save to collection" (decision 94): a history entry into a folder of an open collection,
+       through the same Core saver as inu save. Tab stays inside it while it's open. -->
+  <Border x:Name="SavePanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="16"
+          HorizontalAlignment="Center" VerticalAlignment="Top"
+          CornerRadius="6" BorderThickness="1"
+          Background="{DynamicResource FlyoutPresenterBackground}"
+          BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
+          KeyboardNavigation.TabNavigation="Cycle">
+    <StackPanel Spacing="6">
+      <TextBlock Text="Save to collection" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock x:Name="SaveWhat" Text="{Binding What}" FontFamily="{StaticResource MonoFont}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+      <TextBlock x:Name="SaveOrigin" Text="{Binding Origin}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+      <Border Classes="warning" IsVisible="{Binding HasEditedNote}">
+        <TextBlock x:Name="SaveEditedNote" Classes="notice" Text="{Binding EditedNote}" />
+      </Border>
+
+      <StackPanel Spacing="6" IsVisible="{Binding IsEditing}">
+        <TextBlock Classes="notice" Opacity="0.8" IsVisible="{Binding HasNoCollections}"
+                   Text="No collection is open. Open the Bruno collection to save into: the folder with opencollection.yml." />
+        <TextBlock Text="Folder" Margin="0,4,0,0" IsVisible="{Binding HasFolders}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+          <ComboBox x:Name="SaveFolder" Grid.Column="0" HorizontalAlignment="Stretch"
+                    ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}"
+                    IsVisible="{Binding HasFolders}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:CollectionFolderChoice">
+                <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button x:Name="SaveOpenCollection" Grid.Column="1" Content="Open collection…"
+                  Command="{Binding OpenCollectionCommand}" IsVisible="{Binding CanOpenCollection}"
+                  ToolTip.Tip="Open another Bruno collection to save into" />
+        </Grid>
+        <TextBlock Text="Name" Margin="0,4,0,0" />
+        <TextBox x:Name="SaveName" Text="{Binding Name}" PlaceholderText="Get user">
+          <TextBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding SaveCommand}" />
+          </TextBox.KeyBindings>
+        </TextBox>
+        <TextBlock x:Name="SaveFileHint" Text="{Binding FileHint}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+        <Border Classes="error" IsVisible="{Binding HasNameProblem}">
+          <TextBlock x:Name="SaveNameProblem" Classes="notice" Text="{Binding NameProblem}" />
+        </Border>
+        <Border Classes="error" IsVisible="{Binding HasError}">
+          <TextBlock x:Name="SaveError" Classes="notice" Text="{Binding Error}" />
+        </Border>
+        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+          <TextBlock Text="Saving…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding IsSaving}" />
+          <Button x:Name="SaveCancel" Content="Cancel" Command="{Binding CloseCommand}" ToolTip.Tip="Close without saving (Esc)" />
+          <Button x:Name="SaveButton" Content="Save" Classes="accent" MinWidth="80" HorizontalContentAlignment="Center"
+                  Command="{Binding SaveCommand}" ToolTip.Tip="Write the request file (Enter)" />
+        </StackPanel>
+      </StackPanel>
+
+      <StackPanel Spacing="6" IsVisible="{Binding IsSaved}">
+        <TextBlock x:Name="SavedText" Classes="notice" Text="{Binding SavedText}" />
+        <ItemsControl x:Name="SaveNotes" ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Classes="notice" Margin="0,2" Text="{Binding StringFormat='• {0}'}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button x:Name="SaveDone" Content="Done" HorizontalAlignment="Right" MinWidth="80" HorizontalContentAlignment="Center"
+                Command="{Binding CloseCommand}" ToolTip.Tip="Close (Enter or Esc)">
+          <Button.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding CloseCommand}" />
+          </Button.KeyBindings>
+        </Button>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

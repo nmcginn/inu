@@ -114,9 +114,13 @@ public static class CollectionSaver
         return new CollectionSaveResult(path, notes, null);
     }
 
-    /// <summary>Why <paramref name="name"/> can't be a request file's name on Windows, macOS, and Linux alike.</summary>
-    internal static string? NameProblem(string name)
+    /// <summary>
+    /// Why <paramref name="name"/> can't be a request file's name on Windows, macOS, and Linux alike,
+    /// or <c>null</c> when it can. A <c>.yml</c> on it is the caller's to take off first.
+    /// </summary>
+    public static string? NameProblem(string name)
     {
+        ArgumentNullException.ThrowIfNull(name);
         if (name.Trim().Length == 0)
         {
             return "the request needs a name: give its place as <collection>/<folder>/<name>.";
@@ -145,6 +149,61 @@ public static class CollectionSaver
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A name for a new request that <see cref="NameProblem"/> accepts and that no file in
+    /// <paramref name="taken"/> (file names in the folder, compared ignoring case) already has: the
+    /// method and the URL's last path segment, as the tab's title reads, so <c>GET
+    /// https://api.test/users/42?x=1</c> is "GET 42". A name already taken gets " 2", " 3", and so on.
+    /// </summary>
+    public static string SuggestName(string method, string url, IEnumerable<string> taken)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(url);
+        ArgumentNullException.ThrowIfNull(taken);
+        var files = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
+
+        var rest = url.Contains("://", StringComparison.Ordinal) ? url[(url.IndexOf("://", StringComparison.Ordinal) + 3)..] : url;
+        var end = rest.AsSpan().IndexOfAny('?', '#');
+        rest = end >= 0 ? rest[..end] : rest;
+        var segments = rest.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var last = segments.Length switch
+        {
+            0 => "",
+            1 => segments[0],
+            _ => Uri.UnescapeDataString(segments[^1]),
+        };
+
+        var name = new StringBuilder($"{method.Trim()} {last}".Trim());
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (UnsafeNameCharacters.Contains(name[i]) || char.IsControl(name[i]))
+            {
+                name[i] = '-';
+            }
+        }
+
+        var text = name.ToString();
+        if (text.Length > 60)
+        {
+            // Never between the halves of a surrogate pair.
+            text = text[..(char.IsHighSurrogate(text[59]) ? 59 : 60)];
+        }
+
+        text = text.TrimEnd('.', ' ');
+        if (NameProblem(text) is not null)
+        {
+            text = "New request";
+        }
+
+        var candidate = text;
+        for (var n = 2; files.Contains(candidate + OpenCollectionFormat.RequestExtension); n++)
+        {
+            candidate = $"{text} {n}";
+        }
+
+        return candidate;
     }
 
     private static string? FindCollectionRoot(string directory, IFileSystem fileSystem)

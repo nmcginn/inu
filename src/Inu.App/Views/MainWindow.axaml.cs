@@ -29,6 +29,9 @@ public sealed partial class MainWindow : Window
             RoutingStrategies.Bubble,
             handledEventsToo: true);
 
+        // The menu shows the platform's own shortcut: Cmd+S on macOS, Ctrl+S elsewhere.
+        SaveEntryToCollection.InputGesture = new KeyGesture(Key.S, Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control);
+
         // Collections: a tap or Enter opens a request or opens and closes a folder; the arrow keys
         // expand and collapse, as in a tree.
         CollectionList.Tapped += (_, _) => OpenSelectedRow();
@@ -104,10 +107,19 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>Ctrl+Enter sends (Cmd+Enter on macOS), Ctrl+T opens a tab, Ctrl+W closes one, Ctrl+O opens a collection.</summary>
+    /// <summary>
+    /// Ctrl+Enter sends (Cmd+Enter on macOS), Ctrl+T opens a tab, Ctrl+W closes one, Ctrl+O opens a
+    /// collection, Ctrl+S saves the tab's last send, or the history entry selected, into a collection.
+    /// </summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
         if (ViewModel is not { } vm)
+        {
+            return;
+        }
+
+        // While "Save to collection" is open, the keyboard is its own: Ctrl+Enter mustn't send the tab under it.
+        if (vm.IsSaveToCollectionOpen)
         {
             return;
         }
@@ -130,6 +142,19 @@ public sealed partial class MainWindow : Window
                 break;
             case Key.W:
                 vm.CloseTabCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.S:
+                // In the history list, the entry selected there; anywhere else, the tab's last send.
+                if (HistoryList.IsKeyboardFocusWithin)
+                {
+                    vm.SaveEntryToCollectionCommand.Execute(null);
+                }
+                else if (vm.SelectedTab?.SaveToCollectionCommand.CanExecute(null) == true)
+                {
+                    vm.SelectedTab.SaveToCollectionCommand.Execute(null);
+                }
+
                 e.Handled = true;
                 break;
             case Key.O:

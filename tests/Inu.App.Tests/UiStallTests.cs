@@ -369,6 +369,67 @@ public sealed class UiStallTests(ServerFixture fixture)
         AssertNoStall(probe);
     }
 
+    /// <summary>
+    /// M9's "Save to collection" (decision 94) into the 1,500-request folder of a 2,000-request
+    /// collection: the panel opening, the entry read, the file written, the collection read again,
+    /// and the new request revealed at the end of its expanded folder, all with no stall.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Saving_a_send_into_a_2000_request_collection_and_revealing_it_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warmed = await CollectionWindowAsync())
+        {
+            await SaveStepsAsync(warmed, warm, fixture.Server.Url("/echo?warm"), probe: null);
+        }
+
+        await using var shown = await CollectionWindowAsync();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var saved = await SaveStepsAsync(shown, large, fixture.Server.Url("/echo?large"), probe);
+        probe.Dispose();
+
+        Assert.Equal(Path.Combine(large, "bulk", "GET echo.yml"), saved);
+        Assert.Equal(saved, shown.Vm.Collections.SelectedRow?.Item.Path);
+        Assert.Equal(2_001, shown.Vm.Collections.Open.Single().RequestCount);
+        Report("Save to collection: 2,000-request collection, revealed in its 1,500-request folder", probe);
+        Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>Opens the collection, sends, saves the send into its bulk folder, and closes the panel. Returns the new file.</summary>
+    private static async Task<string> SaveStepsAsync(CollectionWindow shown, string directory, string url, DispatcherStallProbe? probe)
+    {
+        var (vm, _) = shown;
+        await vm.Collections.OpenAsync(directory, save: false);
+        await SettleAsync();
+        var tab = vm.SelectedTab!;
+        tab.Url = url;
+        await tab.SendAsync();
+        await SettleAsync();
+
+        probe?.Mark("open the panel");
+        await tab.SaveToCollectionCommand.ExecuteAsync(null);
+        var panel = vm.SaveToCollection!;
+        await panel.Loading;
+        await SettleAsync();
+        probe?.Mark("choose the bulk folder");
+        panel.SelectedFolder = panel.Folders.Single(f => f.Folder.Name == "bulk");
+        await SettleAsync();
+        probe?.Mark("save, read again, and reveal");
+        await panel.SaveCommand.ExecuteAsync(null);
+        Assert.Null(panel.Error);
+        await SettleAsync();
+        probe?.Mark("close");
+        panel.CloseCommand.Execute(null);
+        await SettleAsync();
+        probe?.Mark("done");
+        return panel.SavedFile!;
+    }
+
     private sealed record CollectionWindow(MainWindowViewModel Vm, MainWindow Window) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()

@@ -252,6 +252,63 @@ public sealed partial class CollectionsViewModel : ObservableObject
 
     private bool CanClose(CollectionRowViewModel? row) => row is not null || SelectedRow is not null;
 
+    /// <summary>
+    /// Selects the row of the request or folder at <paramref name="path"/> in an open collection,
+    /// expanding the collection and every folder above it so the row is in view. False when no open
+    /// collection has it (read the collection again first if the file is new).
+    /// </summary>
+    public bool Reveal(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        foreach (var collection in _open)
+        {
+            if (Find(collection.Root, path) is not { } item)
+            {
+                continue;
+            }
+
+            var above = new List<CollectionFolder>();
+            for (var folder = item.Parent; folder is not null; folder = folder.Parent)
+            {
+                above.Insert(0, folder);
+            }
+
+            foreach (var folder in above)
+            {
+                var row = Rows.FirstOrDefault(r => ReferenceEquals(r.Collection, collection) && ReferenceEquals(r.Folder, folder));
+                if (row is null)
+                {
+                    return false;
+                }
+
+                SetExpanded(row, true);
+            }
+
+            SelectedRow = Rows.FirstOrDefault(r => ReferenceEquals(r.Item, item) && r.Kind != CollectionRowKind.Collection);
+            return SelectedRow is not null;
+        }
+
+        return false;
+
+        static CollectionItem? Find(CollectionFolder folder, string path)
+        {
+            foreach (var item in folder.Items)
+            {
+                if (SamePath(item.Path, path))
+                {
+                    return item;
+                }
+
+                if (item is CollectionFolder child && Find(child, path) is { } found)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+    }
+
     /// <summary>Expands a collapsed folder or collapses an expanded one.</summary>
     [RelayCommand]
     public void Toggle(CollectionRowViewModel? row)
