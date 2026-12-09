@@ -78,7 +78,7 @@ public sealed class CollectionTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
-    public async Task A_request_opens_in_a_tab_with_every_header_a_row_and_sends_exactly_what_Core_prepared()
+    public async Task A_request_opens_in_a_tab_as_its_file_holds_it_with_what_INU_and_its_folders_add_shown_above_and_sends_exactly_what_Core_prepared()
     {
         var url = fixture.Server.Url("/echo?tag=柴犬");
         var directory = await WriteCollectionAsync(
@@ -101,12 +101,19 @@ public sealed class CollectionTests(ServerFixture fixture)
         Assert.Contains("Bearer token auth", tab.Notes, StringComparison.Ordinal);
         Assert.False(tab.FollowRedirects);
         Assert.Equal(3m, tab.TimeoutSeconds);
-        Assert.Equal(
-            ["Host", "User-Agent", "Accept", "x-from-collection", "X-Dup", "x-dup", "X-Off", "Content-Length", "Content-Type"],
-            tab.Headers.Select(h => h.Name));
+        // Decision 105: the request's own headers are its rows, and what INU, the collection, and
+        // the folder add is shown above them, read-only, the collection's marked as replaced.
+        Assert.Equal(["X-Dup", "x-dup", "X-Off"], tab.Headers.Select(h => h.Name));
         Assert.False(tab.Headers.Single(h => h.Name == "X-Off").IsEnabled);
-        Assert.Equal(HeaderAuto.Host, tab.Headers[0].Auto);
-        Assert.Equal(HeaderAuto.ContentLength, tab.Headers[7].Auto);
+        Assert.All(tab.Headers, h => Assert.Equal(HeaderAuto.None, h.Auto));
+        Assert.Equal(
+            ["Host from INU", "User-Agent from INU", "Accept from INU", "X-From-Collection from Echo (replaced)", "x-from-collection from API", "Content-Length from INU", "Content-Type from INU"],
+            tab.InheritedHeaders.Select(h => $"{h.Name} from {h.From}{(h.Replaced ? " (replaced)" : "")}"));
+        Assert.Equal(new Uri(url).Authority, tab.InheritedHeaders[0].Value);
+        Assert.Equal("application/json", tab.InheritedHeaders[^1].Value);
+        Assert.Equal("JSON", tab.SelectedBodyKind!.Label);
+        Assert.Equal("{\n  \"name\": \"柴犬\"\n}", tab.Body.Text);
+        Assert.False(tab.HasUnsavedChanges);
 
         // What the tab sends is byte for byte what Core prepared, sent straight through the engine.
         var prepared = (await CollectionRequestPreparer.PrepareAsync(vm.Collections.Open[0], (CollectionRequest)request.Item, new PhysicalFileSystem(), Token)).Request!;
@@ -128,7 +135,7 @@ public sealed class CollectionTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
-    public async Task A_multipart_request_opens_but_says_why_its_body_cannot_be_sent_until_it_is_replaced()
+    public async Task A_multipart_request_opens_but_says_why_its_body_cannot_be_sent_until_another_type_replaces_it()
     {
         await using var vm = new MainWindowViewModel(Services());
         await vm.StartAsync();
@@ -139,14 +146,14 @@ public sealed class CollectionTests(ServerFixture fixture)
         var tab = vm.SelectedTab!;
         await tab.SendCommand.ExecuteAsync(null);
 
-        Assert.False(tab.KeptBody!.CanSend);
-        Assert.Contains("multipart form", tab.KeptBody.Description, StringComparison.Ordinal);
-        Assert.NotNull(tab.RequestError);
+        Assert.True(tab.ShowsFixedBody);
+        Assert.Contains("multipart form", tab.FixedBodyDescription, StringComparison.Ordinal);
+        Assert.Contains("multipart form", tab.RequestError, StringComparison.Ordinal);
         Assert.Null(tab.Response);
     }
 
     [AvaloniaFact]
-    public async Task A_binary_file_body_is_kept_as_bytes_and_a_WebSocket_request_says_INU_does_not_send_it()
+    public async Task A_file_body_says_which_file_it_sends_and_a_WebSocket_request_says_INU_does_not_send_it()
     {
         await using var vm = new MainWindowViewModel(Services());
         await vm.StartAsync();
@@ -156,8 +163,11 @@ public sealed class CollectionTests(ServerFixture fixture)
 
         await vm.OpenCollectionRowCommand.ExecuteAsync(vm.Collections.Rows.Single(r => r.Name == "Upload raw"));
         var raw = vm.SelectedTab!;
-        Assert.True(raw.KeptBody!.CanSend);
-        Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(Fixtures, "orders-api", "forms", "data", "avatar.bin"), Token), raw.KeptBody.Bytes.ToArray());
+        Assert.True(raw.ShowsFixedBody);
+        Assert.Contains("Sends the file forms/data/avatar.bin as image/png", raw.FixedBodyDescription, StringComparison.Ordinal);
+        Assert.Equal("image/png", raw.InheritedHeaders.Single(h => h.Name == "Content-Type").Value);
+        Assert.True(raw.TryBuildContent(out var content, out _));
+        Assert.Equal(((CollectionRequest)vm.Collections.Rows.Single(r => r.Name == "Upload raw").Item).Body, content.Body);
 
         await vm.OpenCollectionRowCommand.ExecuteAsync(vm.Collections.Rows.Single(r => r.Name == "Ticker"));
         Assert.Contains("a WebSocket request", vm.OpenError, StringComparison.Ordinal);

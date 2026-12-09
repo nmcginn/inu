@@ -109,7 +109,7 @@ public sealed class RequestFileTests(ServerFixture fixture)
         Assert.Equal(file, tab.CollectionPath);
         Assert.Equal("Create: user", tab.Title);
         Assert.Equal("POST", tab.Method);
-        Assert.Contains(tab.Headers, h => h.Name == "X-Team" && h.Value == "payments");
+        Assert.Contains(tab.InheritedHeaders, h => h.Name == "X-Team" && h.Value == "payments" && h.From == "Users");
         await tab.SendAsync();
         Assert.StartsWith("POST /echo?q=", Echoed(tab), StringComparison.Ordinal);
         Assert.Contains("\r\nX-Team: payments\r\n", Echoed(tab), StringComparison.Ordinal);
@@ -192,14 +192,14 @@ public sealed class RequestFileTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
-    public async Task A_moved_request_goes_last_in_the_other_folder_and_its_untouched_tab_opens_again_with_that_folder_s_headers()
+    public async Task A_moved_request_goes_last_in_the_other_folder_and_its_tabs_follow_it_showing_that_folder_s_headers_and_keeping_their_edits()
     {
         var url = fixture.Server.Url("/echo");
         var root = await WriteCollectionAsync(url);
         await using var vm = await StartedWithAsync(Services(), root);
         await vm.OpenCollectionRowCommand.ExecuteAsync(Row(vm, "Get user"));
         var untouched = vm.SelectedTab!;
-        Assert.Contains(untouched.Headers, h => h.Name == "X-Team");
+        Assert.Contains(untouched.InheritedHeaders, h => h.Name == "X-Team");
         await vm.OpenCollectionRowCommand.ExecuteAsync(Row(vm, "List users"));
         var edited = vm.SelectedTab!;
         edited.Url += "&edited=1";
@@ -219,15 +219,16 @@ public sealed class RequestFileTests(ServerFixture fixture)
         Assert.Equal(before["users/get-user.yml"], after["forms/get-user.yml"]);
         Assert.Equal(Path.Join(root, "forms", "get-user.yml"), vm.Collections.SelectedRow?.Item.Path);
 
-        // The untouched tab is opened again from its new folder, in its place, still selected.
-        var reopened = vm.Tabs.Single(t => t.Title == "Get user");
-        Assert.NotSame(untouched, reopened);
-        Assert.Equal(Path.Join(root, "forms", "get-user.yml"), reopened.CollectionPath);
-        Assert.DoesNotContain(reopened.Headers, h => h.Name == "X-Team");
-        Assert.Equal("Shop › Forms › get-user.yml", reopened.Source);
+        // The tab follows the file, and what the new folder gives it shows above its own rows (decision 105).
+        var followed = vm.Tabs.Single(t => t.Title == "Get user");
+        Assert.Same(untouched, followed);
+        Assert.Equal(Path.Join(root, "forms", "get-user.yml"), followed.CollectionPath);
+        Assert.DoesNotContain(followed.InheritedHeaders, h => h.Name == "X-Team");
+        Assert.Equal("Shop › Forms › get-user.yml", followed.Source);
+        Assert.False(followed.HasEdits);
         Assert.Same(edited, vm.SelectedTab);
 
-        // An edited tab is never replaced: it follows the file and says its rows are from before.
+        // An edited tab keeps its edits, and sends what its new folder gives it; Save writes them into the moved file.
         vm.MoveRequestCommand.Execute(Row(vm, "List users"));
         panel = vm.RequestFile!;
         panel.SelectedFolder = panel.Folders.Single(f => f.Display == "Shop › Forms");
@@ -235,8 +236,14 @@ public sealed class RequestFileTests(ServerFixture fixture)
         Assert.Same(edited, vm.SelectedTab);
         Assert.EndsWith("&edited=1", edited.Url, StringComparison.Ordinal);
         Assert.Equal(Path.Join(root, "forms", "list-users.yml"), edited.CollectionPath);
-        Assert.Contains(edited.Headers, h => h.Name == "X-Team");
-        Assert.Equal("Moved here from Shop › Users › list-users.yml since this tab opened. Its rows are still the ones it opened with there; close the tab and open the request again for what this folder gives it.", edited.Notes);
+        Assert.DoesNotContain(edited.InheritedHeaders, h => h.Name == "X-Team");
+        Assert.True(edited.HasEdits);
+        await edited.SendAsync();
+        Assert.DoesNotContain("X-Team", Echoed(edited), StringComparison.Ordinal);
+        Assert.Contains("&edited=1 HTTP/1.1", Echoed(edited), StringComparison.Ordinal);
+        await edited.SaveCommand.ExecuteAsync(null);
+        Assert.Null(edited.SaveError);
+        Assert.Contains("&edited=1", await File.ReadAllTextAsync(Path.Join(root, "forms", "list-users.yml"), Token), StringComparison.Ordinal);
         Assert.Contains("  seq: 2\n", await File.ReadAllTextAsync(Path.Join(root, "forms", "list-users.yml"), Token), StringComparison.Ordinal);
     }
 

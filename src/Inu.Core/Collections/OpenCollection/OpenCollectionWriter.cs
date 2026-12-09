@@ -77,7 +77,13 @@ public static class OpenCollectionWriter
         line.All(c => c is '\t' or '\v' or '\f' or ' ' or '\u00a0' or '\ufeff' or '\n' or '\r' or '\u2028' or '\u2029'
             || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.SpaceSeparator);
 
-    private static void Body(StringBuilder yaml, CollectionBody body)
+    private static void Body(StringBuilder yaml, CollectionBody body) => AppendBody(yaml, "  ", body);
+
+    /// <summary>
+    /// A <c>body:</c> entry with its key at <paramref name="indent"/>, as filestore writes it; nothing
+    /// for no body. A GraphQL body is its query and variables, as a GraphQL request's file has them.
+    /// </summary>
+    internal static void AppendBody(StringBuilder yaml, string indent, CollectionBody body)
     {
         var type = body.Kind switch
         {
@@ -88,63 +94,83 @@ public static class OpenCollectionWriter
             CollectionBodyKind.Sparql => "sparql",
             CollectionBodyKind.FormUrlEncoded => "form-urlencoded",
             CollectionBodyKind.File => "file",
-            _ => throw new ArgumentException($"A new request can't have a {body.Kind} body.", nameof(body)),
+            CollectionBodyKind.GraphQL => "",
+            _ => throw new ArgumentException($"INU can't write a {body.Kind} body.", nameof(body)),
         };
         if (type is null)
         {
             return;
         }
 
-        yaml.Append("  body:\n");
-        yaml.Append("    type: ").Append(type).Append('\n');
+        var inner = indent + "  ";
+        yaml.Append(indent).Append("body:\n");
+        if (body.Kind == CollectionBodyKind.GraphQL)
+        {
+            Pair(yaml, inner, "query", body.GraphQLQuery);
+            Pair(yaml, inner, "variables", body.GraphQLVariables);
+            return;
+        }
+
+        yaml.Append(inner).Append("type: ").Append(type).Append('\n');
         if (body.Kind == CollectionBodyKind.File)
         {
             // filestore's FileBodyVariant: filePath, contentType, and selected, each always written
             // (an empty type as ""), and no data at all when there are no files.
             if (body.Files.Count > 0)
             {
-                yaml.Append("    data:\n");
+                yaml.Append(inner).Append("data:\n");
+                var keys = inner + "    ";
                 foreach (var file in body.Files)
                 {
-                    yaml.Append("      - filePath: ").Append(YamlScalarWriter.Write(file.FilePath, "          ")).Append('\n');
-                    yaml.Append("        contentType: ").Append(YamlScalarWriter.Write(file.ContentType, "          ")).Append('\n');
-                    yaml.Append("        selected: ").Append(file.Selected ? "true" : "false").Append('\n');
+                    yaml.Append(inner).Append("  - filePath: ").Append(YamlScalarWriter.Write(file.FilePath, keys + "  ")).Append('\n');
+                    yaml.Append(keys).Append("contentType: ").Append(YamlScalarWriter.Write(file.ContentType, keys + "  ")).Append('\n');
+                    yaml.Append(keys).Append("selected: ").Append(file.Selected ? "true" : "false").Append('\n');
                 }
             }
         }
         else if (body.Kind != CollectionBodyKind.FormUrlEncoded)
         {
-            Pair(yaml, 2, "data", body.Data);
+            Pair(yaml, inner, "data", body.Data);
         }
         else if (body.Fields.Count > 0)
         {
             // Bruno leaves out the data of a form with no fields.
-            yaml.Append("    data:\n");
+            yaml.Append(inner).Append("data:\n");
             foreach (var field in body.Fields)
             {
-                Entry(yaml, 3, field.Name, field.Value, field.Enabled);
+                AppendRow(yaml, inner + "  ", field.Name, field.Value, type: null, field.Enabled);
             }
         }
     }
 
     /// <summary>A <c>- name: … value: …</c> entry of a sequence under a key at <paramref name="depth"/> - 1.</summary>
-    private static void Entry(StringBuilder yaml, int depth, string name, string value, bool enabled)
+    private static void Entry(StringBuilder yaml, int depth, string name, string value, bool enabled) =>
+        AppendRow(yaml, new string(' ', depth * 2), name, value, type: null, enabled);
+
+    /// <summary>
+    /// A header, parameter, or form field as one item of a block sequence, its dash at
+    /// <paramref name="dashIndent"/>: name, value, a parameter's type, and <c>disabled: true</c> only when it is.
+    /// </summary>
+    internal static void AppendRow(StringBuilder yaml, string dashIndent, string name, string value, string? type, bool enabled)
     {
-        var dash = new string(' ', depth * 2);
-        var keyIndent = dash + "  ";
-        yaml.Append(dash).Append("- name: ").Append(YamlScalarWriter.Write(name, keyIndent + "  ")).Append('\n');
+        var keyIndent = dashIndent + "  ";
+        yaml.Append(dashIndent).Append("- name: ").Append(YamlScalarWriter.Write(name, keyIndent + "  ")).Append('\n');
         yaml.Append(keyIndent).Append("value: ").Append(YamlScalarWriter.Write(value, keyIndent + "  ")).Append('\n');
+        if (type is not null)
+        {
+            yaml.Append(keyIndent).Append("type: ").Append(type).Append('\n');
+        }
+
         if (!enabled)
         {
             yaml.Append(keyIndent).Append("disabled: true\n");
         }
     }
 
-    private static void Pair(StringBuilder yaml, int depth, string key, string value)
-    {
-        var indent = new string(' ', depth * 2);
+    private static void Pair(StringBuilder yaml, string indent, string key, string value) =>
         yaml.Append(indent).Append(key).Append(": ").Append(YamlScalarWriter.Write(value, indent + "  ")).Append('\n');
-    }
+
+    private static void Pair(StringBuilder yaml, int depth, string key, string value) => Pair(yaml, new string(' ', depth * 2), key, value);
 
     private static void Number(StringBuilder yaml, int depth, string key, int value) =>
         yaml.Append(' ', depth * 2).Append(key).Append(": ").Append(value.ToString(CultureInfo.InvariantCulture)).Append('\n');

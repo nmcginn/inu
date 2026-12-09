@@ -226,6 +226,36 @@ public sealed class CollectionRequest : CollectionItem
     public required CollectionFile File { get; init; }
 
     /// <summary>
+    /// This request with <paramref name="content"/> in place of what its file holds, in the same
+    /// folder, so it prepares as the edited request would send (decision 105). Its file is the
+    /// one read, which saving changes.
+    /// </summary>
+    public CollectionRequest WithContent(CollectionRequestContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new CollectionRequest
+        {
+            Name = Name,
+            Path = Path,
+            Kind = Kind,
+            Seq = Seq,
+            Method = content.Method,
+            Url = content.Url,
+            Headers = content.Headers,
+            Params = content.Params,
+            Body = content.Body,
+            Auth = Auth,
+            Settings = content.Settings,
+            HasScripts = HasScripts,
+            HasVariables = HasVariables,
+            HasAssertions = HasAssertions,
+            Docs = Docs,
+            File = File,
+            Parent = Parent,
+        };
+    }
+
+    /// <summary>
     /// The same request, for a tree read again while its file is unchanged: everything shared,
     /// nothing parsed again, and the old tree left as it was, since only the copy gets the new parent.
     /// </summary>
@@ -344,6 +374,18 @@ public sealed record CollectionBody(CollectionBodyKind Kind)
 
     /// <summary>The variables as written: JSON, possibly with comments, or empty.</summary>
     public string GraphQLVariables { get; init; } = "";
+
+    /// <summary>The same kind, text, fields, and files, in order.</summary>
+    public bool Equals(CollectionBody? other) =>
+        other is not null
+        && Kind == other.Kind
+        && Data == other.Data
+        && GraphQLQuery == other.GraphQLQuery
+        && GraphQLVariables == other.GraphQLVariables
+        && Fields.SequenceEqual(other.Fields)
+        && Files.SequenceEqual(other.Files);
+
+    public override int GetHashCode() => HashCode.Combine(Kind, Data, GraphQLQuery, GraphQLVariables, Fields.Count, Files.Count);
 }
 
 /// <summary>A request's settings as Bruno reads them, with Bruno's defaults where the file says nothing.</summary>

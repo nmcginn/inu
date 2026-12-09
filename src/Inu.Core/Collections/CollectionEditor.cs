@@ -161,6 +161,91 @@ public static class CollectionEditor
     }
 
     /// <summary>
+    /// Saves a collection tab's edits (decision 105): <paramref name="content"/> into
+    /// <paramref name="request"/>'s file, changing only what differs from what the file held when
+    /// read, each part in place, so the rest of the file stays byte for byte. Refused, with the
+    /// file left as it was, when the file changed on disk since it was read, isn't UTF-8, or would
+    /// read back as anything but the request with <paramref name="content"/>.
+    /// </summary>
+    public static async Task<CollectionEditResult> SaveRequestAsync(
+        CollectionRequest request, CollectionRequestContent content, IFileSystem fileSystem, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(fileSystem);
+
+        var before = CollectionRequestContent.Of(request);
+        if (content == before)
+        {
+            return new CollectionEditResult(request.Path, null);
+        }
+
+        if (SaveProblem(request, content) is { } problem)
+        {
+            return CollectionEditResult.Failed(problem);
+        }
+
+        var (current, bom, readError) = await ReadUnchangedAsync(request, fileSystem, cancellationToken).ConfigureAwait(false);
+        if (current is null)
+        {
+            return CollectionEditResult.Failed(readError!);
+        }
+
+        var (edited, editError) = OpenCollectionEdits.SetContent(request.File.Document, request.Kind, before, content);
+        if (edited is null)
+        {
+            return CollectionEditResult.Failed($"{Path.GetFileName(request.Path)} couldn't be saved: {editError}");
+        }
+
+        if (ReadBackProblem(request, request.Path, edited, request.Name, seq: null, content) is { } readBack)
+        {
+            return CollectionEditResult.Failed($"INU couldn't save {Path.GetFileName(request.Path)} without changing something else in it too ({readBack}), so it left the file as it was. This is a bug in INU; please report it with the file.");
+        }
+
+        var bytes = (bom ? Encoding.UTF8.GetPreamble() : []).Concat(Encoding.UTF8.GetBytes(edited)).ToArray();
+        if (await ReplaceAsync(request.Path, bytes, fileSystem, cancellationToken).ConfigureAwait(false) is { } writeError)
+        {
+            return CollectionEditResult.Failed($"couldn't write {request.Path}: {writeError}. The file is as it was.");
+        }
+
+        return new CollectionEditResult(request.Path, null);
+    }
+
+    /// <summary>Why <paramref name="content"/> can't be written as a request file holds it, or <c>null</c>.</summary>
+    private static string? SaveProblem(CollectionRequest request, CollectionRequestContent content)
+    {
+        if (content.Method.Trim().Length == 0 || content.Method.Any(c => c <= ' ' || c >= '\x7f'))
+        {
+            return $"'{content.Method}' isn't a method INU can send: a method is one word, such as GET or POST.";
+        }
+
+        if (content.Url.Any(char.IsControl))
+        {
+            return "the URL has a line break or another control character in it. Paste it again on one line.";
+        }
+
+        if (content.Headers.FirstOrDefault(h => h.Name.Trim().Length == 0 && h.Value.Length > 0) is { } unnamed)
+        {
+            return $"a header has the value '{unnamed.Value}' but no name. Give it a name, or remove the row.";
+        }
+
+        if (content.Headers.Any(h => h.Name.Any(char.IsControl) || h.Value.Any(c => c is '\r' or '\n')))
+        {
+            return "a header's name or value has a line break in it, which no request can send. Put it on one line.";
+        }
+
+        var kindChanged = content.Body.Kind != request.Body.Kind;
+        if (request.Kind == CollectionRequestKind.GraphQL && content.Body.Kind is not (CollectionBodyKind.GraphQL or CollectionBodyKind.None))
+        {
+            return "a GraphQL request's body is its query and variables.";
+        }
+
+        return kindChanged && content.Body.Kind == CollectionBodyKind.MultipartForm
+            ? "INU can't write a multipart form body yet. Choose another body type, or edit the body in Bruno."
+            : null;
+    }
+
+    /// <summary>
     /// Moves the file to <paramref name="destination"/> when that's another path, then sets its name
     /// and seq when given; if that fails, moves it back, so the request is never left half changed.
     /// </summary>
@@ -286,7 +371,7 @@ public static class CollectionEditor
     /// or <c>null</c> when nothing would: the request, its settings, and every block INU doesn't
     /// understand must read back exactly as they were.
     /// </summary>
-    private static string? ReadBackProblem(CollectionRequest before, string path, string text, string name, int? seq)
+    private static string? ReadBackProblem(CollectionRequest before, string path, string text, string name, int? seq, CollectionRequestContent? content = null)
     {
         var (after, error) = OpenCollectionReader.ReadRequest(path, text);
         if (after is null)
@@ -304,14 +389,13 @@ public static class CollectionEditor
             return "the order reads back differently";
         }
 
+        if (CollectionRequestContent.Of(after) != (content ?? CollectionRequestContent.Of(before)))
+        {
+            return content is null ? "the request itself reads back differently" : "the request reads back differently from the tab";
+        }
+
         var same = after.Kind == before.Kind
-            && after.Method == before.Method
-            && after.Url == before.Url
-            && after.Headers.SequenceEqual(before.Headers)
-            && after.Params.SequenceEqual(before.Params)
-            && SameBody(after.Body, before.Body)
             && after.Auth == before.Auth
-            && after.Settings == before.Settings
             && after.HasScripts == before.HasScripts
             && after.HasVariables == before.HasVariables
             && after.HasAssertions == before.HasAssertions
@@ -319,10 +403,6 @@ public static class CollectionEditor
             && after.File.UnknownBlocks.Select(u => (u.KeyPath, u.Text)).SequenceEqual(before.File.UnknownBlocks.Select(u => (u.KeyPath, u.Text)));
         return same ? null : "the request itself reads back differently";
     }
-
-    private static bool SameBody(CollectionBody a, CollectionBody b) =>
-        a.Kind == b.Kind && a.Data == b.Data && a.GraphQLQuery == b.GraphQLQuery && a.GraphQLVariables == b.GraphQLVariables
-        && a.Fields.SequenceEqual(b.Fields) && a.Files.SequenceEqual(b.Files);
 
     /// <summary>
     /// Why <paramref name="path"/> can't be a new request file in <paramref name="folder"/>: a file

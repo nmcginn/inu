@@ -3,6 +3,7 @@
              xmlns:vm="using:Inu.App.ViewModels"
              xmlns:views="using:Inu.App.Views"
              xmlns:ae="using:AvaloniaEdit"
+             xmlns:core="using:Inu.Core.Collections"
              x:Class="Inu.App.Views.RequestTabView"
              x:DataType="vm:RequestTabViewModel">
   <Grid RowDefinitions="Auto,Auto,*,4,*" Margin="0,6,0,0">
@@ -28,6 +29,10 @@
       <Button x:Name="SaveToCollectionButton" Grid.Column="3" Content="Save to collection…"
               Command="{Binding SaveToCollectionCommand}" IsVisible="{Binding OffersSaveToCollection}"
               ToolTip.Tip="{Binding SaveToCollectionHint}" ToolTip.ShowOnDisabled="True" />
+      <!-- Decision 105: a collection's own request saves its edits back to its file. -->
+      <Button x:Name="SaveButton" Grid.Column="3" Content="Save" MinWidth="70" HorizontalContentAlignment="Center"
+              Command="{Binding SaveCommand}" IsVisible="{Binding IsCollectionRequest}"
+              ToolTip.Tip="{Binding SaveHint}" />
     </Grid>
 
     <StackPanel Grid.Row="1">
@@ -53,6 +58,9 @@
         <TextBlock x:Name="InsecureWarning" Classes="notice"
                    Text="Invalid TLS certificates are accepted for this request, so anyone between you and the server could read or change it. Turn it off under Options." />
       </Border>
+      <Border Classes="error" IsVisible="{Binding HasSaveError}">
+        <TextBlock x:Name="SaveErrorText" Classes="notice" Text="{Binding SaveError}" />
+      </Border>
       <Border Classes="error" IsVisible="{Binding HasRequestError}">
         <TextBlock x:Name="RequestError" Classes="notice" Text="{Binding RequestError}" />
       </Border>
@@ -63,6 +71,31 @@
       <TabItem Header="Headers" FontSize="14">
         <DockPanel>
           <Button DockPanel.Dock="Bottom" Content="Add header" Command="{Binding AddHeaderCommand}" Margin="0,6,0,0" />
+          <!-- Decision 105: on a collection's request, what INU, the collection, and its folders add,
+               read-only above the request's own rows. Nothing is sent that isn't shown. -->
+          <StackPanel DockPanel.Dock="Top" IsVisible="{Binding IsCollectionRequest}" Margin="0,0,0,4">
+            <Expander x:Name="InheritedExpander" HorizontalAlignment="Stretch" Padding="8,4"
+                      ToolTip.Tip="Added by INU, the collection, and its folders. Read-only here: a header of the request's own with the same name replaces one.">
+              <Expander.Header>
+                <TextBlock x:Name="InheritedSummary" Text="{Binding InheritedSummary}" TextTrimming="CharacterEllipsis" FontSize="13" />
+              </Expander.Header>
+            <ItemsControl x:Name="InheritedRows" ItemsSource="{Binding InheritedHeaders}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="core:InheritedHeader">
+                  <Grid ColumnDefinitions="2*,3*,*" ColumnSpacing="6" Margin="0,2" Opacity="0.65">
+                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
+                               TextDecorations="{Binding Replaced, Converter={x:Static views:StrikeConverter.Instance}}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
+                               TextDecorations="{Binding Replaced, Converter={x:Static views:StrikeConverter.Instance}}" />
+                    <TextBlock Grid.Column="2" Text="{Binding From}" FontSize="12" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Converter={x:Static views:InheritedHintConverter.Instance}}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            </Expander>
+            <TextBlock Text="The request's own headers, saved in its file:" FontSize="12" Opacity="0.65" Margin="0,6,0,0" />
+          </StackPanel>
           <!-- Virtualised: only the rows in view are built, so a request with many headers
                opens as fast as one with a few. -->
           <ItemsControl x:Name="HeaderRows">
@@ -95,8 +128,37 @@
             </ItemsControl>
         </DockPanel>
       </TabItem>
+      <!-- Decision 105: a collection request's parameters, in step with its URL. -->
+      <TabItem x:Name="ParamsTab" Header="Params" FontSize="14" IsVisible="{Binding IsCollectionRequest}">
+        <DockPanel>
+          <Button DockPanel.Dock="Bottom" Content="Add query parameter" Command="{Binding AddParamCommand}" Margin="0,6,0,0" />
+          <TextBlock DockPanel.Dock="Top" FontSize="12" Opacity="0.65" Margin="0,0,0,4" TextWrapping="Wrap"
+                     Text="Query parameters are the URL's query, and the URL follows them. A path parameter fills its :name in the URL when sent." />
+          <ItemsControl x:Name="ParamRows" ItemsSource="{Binding Params}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ParamRowViewModel">
+                <Grid ColumnDefinitions="Auto,2*,3*,48,Auto" ColumnSpacing="6" Margin="0,2">
+                  <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Use this parameter" MinWidth="0" />
+                  <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name"
+                           IsReadOnly="{Binding IsPath}" FontFamily="{StaticResource MonoFont}" />
+                  <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}" />
+                  <TextBlock Grid.Column="3" Text="{Binding KindLabel}" VerticalAlignment="Center" Opacity="0.6" FontSize="12" />
+                  <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this parameter"
+                          IsEnabled="{Binding IsQuery}"
+                          Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveParamCommand}"
+                          CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </DockPanel>
+      </TabItem>
       <TabItem x:Name="BodyTab" Header="Body" FontSize="14">
+        <DockPanel>
+          <ComboBox x:Name="BodyKindBox" DockPanel.Dock="Top" ItemsSource="{Binding BodyKinds}" SelectedItem="{Binding SelectedBodyKind}"
+                    IsVisible="{Binding ShowsBodyKinds}" MinWidth="200" Margin="0,0,0,6" />
         <Panel>
+          <Panel IsVisible="{Binding ShowsTextBody}">
           <ae:TextEditor x:Name="BodyEditor" Document="{Binding Body}" IsVisible="{Binding HasEditableBody}"
                          views:JsonColoring.IsEnabled="{Binding HighlightJson}"
                          ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
@@ -112,7 +174,38 @@
               <Button Content="Replace with an empty text body" Command="{Binding ReplaceKeptBodyCommand}" />
             </StackPanel>
           </StackPanel>
+          </Panel>
+          <TextBlock Text="This request has no body." Opacity="0.6" Margin="0,6" IsVisible="{Binding ShowsNoBody}" />
+          <TextBlock x:Name="FixedBodyText" Classes="notice" Text="{Binding FixedBodyDescription}" IsVisible="{Binding ShowsFixedBody}" />
+          <DockPanel IsVisible="{Binding ShowsFormBody}">
+            <Button DockPanel.Dock="Bottom" Content="Add field" Command="{Binding AddFormFieldCommand}" Margin="0,6,0,0" />
+            <ItemsControl x:Name="FormRows" ItemsSource="{Binding FormFields}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:HeaderRowViewModel">
+                  <Grid ColumnDefinitions="Auto,2*,3*,Auto" ColumnSpacing="6" Margin="0,2">
+                    <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this field" MinWidth="0" />
+                    <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}" />
+                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}" />
+                    <Button Grid.Column="3" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this field"
+                            Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveFormFieldCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </DockPanel>
+          <Grid RowDefinitions="Auto,2*,Auto,*" IsVisible="{Binding ShowsGraphQLBody}">
+            <TextBlock Grid.Row="0" Text="Query" FontSize="12" Opacity="0.65" />
+            <ae:TextEditor x:Name="GraphQLQueryEditor" Grid.Row="1" Document="{Binding GraphQLQuery}"
+                           ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+            <TextBlock Grid.Row="2" Text="Variables (JSON)" FontSize="12" Opacity="0.65" Margin="0,6,0,0" />
+            <ae:TextEditor x:Name="GraphQLVariablesEditor" Grid.Row="3" Document="{Binding GraphQLVariables}"
+                           ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+          </Grid>
         </Panel>
+        </DockPanel>
       </TabItem>
       <TabItem Header="Options" FontSize="14">
         <StackPanel Spacing="8" Margin="0,6">

@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Unicode;
 using Avalonia.Threading;
@@ -11,6 +10,7 @@ using Inu.Core.Bodies;
 using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
+using Inu.Core.Storage;
 
 namespace Inu.App.ViewModels;
 
@@ -42,7 +42,19 @@ public interface ISendHost
     /// opened again from the file, its edits dropped, its response kept.
     /// </summary>
     Task ReloadFromFileAsync(RequestTabViewModel tab);
+
+    /// <summary>Where collection files are read, for preparing a collection tab's request as it sends.</summary>
+    IFileSystem CollectionFiles { get; }
+
+    /// <summary>
+    /// Saves a collection tab's edits into its request's file (decision 105), reads the collection
+    /// again, and brings the tab up to date with what was written. Returns why it wasn't saved, or <c>null</c>.
+    /// </summary>
+    Task<string?> SaveRequestFileAsync(RequestTabViewModel tab, CollectionRequestContent content);
 }
+
+/// <summary>A collection request as its file has it now, read and prepared, for a tab to reload from or take in.</summary>
+public sealed record FileReload(CollectionTree Collection, CollectionRequest Request, PreparedRequest Prepared);
 
 /// <summary>
 /// A body the editor can't hold without changing it: bytes that aren't UTF-8 text, a body too large
@@ -90,9 +102,13 @@ public sealed partial class RequestTabViewModel : ObservableObject
         IEnumerable<HeaderRowViewModel> headers,
         TextDocument body,
         KeptBody? kept,
-        SendOptions options)
+        SendOptions options,
+        TextDocument? graphQLQuery = null,
+        TextDocument? graphQLVariables = null)
     {
         _host = host;
+        GraphQLQuery = graphQLQuery ?? new TextDocument();
+        GraphQLVariables = graphQLVariables ?? new TextDocument();
         _baseOptions = options;
         // The rows and body first: setting the URL and kept body updates the auto rows.
         Headers = new ObservableCollection<HeaderRowViewModel>(headers);
@@ -279,12 +295,6 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     public bool HasNotes => Notes is not null;
 
-    /// <summary>The request a collection tab sends as it was opened, to tell whether it has been edited since.</summary>
-    private (RequestSpec Request, bool FollowRedirects, int? TimeoutMs)? _openedAs;
-
-    /// <summary>What a collection tab showed when it opened, for a request it can't build, to tell whether it has been edited since.</summary>
-    private string? _openedView;
-
     /// <summary>
     /// The file's request this tab is up to date with: the one it opened from, or a newer one its
     /// edits were kept over (decision 96). A change on disk is compared with this.
@@ -292,7 +302,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
     internal PreparedRequest? OpenedFrom { get; private set; }
 
     /// <summary>The request as the file has it now, offered while the tab's edits stand in the way of reloading it.</summary>
-    internal PreparedRequest? PendingReload { get; private set; }
+    internal FileReload? PendingReload { get; private set; }
 
     /// <summary>What changed on disk since this collection tab opened, and what INU did about it (decision 96).</summary>
     [ObservableProperty]
@@ -362,117 +372,18 @@ public sealed partial class RequestTabViewModel : ObservableObject
     }
 
     /// <summary>
-    /// A tab holding a collection request as INU will send it (decision 83): every header a row,
-    /// disabled ones unticked, the request's own settings, and its notes. Decoding the body happens
-    /// off the UI thread. Sending it unchanged sends <see cref="PreparedRequest.ToRequestSpec"/>.
+    /// Whether this collection tab differs from what its file holds (decision 105), or sends with
+    /// invalid certificates accepted, which the file can't hold. A tab that isn't a collection's has
+    /// no file to compare with, and counts as edited.
     /// </summary>
-    public static async Task<RequestTabViewModel> FromCollectionAsync(ISendHost host, PreparedRequest prepared, string path)
-    {
-        ArgumentNullException.ThrowIfNull(host);
-        ArgumentNullException.ThrowIfNull(prepared);
-        var (document, kept) = await Task.Run(() =>
-        {
-            var (text, keptBody) = BodyFromCollection(prepared);
-            var built = new TextDocument(text ?? "");
-            built.SetOwnerThread(null);
-            return (built, keptBody);
-        }).ConfigureAwait(true);
-        document.SetOwnerThread(Thread.CurrentThread);
-
-        var rows = prepared.Headers.Select(h => new HeaderRowViewModel(
-            h.Name,
-            h.Value,
-            auto: h.Role switch
-            {
-                PreparedHeaderRole.Host => HeaderAuto.Host,
-                PreparedHeaderRole.ContentLength => HeaderAuto.ContentLength,
-                _ => HeaderAuto.None,
-            })
-        {
-            IsEnabled = h.Enabled,
-        });
-        var tab = new RequestTabViewModel(host, prepared.Method, prepared.Url, rows, document, kept, prepared.Options)
-        {
-            CollectionPath = path,
-            RequestName = prepared.Name,
-            Source = prepared.Source,
-            Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes),
-        };
-        tab._openedAs = tab.TryBuild(out var spec, out var options, out _) ? (spec, options.FollowRedirects, options.TimeoutMs) : null;
-        tab._openedView = tab._openedAs is null ? tab.View() : null;
-        tab.OpenedFrom = prepared;
-        return tab;
-    }
-
-    /// <summary>
-    /// Whether this collection tab would still send exactly what it opened with, and shows nothing
-    /// else worth keeping: no response, and not sending. Such a tab can be opened again from the
-    /// file without losing anything.
-    /// </summary>
-    internal bool IsAsOpened => Response is null && !IsSending && !HasEdits;
-
-    /// <summary>
-    /// Whether the editor differs from what this collection tab opened with: anything that would
-    /// send differently, or, for a request that can't be built as it opened (a body the
-    /// collection can't send, say), anything shown differently. A tab that isn't a collection's has no baseline, and counts as edited.
-    /// </summary>
-    internal bool HasEdits
-    {
-        get
-        {
-            var built = TryBuild(out var now, out var options, out _);
-            if (_openedAs is not { } opened)
-            {
-                return built || _openedView is null || View() != _openedView;
-            }
-
-            return !built
-                || now.Method != opened.Request.Method
-                || now.Url != opened.Request.Url
-                || !now.Headers.SequenceEqual(opened.Request.Headers)
-                || !now.Body.Span.SequenceEqual(opened.Request.Body.Span)
-                || options.FollowRedirects != opened.FollowRedirects
-                || options.TimeoutMs != opened.TimeoutMs
-                || options.AllowInvalidCertificates;
-        }
-    }
-
-    /// <summary>Everything the editor shows, as one string, for a request that can't be built to compare by its bytes.</summary>
-    private string View()
-    {
-        var view = new StringBuilder();
-        view.Append(Method).Append('\n').Append(Url).Append('\n');
-        foreach (var row in Headers)
-        {
-            view.Append(row.IsEnabled ? '+' : '-').Append(row.Name).Append(':').Append(row.Value).Append('\n');
-        }
-
-        view.Append(FollowRedirects).Append(AllowInvalidCertificates).Append(TimeoutSeconds).Append('\n');
-        view.Append(KeptBody is { } kept ? $"kept {RuntimeHelpers.GetHashCode(kept)}" : Body.Text);
-        return view.ToString();
-    }
-
-    /// <summary>
-    /// The file still sends what this tab is up to date with; only its name, where it is, or its
-    /// notes changed (decision 96). The tab takes those, and any file-change notice goes, since the
-    /// file and the tab agree again.
-    /// </summary>
-    internal void TakeDetails(PreparedRequest prepared)
-    {
-        ArgumentNullException.ThrowIfNull(prepared);
-        RequestName = prepared.Name;
-        Source = prepared.Source;
-        Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
-        OpenedFrom = prepared;
-        ShowFileChange(null, pending: null);
-    }
+    internal bool HasEdits => !IsCollectionRequest || AllowInvalidCertificates || HasContentEdits();
 
     /// <summary>
     /// Says what changed on disk. With <paramref name="pending"/>, offers to reload the tab from it,
     /// or keep the tab as it is; without, the file can't be reloaded from (gone, or unreadable), or
     /// it already was, and the notice can be dismissed.
     /// </summary>
-    internal void ShowFileChange(string? message, PreparedRequest? pending)
+    internal void ShowFileChange(string? message, FileReload? pending)
     {
         PendingReload = pending;
         OnPropertyChanged(nameof(OffersReload));
@@ -518,28 +429,10 @@ public sealed partial class RequestTabViewModel : ObservableObject
     {
         if (PendingReload is { } newer)
         {
-            OpenedFrom = newer;
+            TakeFile(newer.Collection, newer.Request, newer.Prepared);
         }
 
         ShowFileChange(null, pending: null);
-    }
-
-    /// <summary>
-    /// The request this tab was opened from was renamed or moved in its collection (decision 95):
-    /// the tab follows it. A move to another folder can change what the folder gives the request,
-    /// which this tab's rows don't show, so it says so.
-    /// </summary>
-    internal void Relocate(string path, string name, string source, bool folderChanged)
-    {
-        var from = Source;
-        CollectionPath = path;
-        RequestName = name;
-        Source = source;
-        if (folderChanged)
-        {
-            var note = $"Moved here from {from} since this tab opened. Its rows are still the ones it opened with there; close the tab and open the request again for what this folder gives it.";
-            Notes = Notes is null ? note : Notes + "\n" + note;
-        }
     }
 
     /// <summary>Asks the window to save the last send into a collection.</summary>
@@ -617,7 +510,8 @@ public sealed partial class RequestTabViewModel : ObservableObject
             return;
         }
 
-        if (!TryBuild(out var request, out var options, out var error))
+        var (request, options, error) = await BuildForSendAsync(cancellationToken).ConfigureAwait(true);
+        if (request is null || options is null)
         {
             RequestError = error;
             return;
@@ -668,6 +562,49 @@ public sealed partial class RequestTabViewModel : ObservableObject
         {
             IsSending = false;
         }
+    }
+
+    /// <summary>
+    /// What a send sends: the editor's request as it stands, or, for a collection tab, the request
+    /// as edited, prepared as INU sends a collection request (decision 83). Preparing may read a
+    /// file body, so it runs off the UI thread.
+    /// </summary>
+    private async Task<(RequestSpec? Request, SendOptions? Options, string? Error)> BuildForSendAsync(CancellationToken cancellationToken)
+    {
+        if (FileRequest is null || _collection is null)
+        {
+            return TryBuild(out var built, out var builtOptions, out var buildError) ? (built, builtOptions, null) : (null, null, buildError);
+        }
+
+        if (!TryBuildContent(out var content, out var error))
+        {
+            return (null, null, error);
+        }
+
+        var (collection, edited, files) = (_collection, FileRequest.WithContent(content), _host.CollectionFiles);
+        PrepareResult result;
+        try
+        {
+            result = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(collection, edited, files, cancellationToken), CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return (null, null, null);
+        }
+
+        if (result.Request is not { } prepared)
+        {
+            return (null, null, result.Error);
+        }
+
+        // The notes follow the edits: a {{variable}} typed in, or taken out, says so.
+        Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
+        if (prepared.BodyProblem is { } problem)
+        {
+            return (null, null, problem);
+        }
+
+        return (prepared.ToRequestSpec(), prepared.Options with { AllowInvalidCertificates = AllowInvalidCertificates, Proxy = _host.Proxy }, null);
     }
 
     /// <summary>The request exactly as the editor describes it, or why it can't be sent.</summary>
@@ -787,7 +724,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
     private void UpdateBodyHighlighting()
     {
-        HighlightJson = Body.TextLength > 0 && (DeclaresJson() || StartsLikeJson());
+        HighlightJson = Body.TextLength > 0 && (SelectedBodyKind?.Kind == CollectionBodyKind.Json || DeclaresJson() || StartsLikeJson());
 
         bool DeclaresJson() => Headers.Any(h => h.IsEnabled && h.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) && MediaTypes.IsJson(h.Value));
 
@@ -942,35 +879,6 @@ public sealed partial class RequestTabViewModel : ObservableObject
         }
 
         return rows;
-    }
-
-    /// <summary>A collection request's body as editable text, or kept as bytes, or why it can't be sent.</summary>
-    private static (string? Text, KeptBody? Kept) BodyFromCollection(PreparedRequest prepared)
-    {
-        if (prepared.BodyProblem is { } problem)
-        {
-            return (null, new KeptBody(ReadOnlyMemory<byte>.Empty, CanSend: false, problem));
-        }
-
-        var bytes = prepared.Body;
-        var size = ResponseViewModel.FormatBytes(bytes.Length);
-        if (bytes.Length > EditableBodyLimitBytes)
-        {
-            return (null, new KeptBody(bytes, CanSend: true, $"A {size} body, too large to edit here. It will be sent exactly as the collection has it."));
-        }
-
-        if (!Utf8.IsValid(bytes.Span) || MediaTypes.IsBinary(bytes.Span))
-        {
-            return (null, new KeptBody(bytes, CanSend: true, $"A {size} body that isn't UTF-8 text. It will be sent exactly as the collection has it, byte for byte."));
-        }
-
-        var text = Encoding.UTF8.GetString(bytes.Span);
-        if (BodyPresenter.HasLineLongerThan(text, EditableLineLimitChars))
-        {
-            return (null, new KeptBody(bytes, CanSend: true, Describe(bytes.Length, text, "the collection has it"), CanFormat: StartsLikeJson(text)));
-        }
-
-        return (text, null);
     }
 
     /// <summary>The body as editable text, or kept as bytes when editing it as text would change it.</summary>

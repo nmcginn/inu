@@ -86,7 +86,11 @@ src/
                             #     CollectionSnapshot, every file's stamp as listed before it was read (decision 96)
       CollectionRequestPreparer.cs  # a request and its folders -> PreparedRequest: rows, body bytes, options, notes;
                             #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it; whether two
-                            #     prepared requests send the same (decision 96)
+                            #     prepared requests send the same (decision 96); the headers a collection tab shows
+                            #     read-only above the request's own (decision 117)
+      CollectionRequestContent.cs  # what a collection tab edits and Save writes: method, URL, own headers and
+                            #     parameters, body by type, settings (decision 105); CollectionParams, the parameters
+                            #     table and the URL kept in step as Bruno's pane keeps them (decision 117)
       NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91),
                             #     or a new request's inherited auth (decision 95)
       HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, the body type whose bytes match
@@ -96,16 +100,17 @@ src/
                             #     that isn't text under the root's data/, taken back if the save fails, 107), read it
                             #     back, prepare it, and list every difference from the entry (decision 92); a name's
                             #     problems and a suggested name, for the GUI (decision 94); a name's file name (95)
-      CollectionEditor.cs   #     create, rename, and move a request, one file each: a file changed on disk since it
-                            #     was read, or not UTF-8, is left alone; an edit is read back before it counts, and a
-                            #     move undone if the write after it fails (decision 95)
+      CollectionEditor.cs   #     create, rename, move, and save a request, one file each: a file changed on disk since
+                            #     it was read, or not UTF-8, is left alone; an edit is read back before it counts, and
+                            #     a move undone if the write after it fails (decisions 95, 117)
       Yaml/                 #     the hand-written YAML reader: nodes with positions, the kept source, located errors;
                             #     YamlCoreSchema, plain values as JavaScript's String() makes them; YamlScalarWriter,
                             #     a string as the yaml library Bruno uses writes it (decision 91)
       OpenCollection/       #     OpenCollectionFormat (the walk, Bruno's order and ignore rules),
                             #     OpenCollectionReader (request, folder.yml, opencollection.yml), and
                             #     OpenCollectionWriter (a new request file, laid out as Bruno lays it out), and
-                            #     OpenCollectionEdits (info.name and info.seq set in a file's own text, the rest kept)
+                            #     OpenCollectionEdits (info.name and info.seq, and a tab's edits, set in a file's own
+                            #     text: values in place, list rows aligned and changed one by one, the rest kept, 117)
                             #   (planned: .bru M15, variables M10, GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
@@ -143,10 +148,14 @@ src/
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
       MainWindowViewModel.cs  # tabs, opening history entries (from the sidebar, --open, or the inu open listener it
                               # starts), saving each send (the tabs' ISendHost); bringing a collection's tabs up to
-                              # date when its files change outside INU, and reloading one on request (decision 96)
+                              # date when its files change outside INU, and reloading one on request (decision 96);
+                              # a collection tab's Save, with the collection read again after it (decision 117)
       RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59);
-                              # bodies too large to edit kept as bytes, pastes included (decision 68); a collection
-                              # tab's edits since it opened, and the notice when its file changes (decision 96)
+                              # bodies too large to edit kept as bytes, pastes included (decision 68); the notice
+                              # when a collection tab's file changes (decision 96)
+      RequestTabViewModel.Collection.cs # a collection tab (decisions 105, 117): the request as its file holds it, its
+                              # own headers as rows and the rest read-only, parameters in step with the URL, the body
+                              # by type, unsaved edits, Save; sends prepared off the UI thread (decision 83)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
@@ -168,11 +177,12 @@ src/
                             #   Save to collection and request file panels over it, SaveToCollectionView and
                             #   RequestFileView; the collections list's menu and F2), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
-                            #   JsonColorizer, JSON colouring one line at a time (decision 68)
+                            #   JsonColorizer, JSON colouring one line at a time (decision 68); the read-only
+                            #   inherited headers' converters (decision 117)
 tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
-                            #   raw-byte /echo, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
+                            #   raw-byte /echo and any path under it, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
                             #   FullDiskFileSystem, CountingFileSystem (open temporary files), SpilledBody,
                             #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), ProxyEnvironmentCases
                             #   (proxy variables both front ends' tests send through, decision 98), HandoffPipes
@@ -255,7 +265,7 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **`inu open` handoff:** a real pipe per test (`HandoffPipes.UniqueEndpoint`, never the user's own): ids delivered and acknowledged, malformed and oversized messages dropped with the listener still answering, a silent client timed out, a stuck GUI reported, a second listener refused, a stale socket file replaced; the CLI in-process with the launch recorded, each platform's launch command built on every platform, and a stand-in script started for real on macOS and Linux; the GUI headless, with the entry opened in a selected tab and a minimised window restored.
-- **Collections:** every collection in `fixtures/bruno` opens, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte. Written files (M9): the writer against Bruno's own output and `fixtures/bruno/saved`, every string in an awkward corpus read back as itself, and `inu save` entries sent to `/echo` and compared byte for byte with the original send. Once requests are edited in place, golden round-trip tests: output must equal input byte for byte, including those blocks.
+- **Collections:** every collection in `fixtures/bruno` opens, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte. Written files (M9): the writer against Bruno's own output and `fixtures/bruno/saved`, every string in an awkward corpus read back as itself, and `inu save` entries sent to `/echo` and compared byte for byte with the original send. Edited in place (decision 117): every Bruno-written fixture request edited in every field, saved, read back as edited, and saved back to its original, byte for byte; hand-edited fixtures keep their comments, flow style, line endings, and unknown blocks.
 - **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry, a 2,000-request collection) under a dispatcher-stall probe and fail, in `make perf`, if the UI thread is blocked past the bar (decisions 62, 80, 93); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.

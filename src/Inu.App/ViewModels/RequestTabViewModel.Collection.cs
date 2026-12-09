@@ -1,0 +1,574 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Text;
+using Avalonia.Threading;
+using AvaloniaEdit.Document;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Inu.Core.Bodies;
+using Inu.Core.Collections;
+
+namespace Inu.App.ViewModels;
+
+/// <summary>One choice of the body type a collection tab's body is edited as.</summary>
+public sealed record BodyKindOption(CollectionBodyKind Kind, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>A parameter row of a collection tab: a query parameter, in step with the URL, or a path parameter's value.</summary>
+public sealed partial class ParamRowViewModel : ObservableObject
+{
+    public ParamRowViewModel(string name, string value, CollectionParamKind kind, bool enabled)
+    {
+        Name = name;
+        Value = value;
+        Kind = kind;
+        IsEnabled = enabled;
+    }
+
+    public CollectionParamKind Kind { get; }
+
+    /// <summary>A path parameter's name is its <c>:name</c> in the URL, so it is changed there, not here.</summary>
+    public bool IsPath => Kind == CollectionParamKind.Path;
+
+    public bool IsQuery => Kind == CollectionParamKind.Query;
+
+    public string KindLabel => IsPath ? "path" : "query";
+
+    [ObservableProperty]
+    public partial bool IsEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial string Name { get; set; }
+
+    [ObservableProperty]
+    public partial string Value { get; set; }
+
+    internal CollectionParam ToParam() => new(Name, Value, Kind, IsEnabled);
+}
+
+/// <summary>
+/// A collection tab (decision 105): the request as its file holds it, edited as Bruno shows it, and
+/// saved back to that file with Ctrl+S, while sending prepares it as INU sends a collection request
+/// (decision 83). Its own headers are the editable rows; what INU, the collection, and its folders
+/// add is shown read-only above them. The URL keeps its <c>:params</c>, with a parameters table in
+/// step with it, and the body is edited by its type.
+/// </summary>
+public sealed partial class RequestTabViewModel
+{
+    private static readonly BodyKindOption[] HttpBodyKinds =
+    [
+        new(CollectionBodyKind.None, "No body"),
+        new(CollectionBodyKind.Json, "JSON"),
+        new(CollectionBodyKind.Text, "Text"),
+        new(CollectionBodyKind.Xml, "XML"),
+        new(CollectionBodyKind.Sparql, "SPARQL"),
+        new(CollectionBodyKind.FormUrlEncoded, "Form (URL-encoded)"),
+    ];
+
+    private CollectionTree? _collection;
+
+    /// <summary>Set while the URL and the parameters table bring each other up to date, so neither starts it again.</summary>
+    private bool _syncingParams;
+
+    private bool _dirtyCheckPosted;
+
+    /// <summary>
+    /// The request as its file held it when the tab opened, was last saved, or last took in a change
+    /// made outside INU: what Save changes from, and what tells whether the tab has unsaved edits.
+    /// </summary>
+    internal CollectionRequest? FileRequest { get; private set; }
+
+    /// <summary>The collection the tab's request was last read from.</summary>
+    internal CollectionTree? Collection => _collection;
+
+    /// <summary>A collection's own request, edited as its file holds it; otherwise a history or new tab.</summary>
+    public bool IsCollectionRequest => FileRequest is not null;
+
+    /// <summary>History and new tabs show every header the request sends as an editable row (PLAN §4.2).</summary>
+    public bool ShowsAllHeaders => !IsCollectionRequest;
+
+    /// <summary>Query and path parameters, in the file's order; the query ones are the URL's query.</summary>
+    public ObservableCollection<ParamRowViewModel> Params { get; } = [];
+
+    /// <summary>A URL-encoded form's fields.</summary>
+    public ObservableCollection<HeaderRowViewModel> FormFields { get; } = [];
+
+    public TextDocument GraphQLQuery { get; }
+
+    public TextDocument GraphQLVariables { get; }
+
+    /// <summary>What INU, the collection, and its folders add to the request's own headers, read-only.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(InheritedSummary))]
+    public partial IReadOnlyList<InheritedHeader> InheritedHeaders { get; private set; } = [];
+
+    /// <summary>
+    /// Every inherited header sent, by name, where the list is folded away: "Also sent: Host,
+    /// User-Agent, Accept, X-Team (Users)". So nothing is sent that the tab doesn't name.
+    /// </summary>
+    public string InheritedSummary
+    {
+        get
+        {
+            var sent = InheritedHeaders.Where(h => h.Enabled && !h.Replaced)
+                .Select(h => h.From == Core.ProductInfo.Name ? h.Name : $"{h.Name} ({h.From})")
+                .ToList();
+            return sent.Count == 0 ? "Nothing else is sent with the request's own headers." : "Also sent: " + string.Join(", ", sent);
+        }
+    }
+
+    /// <summary>The body types this tab's body can be edited as.</summary>
+    public IReadOnlyList<BodyKindOption> BodyKinds { get; private set; } = HttpBodyKinds;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsTextBody), nameof(ShowsFormBody), nameof(ShowsGraphQLBody), nameof(ShowsNoBody), nameof(ShowsFixedBody), nameof(FixedBodyDescription))]
+    public partial BodyKindOption? SelectedBodyKind { get; set; }
+
+    public bool ShowsBodyKinds => IsCollectionRequest && FileRequest!.Kind != CollectionRequestKind.GraphQL;
+
+    /// <summary>The text editor: every history and new tab, and a collection tab's JSON, text, XML, or SPARQL body.</summary>
+    public bool ShowsTextBody => !IsCollectionRequest || SelectedBodyKind?.Kind is CollectionBodyKind.Json or CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql;
+
+    public bool ShowsFormBody => SelectedBodyKind?.Kind == CollectionBodyKind.FormUrlEncoded;
+
+    public bool ShowsGraphQLBody => SelectedBodyKind?.Kind == CollectionBodyKind.GraphQL;
+
+    public bool ShowsNoBody => IsCollectionRequest && SelectedBodyKind?.Kind == CollectionBodyKind.None;
+
+    /// <summary>A file or multipart body, which INU sends (or says why it can't) but doesn't edit yet.</summary>
+    public bool ShowsFixedBody => SelectedBodyKind?.Kind is CollectionBodyKind.File or CollectionBodyKind.MultipartForm;
+
+    public string? FixedBodyDescription => SelectedBodyKind?.Kind switch
+    {
+        CollectionBodyKind.File when FileRequest?.Body.Files.FirstOrDefault(f => f.Selected) is { } file =>
+            $"Sends the file {file.FilePath}{(file.ContentType.Length > 0 ? $" as {file.ContentType}" : "")}. INU can't choose a body file yet: choose another body type to replace it, or change it in Bruno.",
+        CollectionBodyKind.File => "A file body with no file chosen, so nothing is sent. INU can't choose a body file yet: choose another body type, or choose the file in Bruno.",
+        CollectionBodyKind.MultipartForm => "A multipart form, which INU can't build or edit yet. Choose another body type to replace it, or edit it in Bruno.",
+        _ => null,
+    };
+
+    /// <summary>The tab differs from its file: Save would write something.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial bool HasUnsavedChanges { get; private set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial bool IsSaving { get; private set; }
+
+    /// <summary>Why the last Save didn't write the file.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSaveError))]
+    public partial string? SaveError { get; private set; }
+
+    public bool HasSaveError => SaveError is not null;
+
+    public string SaveHint => "Save these edits to " + (CollectionPath is { } path ? Path.GetFileName(path) : "the request's file") + " (Ctrl+S, or Cmd+S on macOS). Invalid certificates (-k) are this tab's only, and aren't saved.";
+
+    /// <summary>
+    /// A tab holding a collection request as its file has it (decision 105), with what INU, the
+    /// collection, and its folders add shown above its own headers, and the notes from preparing it
+    /// (decision 83). Building the editors' documents happens off the UI thread.
+    /// </summary>
+    public static async Task<RequestTabViewModel> FromCollectionAsync(ISendHost host, CollectionTree collection, CollectionRequest request, PreparedRequest prepared)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(prepared);
+        var body = request.Body;
+        var (document, kept, query, variables) = await Task.Run(() =>
+        {
+            var (text, keptBody) = BodyFromFile(body);
+            var built = new TextDocument(text ?? "");
+            var graphQuery = new TextDocument(body.GraphQLQuery);
+            var graphVariables = new TextDocument(body.GraphQLVariables);
+            built.SetOwnerThread(null);
+            graphQuery.SetOwnerThread(null);
+            graphVariables.SetOwnerThread(null);
+            return (built, keptBody, graphQuery, graphVariables);
+        }).ConfigureAwait(true);
+        document.SetOwnerThread(Thread.CurrentThread);
+        query.SetOwnerThread(Thread.CurrentThread);
+        variables.SetOwnerThread(Thread.CurrentThread);
+
+        var rows = request.Headers.Select(h => new HeaderRowViewModel(h.Name, h.Value) { IsEnabled = h.Enabled });
+        var tab = new RequestTabViewModel(host, request.Method, request.Url, rows, document, kept, prepared.Options, query, variables)
+        {
+            CollectionPath = request.Path,
+        };
+        tab.Open(collection, request, prepared);
+        return tab;
+    }
+
+    /// <summary>Fills the parts only a collection tab has, and starts following its edits.</summary>
+    private void Open(CollectionTree collection, CollectionRequest request, PreparedRequest prepared)
+    {
+        _collection = collection;
+        FileRequest = request;
+        OpenedFrom = prepared;
+        TakeNameAndNotes(request, prepared);
+        foreach (var parameter in request.Params)
+        {
+            Params.Add(new ParamRowViewModel(parameter.Name, parameter.Value, parameter.Kind, parameter.Enabled));
+        }
+
+        foreach (var field in request.Body.Fields)
+        {
+            FormFields.Add(new HeaderRowViewModel(field.Name, field.Value) { IsEnabled = field.Enabled });
+        }
+
+        TimeoutSeconds = request.Settings.TimeoutMs is { } ms ? ms / 1000m : null;
+        FollowRedirects = request.Settings.FollowRedirects;
+        BodyKinds = request.Kind == CollectionRequestKind.GraphQL
+            ? [new(CollectionBodyKind.GraphQL, "GraphQL")]
+            : request.Body.Kind is CollectionBodyKind.File or CollectionBodyKind.MultipartForm
+                ? [.. HttpBodyKinds, new(request.Body.Kind, request.Body.Kind == CollectionBodyKind.File ? "File" : "Multipart form")]
+                : HttpBodyKinds;
+        SelectedBodyKind = BodyKinds.FirstOrDefault(k => k.Kind == request.Body.Kind) ?? BodyKinds[0];
+
+        Params.CollectionChanged += (_, e) =>
+        {
+            foreach (var row in e.NewItems?.OfType<ParamRowViewModel>() ?? [])
+            {
+                row.PropertyChanged += OnParamChanged;
+            }
+
+            UrlFollowsParams();
+        };
+        foreach (var row in Params)
+        {
+            row.PropertyChanged += OnParamChanged;
+        }
+
+        FormFields.CollectionChanged += (_, e) =>
+        {
+            foreach (var row in e.NewItems?.OfType<HeaderRowViewModel>() ?? [])
+            {
+                row.PropertyChanged += (_, _) => ScheduleDirtyCheck();
+            }
+
+            ScheduleDirtyCheck();
+        };
+        foreach (var row in FormFields)
+        {
+            row.PropertyChanged += (_, _) => ScheduleDirtyCheck();
+        }
+
+        Headers.CollectionChanged += (_, _) => FollowEdits();
+        foreach (var row in Headers)
+        {
+            row.PropertyChanged += (_, _) => FollowEdits();
+        }
+
+        Body.TextChanged += (_, _) => FollowEdits();
+        GraphQLQuery.TextChanged += (_, _) => ScheduleDirtyCheck();
+        GraphQLVariables.TextChanged += (_, _) => ScheduleDirtyCheck();
+        PropertyChanged += OnCollectionTabPropertyChanged;
+        InheritedHeaders = CollectionRequestPreparer.InheritedHeaders(collection, request);
+        OnPropertyChanged(nameof(IsCollectionRequest));
+        OnPropertyChanged(nameof(ShowsAllHeaders));
+        OnPropertyChanged(nameof(ShowsBodyKinds));
+        OnPropertyChanged(nameof(BodyKinds));
+        OnPropertyChanged(nameof(SaveHint));
+    }
+
+    private void OnCollectionTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(Url):
+                ParamsFollowUrl();
+                FollowEdits();
+                break;
+            case nameof(Method) or nameof(FollowRedirects) or nameof(TimeoutSeconds) or nameof(KeptBody):
+                FollowEdits();
+                break;
+            case nameof(SelectedBodyKind):
+                UpdateBodyHighlighting();
+                FollowEdits();
+                break;
+            case nameof(CollectionPath):
+                OnPropertyChanged(nameof(SaveHint));
+                break;
+        }
+    }
+
+    private void OnParamChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is ParamRowViewModel { IsQuery: true })
+        {
+            UrlFollowsParams();
+        }
+        else
+        {
+            FollowEdits();
+        }
+    }
+
+    /// <summary>Typing the URL: the parameters table follows its query and <c>:names</c>, as Bruno's does.</summary>
+    private void ParamsFollowUrl()
+    {
+        if (_syncingParams || FileRequest is null)
+        {
+            return;
+        }
+
+        var current = Params.Select(p => p.ToParam()).ToList();
+        var updated = CollectionParams.FollowUrl(current, Url);
+        if (ReferenceEquals(updated, current))
+        {
+            return;
+        }
+
+        _syncingParams = true;
+        try
+        {
+            // Rows that read the same stay, so a row being typed in keeps its focus.
+            for (var i = 0; i < updated.Count; i++)
+            {
+                if (i < Params.Count && Params[i].ToParam() == updated[i])
+                {
+                    continue;
+                }
+
+                var parameter = updated[i];
+                var row = new ParamRowViewModel(parameter.Name, parameter.Value, parameter.Kind, parameter.Enabled);
+                if (i < Params.Count)
+                {
+                    Params[i] = row;
+                }
+                else
+                {
+                    Params.Add(row);
+                }
+            }
+
+            while (Params.Count > updated.Count)
+            {
+                Params.RemoveAt(Params.Count - 1);
+            }
+        }
+        finally
+        {
+            _syncingParams = false;
+        }
+    }
+
+    /// <summary>A query parameter edited in the table: the URL's query is written from the enabled ones, as Bruno's is.</summary>
+    private void UrlFollowsParams()
+    {
+        if (_syncingParams)
+        {
+            return;
+        }
+
+        _syncingParams = true;
+        try
+        {
+            Url = CollectionParams.UrlWithQuery(Url, [.. Params.Select(p => p.ToParam())]);
+        }
+        finally
+        {
+            _syncingParams = false;
+        }
+
+        FollowEdits();
+    }
+
+    /// <summary>The read-only headers follow the rows, URL, and body type; whether there's anything to save is checked once the edit is done.</summary>
+    private void FollowEdits()
+    {
+        if (_collection is not { } collection || FileRequest is not { } request)
+        {
+            return;
+        }
+
+        // Only whether the body is empty matters to the headers shown (Bruno sends no Content-Type
+        // for an empty JSON body), so the body's text isn't copied on every keystroke.
+        var shape = Shape();
+        var light = request.WithContent(shape with
+        {
+            Body = shape.Body.Kind is CollectionBodyKind.Json ? shape.Body with { Data = HasBodyText() ? "{}" : "" } : shape.Body,
+        });
+        var inherited = CollectionRequestPreparer.InheritedHeaders(collection, light);
+        if (!inherited.SequenceEqual(InheritedHeaders))
+        {
+            InheritedHeaders = inherited;
+        }
+
+        ScheduleDirtyCheck();
+    }
+
+    private bool HasBodyText() => KeptBody is { } kept ? !kept.Bytes.IsEmpty : Body.TextLength > 0;
+
+    /// <summary>
+    /// Whether the tab has unsaved edits, once per burst of changes: comparing reads the whole body,
+    /// so it runs after the typing that changed it, not inside every keystroke.
+    /// </summary>
+    private void ScheduleDirtyCheck()
+    {
+        if (_dirtyCheckPosted || FileRequest is null)
+        {
+            return;
+        }
+
+        _dirtyCheckPosted = true;
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                _dirtyCheckPosted = false;
+                HasUnsavedChanges = HasContentEdits();
+            },
+            DispatcherPriority.Background);
+    }
+
+    /// <summary>The tab's request differs from its file's.</summary>
+    private bool HasContentEdits() =>
+        FileRequest is { } request && (!TryBuildContent(out var content, out _) || content != CollectionRequestContent.Of(request));
+
+    /// <summary>The request as the tab shows it, without the body's text; for the read-only headers.</summary>
+    private CollectionRequestContent Shape() => new()
+    {
+        Method = Method,
+        Url = Url,
+        Headers = [.. Headers.Where(h => h.Name.Length > 0 || h.Value.Length > 0).Select(h => new CollectionHeader(h.Name, h.Value, h.IsEnabled))],
+        Params = [.. Params.Select(p => p.ToParam())],
+        Body = SelectedBodyKind?.Kind switch
+        {
+            CollectionBodyKind.FormUrlEncoded => new CollectionBody(CollectionBodyKind.FormUrlEncoded),
+            CollectionBodyKind.File or CollectionBodyKind.MultipartForm => FileRequest!.Body,
+            { } kind => new CollectionBody(kind),
+            null => CollectionBody.None,
+        },
+        Settings = FileRequest!.Settings,
+    };
+
+    /// <summary>The request as the tab edits it, as its file would hold it, or why it can't be.</summary>
+    internal bool TryBuildContent(out CollectionRequestContent content, out string? error)
+    {
+        content = null!;
+        var request = FileRequest ?? throw new InvalidOperationException("Only a collection tab has a file to build for.");
+        int? timeoutMs = null;
+        if (TimeoutSeconds is { } seconds)
+        {
+            if (seconds < 0 || seconds > int.MaxValue / 1000)
+            {
+                error = "The timeout has to be a positive number of seconds, or empty for none.";
+                return false;
+            }
+
+            timeoutMs = seconds == 0 ? null : (int)Math.Ceiling(seconds * 1000);
+        }
+
+        var kind = SelectedBodyKind?.Kind ?? CollectionBodyKind.None;
+        var body = kind switch
+        {
+            CollectionBodyKind.Json or CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql =>
+                new CollectionBody(kind) { Data = KeptBody is { } kept ? Encoding.UTF8.GetString(kept.Bytes.Span) : Body.Text },
+            CollectionBodyKind.FormUrlEncoded => new CollectionBody(kind)
+            {
+                Fields = [.. FormFields.Where(f => f.Name.Length > 0 || f.Value.Length > 0).Select(f => new CollectionFormField(f.Name, f.Value, f.IsEnabled))],
+            },
+            CollectionBodyKind.GraphQL when GraphQLQuery.TextLength == 0 && GraphQLVariables.TextLength == 0 && request.Body.Kind == CollectionBodyKind.None => CollectionBody.None,
+            CollectionBodyKind.GraphQL => new CollectionBody(kind) { GraphQLQuery = GraphQLQuery.Text, GraphQLVariables = GraphQLVariables.Text },
+            CollectionBodyKind.File or CollectionBodyKind.MultipartForm => request.Body,
+            _ => CollectionBody.None,
+        };
+
+        content = Shape() with
+        {
+            Body = body,
+            Settings = request.Settings with { FollowRedirects = FollowRedirects, TimeoutMs = timeoutMs },
+        };
+        error = null;
+        return true;
+    }
+
+    /// <summary>Ctrl+S on a collection tab: its edits into its file, through Core's one-file change (decision 105).</summary>
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task SaveAsync()
+    {
+        if (!TryBuildContent(out var content, out var error))
+        {
+            SaveError = error;
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            SaveError = await _host.SaveRequestFileAsync(this, content).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private bool CanSave() => IsCollectionRequest && !IsSaving;
+
+    /// <summary>
+    /// The file now holds what this tab saved, or took in a change made outside INU that the tab
+    /// agrees with: the tab is up to date with it, and keeps everything it shows.
+    /// </summary>
+    internal void TakeFile(CollectionTree collection, CollectionRequest request, PreparedRequest prepared)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(prepared);
+        _collection = collection;
+        FileRequest = request;
+        OpenedFrom = prepared;
+        CollectionPath = request.Path;
+        TakeNameAndNotes(request, prepared);
+        SaveError = null;
+        FollowEdits();
+    }
+
+    private void TakeNameAndNotes(CollectionRequest request, PreparedRequest prepared)
+    {
+        RequestName = request.Name;
+        Source = prepared.Source;
+        Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
+    }
+
+    [RelayCommand]
+    private void AddParam() => Params.Add(new ParamRowViewModel("", "", CollectionParamKind.Query, true));
+
+    [RelayCommand]
+    private void RemoveParam(ParamRowViewModel row)
+    {
+        // A path parameter is the URL's :name; it goes when the URL loses it.
+        if (row is { IsQuery: true })
+        {
+            Params.Remove(row);
+        }
+    }
+
+    [RelayCommand]
+    private void AddFormField() => FormFields.Add(new HeaderRowViewModel("", ""));
+
+    [RelayCommand]
+    private void RemoveFormField(HeaderRowViewModel row) => FormFields.Remove(row);
+
+    /// <summary>A raw body's text for the editor, or kept as bytes when it's too large or long-lined to edit.</summary>
+    private static (string? Text, KeptBody? Kept) BodyFromFile(CollectionBody body)
+    {
+        if (body.Kind is not (CollectionBodyKind.Json or CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql))
+        {
+            return ("", null);
+        }
+
+        var text = body.Data;
+        var sizeBytes = Encoding.UTF8.GetByteCount(text);
+        if (sizeBytes > EditableBodyLimitBytes || BodyPresenter.HasLineLongerThan(text, EditableLineLimitChars))
+        {
+            return (null, new KeptBody(Encoding.UTF8.GetBytes(text), CanSend: true, Describe(sizeBytes, text, "the collection has it"), CanFormat: StartsLikeJson(text)));
+        }
+
+        return (text, null);
+    }
+}

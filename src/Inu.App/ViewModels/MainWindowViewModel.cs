@@ -108,6 +108,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public ISaveFilePicker? SaveFiles => _services.SaveFiles;
 
+    public Core.Storage.IFileSystem CollectionFiles => _services.CollectionFiles;
+
     /// <summary>
     /// Loads settings, starts watching history, and starts listening for <c>inu open</c>. Called
     /// once the window is open, so none of it delays the window.
@@ -297,8 +299,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     /// <summary>
     /// A request file was created, renamed, or moved: a new one opens in a tab, ready to fill in,
-    /// and the tabs of a renamed or moved one follow it. A tab of a moved request that hasn't been
-    /// touched opens again from its new folder, so its rows are what that folder gives it.
+    /// and the tabs of a renamed or moved one follow it, keeping their edits. What a moved request's
+    /// new folder gives it shows above its own headers at once (decision 105).
     /// </summary>
     private async Task OnRequestFileChangedAsync(RequestFileChange change)
     {
@@ -309,42 +311,66 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             return;
         }
 
-        var folders = request.Parent?.PathFromRoot().Skip(1).Select(f => f.Name) ?? [];
-        var source = string.Join(" › ", new[] { change.Collection.Name }.Concat(folders).Append(Path.GetFileName(request.Path)));
-        var moved = change.Action == RequestFileAction.Move;
+        var files = _services.CollectionFiles;
+        var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(change.Collection, request, files, CancellationToken.None)).ConfigureAwait(true);
+        if (prepared.Request is not { } now)
+        {
+            return;
+        }
+
         foreach (var tab in Tabs.Where(t => t.CollectionPath == change.OldPath).ToList())
         {
-            if (moved && tab.IsAsOpened)
-            {
-                var files = _services.CollectionFiles;
-                var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(change.Collection, request, files, CancellationToken.None)).ConfigureAwait(true);
-                if (prepared.Request is not null && tab.IsAsOpened)
-                {
-                    var fresh = await RequestTabViewModel.FromCollectionAsync(this, prepared.Request, request.Path).ConfigureAwait(true);
-
-                    // Where the tab is now, and whether it's still as opened, after the awaits.
-                    var index = Tabs.IndexOf(tab);
-                    if (index < 0 || !tab.IsAsOpened)
-                    {
-                        fresh.Release();
-                        tab.Relocate(request.Path, request.Name, source, folderChanged: index >= 0);
-                        continue;
-                    }
-
-                    var selected = SelectedTab == tab;
-                    Tabs[index] = fresh;
-                    tab.Release();
-                    if (selected)
-                    {
-                        SelectedTab = fresh;
-                    }
-
-                    continue;
-                }
-            }
-
-            tab.Relocate(request.Path, request.Name, source, folderChanged: moved);
+            tab.TakeFile(change.Collection, request, now);
         }
+    }
+
+    /// <summary>
+    /// Ctrl+S on a collection tab (decision 105): its edits into its request's file, changing only
+    /// what differs, while the check for changes made outside INU waits (decision 96). The
+    /// collection is read again either way, and a tab whose file changed meanwhile says so and
+    /// offers to reload, as for any change made outside INU.
+    /// </summary>
+    public async Task<string?> SaveRequestFileAsync(RequestTabViewModel tab, CollectionRequestContent content)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        ArgumentNullException.ThrowIfNull(content);
+        if (tab.FileRequest is not { } request || tab.Collection is not { } old)
+        {
+            return null;
+        }
+
+        var files = _services.CollectionFiles;
+        var path = request.Path;
+        CollectionEditResult result;
+        using (Collections.PauseWatching())
+        {
+            result = await Task.Run(() => CollectionEditor.SaveRequestAsync(request, content, files, CancellationToken.None)).ConfigureAwait(true);
+            await Collections.ReadAgainAsync(old.Directory).ConfigureAwait(true);
+        }
+
+        var collection = Collections.Open.FirstOrDefault(c => string.Equals(c.Directory, old.Directory, StringComparison.Ordinal));
+        if (collection is null || !Tabs.Contains(tab) || tab.CollectionPath != path)
+        {
+            return result.Error;
+        }
+
+        if (!result.Succeeded)
+        {
+            // Most often the file changed outside INU: the tab says what changed, and offers to reload.
+            await BringUpToDateAsync(tab, old, collection).ConfigureAwait(true);
+            return result.Error;
+        }
+
+        if (collection.FindItem(path) is CollectionRequest saved)
+        {
+            var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(collection, saved, files, CancellationToken.None)).ConfigureAwait(true);
+            if (prepared.Request is { } now && Tabs.Contains(tab) && tab.CollectionPath == path)
+            {
+                tab.TakeFile(collection, saved, now);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -391,20 +417,35 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             return;
         }
 
-        if (tab.OpenedFrom is { } before && now.SendsSameAs(before))
+        var reload = new FileReload(collection, request, now);
+        if (tab.FileRequest is { } before && CollectionRequestContent.Of(before) == CollectionRequestContent.Of(request))
         {
-            tab.TakeDetails(now);
+            // The request's own file says what the tab was up to date with: the tab takes the new
+            // read, keeping its edits, and only what its folders or collection give it changes.
+            var sendsTheSame = tab.OpenedFrom is { } sent && now.SendsSameAs(sent);
+            var edited = tab.HasEdits;
+            tab.TakeFile(collection, request, now);
+            if (!sendsTheSame)
+            {
+                var changed = WhatChanged(old, collection, request);
+                tab.ShowFileChange(edited ? $"{char.ToUpperInvariant(changed[0])}{changed[1..]} changed outside INU. What it gives this request is up to date above, and this tab's edits are kept." : $"Reloaded, because {changed} changed outside INU.", pending: null);
+            }
+            else
+            {
+                tab.ShowFileChange(null, pending: null);
+            }
+
             return;
         }
 
         var what = WhatChanged(old, collection, request);
         if (!tab.HasEdits && !tab.IsSending)
         {
-            await ReplaceFromFileAsync(tab, now, path, $"Reloaded, because {what} changed outside INU.", what).ConfigureAwait(true);
+            await ReplaceFromFileAsync(tab, reload, $"Reloaded, because {what} changed outside INU.", what).ConfigureAwait(true);
             return;
         }
 
-        tab.ShowFileChange(tab.IsSending ? SendingMessage(what) : EditedMessage(what), now);
+        tab.ShowFileChange(tab.IsSending ? SendingMessage(what) : EditedMessage(what), reload);
     }
 
     private static string EditedMessage(string what) =>
@@ -440,9 +481,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     public async Task ReloadFromFileAsync(RequestTabViewModel tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
-        if (tab.PendingReload is { } prepared && tab.CollectionPath is { } path && !tab.IsSending)
+        if (tab.PendingReload is { } reload && !tab.IsSending)
         {
-            await ReplaceFromFileAsync(tab, prepared, path, notice: null, asked: true).ConfigureAwait(true);
+            await ReplaceFromFileAsync(tab, reload, notice: null, asked: true).ConfigureAwait(true);
         }
     }
 
@@ -452,16 +493,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     /// reload is offered instead, so nothing typed meanwhile is lost.
     /// </summary>
     /// <param name="asked">The user chose Reload from file, so the tab's edits are meant to go.</param>
-    private async Task ReplaceFromFileAsync(RequestTabViewModel tab, PreparedRequest prepared, string path, string? notice, string? what = null, bool asked = false)
+    private async Task ReplaceFromFileAsync(RequestTabViewModel tab, FileReload reload, string? notice, string? what = null, bool asked = false)
     {
-        var fresh = await RequestTabViewModel.FromCollectionAsync(this, prepared, path).ConfigureAwait(true);
+        var path = reload.Request.Path;
+        var fresh = await RequestTabViewModel.FromCollectionAsync(this, reload.Collection, reload.Request, reload.Prepared).ConfigureAwait(true);
         var index = Tabs.IndexOf(tab);
         if (index < 0 || tab.IsSending || (!asked && tab.HasEdits))
         {
             fresh.Release();
             if (index >= 0 && !asked)
             {
-                tab.ShowFileChange(tab.IsSending ? SendingMessage(what ?? Path.GetFileName(path)) : EditedMessage(what ?? Path.GetFileName(path)), prepared);
+                tab.ShowFileChange(tab.IsSending ? SendingMessage(what ?? Path.GetFileName(path)) : EditedMessage(what ?? Path.GetFileName(path)), reload);
             }
 
             return;
@@ -645,7 +687,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         OpenError = null;
-        var tab = await RequestTabViewModel.FromCollectionAsync(this, prepared.Request, request.Path).ConfigureAwait(true);
+        var tab = await RequestTabViewModel.FromCollectionAsync(this, collection, request, prepared.Request).ConfigureAwait(true);
         if (SelectedTab is { } current && IsUntouched(current))
         {
             Tabs[Tabs.IndexOf(current)] = tab;
