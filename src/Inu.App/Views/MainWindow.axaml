@@ -7,6 +7,7 @@
         Title="{Binding Title}"
         Width="1200" Height="760"
         MinWidth="640" MinHeight="400">
+  <Panel>
   <Grid ColumnDefinitions="300,4,*">
     <!-- The sidebar: history (every request either front end sent, newest first) and collections. -->
     <DockPanel Grid.Column="0" Margin="8,8,0,8">
@@ -26,6 +27,12 @@
             <ListBox x:Name="HistoryList"
                      ItemsSource="{Binding History.Items}"
                      SelectedItem="{Binding History.SelectedItem}">
+              <ListBox.ContextMenu>
+                <ContextMenu x:Name="HistoryMenu">
+                  <MenuItem x:Name="SaveEntryToCollection" Header="Save to collection…"
+                            Command="{Binding SaveEntryToCollectionCommand}" />
+                </ContextMenu>
+              </ListBox.ContextMenu>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:HistoryItemViewModel">
                   <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ToolTip.Tip="{Binding ToolTip}">
@@ -142,4 +149,16 @@
       </ItemsControl>
     </DockPanel>
   </Grid>
+
+  <!-- "Save to collection" over the window (decision 94); the backdrop takes clicks meant for what's under it. -->
+  <Panel x:Name="SaveToCollectionOverlay" IsVisible="{Binding IsSaveToCollectionOpen}" Background="#66000000">
+    <ContentControl Content="{Binding SaveToCollection}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:SaveToCollectionViewModel">
+          <views:SaveToCollectionView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Panel>
+  </Panel>
 </Window>

@@ -11,7 +11,7 @@ Fire a request from your terminal with the curl flags you already know (`inu sen
 
 犬 (inu) is Japanese for dog. The mascot is a shiba; the artwork is in [`assets/mascot/`](assets/mascot/).
 
-> **Status: early.** `inu send` works: curl's common flags, a byte-exact body on stdout, and pretty JSON on a terminal (`inu send --help` lists the flags). Every send is saved to history, `inu history` lists it, `inu open` shows an entry in the desktop app, starting the app if it isn't running, and `inu save` saves an entry into a Bruno collection as a new request. The desktop app sends requests, browses that history as it grows, and shows large responses without freezing. The code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status: early.** `inu send` works: curl's common flags, a byte-exact body on stdout, and pretty JSON on a terminal (`inu send --help` lists the flags). Every send is saved to history, `inu history` lists it, `inu open` shows an entry in the desktop app, starting the app if it isn't running, and `inu save` saves an entry into a Bruno collection as a new request. The desktop app sends requests, browses that history as it grows, shows large responses without freezing, opens Bruno collections and sends their requests, and saves any entry into one. The code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Installing a build
 

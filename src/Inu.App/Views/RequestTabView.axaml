@@ -7,7 +7,7 @@
              x:DataType="vm:RequestTabViewModel">
   <Grid RowDefinitions="Auto,Auto,*,4,*" Margin="0,6,0,0">
     <!-- The request line: method, URL, send. -->
-    <Grid Grid.Row="0" ColumnDefinitions="120,*,Auto" ColumnSpacing="6">
+    <Grid Grid.Row="0" ColumnDefinitions="120,*,Auto,Auto" ColumnSpacing="6">
       <ComboBox x:Name="MethodBox" Grid.Column="0" IsEditable="True" HorizontalAlignment="Stretch"
                 ItemsSource="{x:Static vm:RequestTabViewModel.CommonMethods}"
                 Text="{Binding Method}" FontFamily="{StaticResource MonoFont}" />
@@ -24,6 +24,10 @@
                 Command="{Binding SendCancelCommand}" IsVisible="{Binding IsSending}"
                 ToolTip.Tip="Cancel (Ctrl+Enter again)" />
       </Panel>
+      <!-- Decision 94: the last send, from history, into a collection. Not on a collection's own request. -->
+      <Button x:Name="SaveToCollectionButton" Grid.Column="3" Content="Save to collection…"
+              Command="{Binding SaveToCollectionCommand}" IsVisible="{Binding OffersSaveToCollection}"
+              ToolTip.Tip="{Binding SaveToCollectionHint}" ToolTip.ShowOnDisabled="True" />
     </Grid>
 
     <StackPanel Grid.Row="1">

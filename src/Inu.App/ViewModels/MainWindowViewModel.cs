@@ -70,6 +70,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     [ObservableProperty]
     public partial OpenListenStatus? Handoff { get; private set; }
 
+    /// <summary>"Save to collection", while it's open over the window (decision 94).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSaveToCollectionOpen))]
+    public partial SaveToCollectionViewModel? SaveToCollection { get; private set; }
+
+    public bool IsSaveToCollectionOpen => SaveToCollection is not null;
+
     /// <summary>Raised when <c>inu open</c> hands this window an id: the window comes to the front.</summary>
     public event EventHandler? ActivationRequested;
 
@@ -161,6 +168,51 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         var saved = await store.SaveAsync(record, CancellationToken.None).ConfigureAwait(false);
         History.PollNow();
         return saved;
+    }
+
+    /// <summary>
+    /// The sidebar's "Save to collection…": the entry chosen (or the one selected), into a folder of
+    /// an open collection.
+    /// </summary>
+    [RelayCommand]
+    private void SaveEntryToCollection(HistoryItemViewModel? item)
+    {
+        item ??= History.SelectedItem;
+        if (item is not null)
+        {
+            OpenSaveToCollection(item.Id, editor: null, fromTab: false);
+        }
+    }
+
+    /// <summary>A tab's "Save to collection…", and Ctrl+S: its last send, which the panel compares with the editor now.</summary>
+    public Task SaveToCollectionAsync(RequestTabViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        if (tab.CanSaveToCollection && tab.EntryId is { } id)
+        {
+            (RequestSpec, SendOptions)? editor = tab.TryBuild(out var request, out var options, out _) ? (request, options) : null;
+            OpenSaveToCollection(id, editor, fromTab: true);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void OpenSaveToCollection(string id, (RequestSpec Request, SendOptions Options)? editor, bool fromTab)
+    {
+        if (_services.History is not { } options || SaveToCollection is not null)
+        {
+            return;
+        }
+
+        // Offer the folder chosen in the collections sidebar: after a save, the one just saved into.
+        var startIn = Collections.SelectedRow switch
+        {
+            { Kind: CollectionRowKind.Request or CollectionRowKind.Broken } row => row.Item.Parent?.Path,
+            { } row => row.Item.Path,
+            null => null,
+        };
+        SaveToCollection = new SaveToCollectionViewModel(
+            id, new HistoryStore(options), _services.CollectionFiles, Collections, Time.LocalTimeZone, editor, fromTab, startIn, closed => SaveToCollection = SaveToCollection == closed ? null : SaveToCollection);
     }
 
     [RelayCommand]
@@ -341,6 +393,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public async ValueTask DisposeAsync()
     {
+        SaveToCollection?.CloseCommand.Execute(null);
         foreach (var tab in Tabs.Where(t => t.SendCancelCommand.CanExecute(null)))
         {
             tab.SendCancelCommand.Execute(null);
