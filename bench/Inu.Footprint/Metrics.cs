@@ -32,6 +32,15 @@ internal static class MetricCatalogue
 
     public static MetricDefinition Get(string key) => All.Single(m => m.Key == key);
 
+    /// <summary>
+    /// Whether a metric's budget applies on this platform. Linux isn't a target, and under Xvfb most of
+    /// the GUI's memory is Mesa's software OpenGL, so its working sets are measured and compared with
+    /// the baseline but not held to PLAN's budget (decision 103).
+    /// </summary>
+    public static bool BudgetHolds(MetricDefinition metric, string rid) =>
+        metric.Budget is not null
+        && !(rid == "linux-x64" && metric.Key is "app.idleWorkingSetBytes" or "app.twentyMbWorkingSetBytes");
+
     public static string Format(MetricDefinition metric, double value) => metric.Unit switch
     {
         "bytes" => (value / Mb).ToString("0.0", CultureInfo.InvariantCulture) + " MB",
