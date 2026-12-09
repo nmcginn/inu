@@ -31,14 +31,15 @@ In this order, when they conflict:
 
 - `dotnet restore`: install dependencies
 - `make run`: run the desktop app locally
-- `make check`: everything CI runs (`dotnet format --verify-no-changes`, `dotnet build -warnaserror`, `dotnet test`). **Must pass before anything is pushed.**
+- `make check`: what gates CI (`dotnet format --verify-no-changes`, `dotnet build -warnaserror`, and every test but the performance tests). **Must pass before anything is pushed.**
+- `make perf`: the performance tests (`[Trait("Category", "Performance")]`: the UI-stall tests and the stall probe's own), on their own with their bars gated. Run it after any GUI change and quote what it says; CI runs it and reports, never fails, on it
 - `make format`: apply the formatting `make check` verifies
 - `make run-cli ARGS="send …"`: run the CLI from source
 - `make publish-aot`: NativeAOT builds of both binaries for linux-x64 (`RID=` to change) into `artifacts/publish/`; must produce zero trim or AOT warnings, and fails if the log has any
 - `make bench`: BenchmarkDotNet in Release over Core's hot paths (`bench/Inu.Bench`); `BENCH='*Save*'` runs fewer. Takes minutes, so it isn't part of `make check`
 - `make package`: `publish-aot`, then the install layout (`INU` with `inu` in `bin/`, or `INU.app` on macOS) and its archive in `artifacts/package/`
-- `make footprint`: `package`, then the footprint harness (`bench/Inu.Footprint`) measures the install against PLAN §4.9 and fails on a regression of more than 15% over `bench/footprint/<rid>.json`. On Linux the GUI needs a display: `xvfb-run -a make footprint`
-- CI also runs the whole suite on Windows and macOS, and publishes, packages, and measures all four platforms (`release` jobs in `.github/workflows/ci.yml`); a failure that only shows there is real
+- `make footprint`: `package`, then the footprint harness (`bench/Inu.Footprint`) measures the install against PLAN §4.9 and reports a regression of more than 15% over `bench/footprint/<rid>.json`. On Linux the GUI needs a display: `xvfb-run -a make footprint`
+- CI (decision 93): every pull request runs `make check`, `make perf`, and the release build on Linux, and the suite and release build on Windows (`.github/workflows/ci.yml`). Both Macs run on every push to `master`, by hand, and on pull requests labelled `macos` (`macos.yml`); label a change to code that differs on macOS. Only functional failures fail CI; a failure that only shows on one platform is real. Timings, the performance tests, and the footprint are on each job's summary page and are warnings on the run: read them, and quote them where they matter
 
 ## Testing standards
 
@@ -55,7 +56,7 @@ In this order, when they conflict:
   - **History:** the CLI writing while the GUI reads; two CLIs writing at once; an unwritable or full history directory.
 - No test needs live credentials, the internet, or the maintainer's hardware. Servers are in-process Kestrel on loopback; external responses are fixtures; the secret store is an in-memory fake.
 - Assert on bytes where bytes are the contract: the echo fixture returns the raw request as received, so header case, order, and bodies are compared exactly.
-- Time limits in tests come from `CiBudgets` in `tests/Inu.Testing` (decision 80), never a bare millisecond literal: they allow five times the real budget, because CI's runners are small and shared, and the tests are there to catch major regressions. The footprint harness holds the AOT app to PLAN's actual figures.
+- Tests assert behaviour, never speed (decision 93). A functional test that times something asserts what happened (cancelled, exit 130, the row appeared) and passes the time to `Timings.Check(CiBudgets.X, elapsed)` from `tests/Inu.Testing`, which records it for CI's timing report against five times PLAN's figure (decision 80) and fails only when the time says it didn't happen at all, or under `INU_GATE_TIMINGS=1`. Every time comes from `CiBudgets`, never a bare millisecond literal. A test whose subject is time itself (a new UI slow path's stall test) carries `[Trait("Category", "Performance")]`. A generous wait that checks something gives up rather than hangs is behaviour, and stays an assertion. The footprint harness holds the AOT app to PLAN's actual figures, and reports.
 - Never weaken, skip, or delete a test to get to green. If a test is genuinely wrong, change it deliberately and say so in the PR.
 
 ## Conventions

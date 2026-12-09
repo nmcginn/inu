@@ -32,6 +32,7 @@ These hold whatever the task says. If tonight's task seems to need breaking one,
    - `gh api repos/nmcginn/inu/pulls/<n>/comments` (inline)
    - `gh api repos/nmcginn/inu/issues/<n>/comments` (conversation)
 4. Check for maintainer answers: a question deleted or answered in `docs/ROADMAP.md` on `master`, or an answer in a PR comment.
+5. Check `master`'s latest CI and macOS runs: `gh api 'repos/nmcginn/inu/actions/runs?branch=master&per_page=10'`, then `gh api repos/nmcginn/inu/actions/runs/<id>/jobs` for any that failed. macOS runs only after a merge (decision 93), so this is where a macOS-only break first shows. A failed job there is a functional failure, never a slow runner (timings don't fail CI), and fixing it comes before anything in step 2 but review feedback. Read the run's warnings too: a timing far over its allowance, a performance test that failed, or a footprint regression is worth a line in tonight's PR, or a fix if tonight's work caused it.
 
 ## 2. Choose tonight's work
 
@@ -59,11 +60,11 @@ git checkout -b "nightly/$(date +%Y-%m-%d)-<short-slug>" origin/master
 1. Read the parts of `docs/PLAN.md` the task touches, and the decisions it cites. Keep the plan's numbers exact.
 2. Write the tests that express the acceptance criteria, including every awkward case the task and `CLAUDE.md` name. Test names are sentences.
 3. Implement until they pass. Keep Core pure and the shells thin.
-4. Run `make check`. It must pass. If you touched anything that ships in a binary, also run `make publish-aot` and confirm zero trim or AOT warnings.
+4. Run `make check`. It must pass. If you touched anything that ships in a binary, also run `make publish-aot` and confirm zero trim or AOT warnings. If you touched the GUI, also run `make perf`; it doesn't gate CI (decision 93), but a stall over the bar after your change is yours to fix or explain. Time is never an assertion: pass it to `Timings.Check` (CLAUDE.md, testing standards).
 5. **Check the thing itself**, not just the checks:
    - **CLI changes:** run the AOT-published `inu` against a loopback server you start yourself (a tiny Kestrel app or `python3 -m http.server`; never the internet). Pipe stdout to a file and `cmp` it against the bytes the server sent. Run it once with stdout to a pipe and once under `script -qc` to get a TTY, and compare. Check the exit code with `echo $?` for the success, transport-failure, `-f` 4xx, and usage-error paths. Measure cold wall time and peak memory with `/usr/bin/time -v` and compare against PLAN §4.9.
    - **History changes:** open the database with `sqlite3` and look at what was written. `grep -a` the database and the body-file directory for any secret you sent (an `Authorization` value, a token); it must not be there.
-   - **GUI changes:** run the Avalonia.Headless tests, and where layout changed, capture a headless frame to a PNG and look at it. Confirm the dispatcher-stall probe ran against the slow path you added. Report the measured worst stall in the PR.
+   - **GUI changes:** run the Avalonia.Headless tests, and where layout changed, capture a headless frame to a PNG and look at it. Confirm the dispatcher-stall probe ran against the slow path you added (`make perf`). Report the measured worst stall in the PR.
    - **Collection changes:** round-trip every fixture and `diff` the output against the input; there must be no diff at all.
    - **Anything with a budget:** report the measured number against the §4.9 budget. Never adjust a budget; a miss is a finding for the PR description.
 6. **Follow-up audit.** Before writing anything as a follow-up, list every item you were going to defer and ask of each: *would the reviewer expect this to be in the PR already?* A message that diagnoses without advising, a flag honoured by one command and not its twin, a fixture that covers four of the five awkward cases, a test that was "too long to write tonight": these are the unfinished half of tonight's task. Finish them now. Only items that pass the `CLAUDE.md` "What one pull request means" test may stay as follow-ups, and each goes into the roadmap as a new task with Needs and Acceptance.
@@ -89,10 +90,12 @@ gh api repos/nmcginn/inu/pulls \
   -F body=@<file with the description>
 ```
 
+If the change touches code that behaves differently on macOS (launching or finding INU, the handoff socket, packaging or `Info.plist`, file-system or console paths, anything behind an `OperatingSystem.IsMacOS()` or a `#if`), label the PR `macos` so CI runs both Macs on it too (decision 93): `gh api repos/nmcginn/inu/issues/<n>/labels -f 'labels[]=macos'`. Without the label they first run after the merge.
+
 Fill in `.github/pull_request_template.md`. The description is the entire handover, so make it carry:
 
 - **What changed and why**, in a few sentences.
-- **How each acceptance criterion was verified**: the test name, or the command you ran and what you saw. Include the "check the thing itself" results with real numbers.
+- **How each acceptance criterion was verified**: the test name, or the command you ran and what you saw. Include the "check the thing itself" results with real numbers, and anything the CI run's timing or footprint tables flag.
 - **What deserves the closest look**, and **anything you were unsure about**. Put a flagged uncertainty first; it is far more useful than a confident-sounding guess.
 - **Follow-ups**, each having passed the audit in step 4.6, or "none".
 

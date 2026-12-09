@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Inu.Core;
+using Inu.Testing;
 
 namespace Inu.Cli.Tests;
 
@@ -143,7 +144,7 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
     }
 
     [Fact]
-    public async Task Ctrl_C_mid_request_makes_the_built_inu_exit_130_promptly()
+    public async Task Ctrl_C_mid_request_makes_the_built_inu_exit_130()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Sending SIGINT to one process needs kill(1); Windows has no equivalent for a child without a console.");
 
@@ -171,9 +172,7 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
 
         Assert.Equal(130, process.ExitCode);
         Assert.Equal("", await stderr);
-        // The request itself stops within 100 ms (ExitCodeTests); this bound adds a JIT-mode
-        // runtime's process teardown and kill(1)'s own start-up, so it is looser.
-        Assert.True(clock.ElapsedMilliseconds < 1000, $"inu took {clock.ElapsedMilliseconds} ms to exit after SIGINT.");
+        Timings.Check(CiBudgets.CtrlCToExit, clock.Elapsed);
     }
 
     [Fact]

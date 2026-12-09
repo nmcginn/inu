@@ -198,7 +198,7 @@ public sealed class OpenHandoffTests
     }
 
     [Fact]
-    public async Task Cancelling_while_waiting_for_the_answer_returns_promptly()
+    public async Task Cancelling_while_waiting_for_the_answer_returns_cancelled()
     {
         var endpoint = HandoffPipes.UniqueEndpoint();
         await using var stuck = await HandoffPipes.MisbehavingListenerAsync(endpoint, answer: null);
@@ -211,7 +211,7 @@ public sealed class OpenHandoffTests
         var delivery = await sending;
 
         Assert.Equal(OpenDeliveryStatus.Cancelled, delivery.Status);
-        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
+        Timings.Check(CiBudgets.Cancel, clock.Elapsed);
     }
 
     [Fact]

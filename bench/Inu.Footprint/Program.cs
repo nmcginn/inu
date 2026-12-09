@@ -5,19 +5,20 @@ using System.Text.Json;
 using Inu.Footprint;
 using Inu.Testing;
 
-// inu-footprint --package <dir> --rid <rid> --out <dir> [--baseline <file>] [--record <file>] [--runs N] [--launches N] [--gate-times false] [--report-only <metric,...>]
+// inu-footprint --package <dir> --rid <rid> --out <dir> [--baseline <file>] [--record <file>] [--runs N] [--launches N] [--gate true]
 //
 // Measures the packaged binaries in <dir> (scripts/package.sh's layout) against PLAN §4.9 and, given
-// a baseline, fails with exit 1 on a regression of more than 15% (decision 16). --gate-times false
-// still compares the timings but doesn't fail on them, for runners whose speed swings between runs
-// (CI's macOS machines, decision 73); --report-only does the same for the metrics it names (on
-// Windows, the CLI send that saves, which mostly measures the runner's disk, decision 79). Writes
-// footprint.json and footprint.md to --out, and appends the table to $GITHUB_STEP_SUMMARY when CI
-// sets it. --record writes this run's numbers as a new baseline. Exit 2 when it can't measure.
+// a baseline, flags a regression of more than 15% (decision 16). It reports and never fails on a
+// number (decision 93): CI's runners swing by more than that between runs of the same binary. On
+// GitHub Actions each regression and budget miss is also a warning on the run. --gate true fails
+// with exit 1 on a regression, for chasing one on a steady machine. Writes footprint.json and
+// footprint.md to --out, and appends the table to $GITHUB_STEP_SUMMARY when CI sets it. --record
+// writes this run's numbers as a new baseline. Exit 2 when it can't measure: the packaged app
+// didn't start or answer, which is a broken build, not a slow one.
 var options = ParseArguments(args);
 if (options is null)
 {
-    Console.Error.WriteLine("usage: --package <dir> --rid <rid> --out <dir> [--baseline <file>] [--record <file>] [--runs N] [--launches N] [--gate-times false] [--report-only <metric,...>]");
+    Console.Error.WriteLine("usage: --package <dir> --rid <rid> --out <dir> [--baseline <file>] [--record <file>] [--runs N] [--launches N] [--gate true]");
     return 2;
 }
 
@@ -74,7 +75,7 @@ finally
 var baseline = options.Baseline is { } baselinePath && File.Exists(baselinePath)
     ? JsonSerializer.Deserialize(File.ReadAllText(baselinePath), FootprintJson.Default.FootprintReport)
     : null;
-var (markdown, regressions) = Render(report, baseline, options.Baseline, options.GateTimes, options.ReportOnly);
+var (markdown, findings) = Render(report, baseline, options.Baseline, options.Gate);
 
 Directory.CreateDirectory(options.Out);
 File.WriteAllText(Path.Combine(options.Out, "footprint.json"), JsonSerializer.Serialize(report, FootprintJson.Default.FootprintReport) + "\n");
@@ -92,10 +93,23 @@ if (Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") is { Length: > 0 }
 Console.WriteLine(markdown);
 // The JSON too, so a run's exact numbers can be read from its log and committed as a baseline.
 Console.WriteLine(JsonSerializer.Serialize(report, FootprintJson.Default.FootprintReport));
+if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+{
+    // Workflow commands: each finding shows on the run's page and the pull request, without failing.
+    foreach (var finding in findings)
+    {
+        Console.WriteLine($"::warning title=Footprint ({options.Rid})::{finding.Text}");
+    }
+}
+
+var regressions = findings.Where(f => f.IsRegression).Select(f => f.Key).ToList();
 if (regressions.Count > 0)
 {
     Console.Error.WriteLine($"footprint: {regressions.Count} regression(s) of more than {MetricCatalogue.RegressionTolerance * 100:0}% against {options.Baseline}: {string.Join(", ", regressions)}.");
-    return 1;
+    if (options.Gate)
+    {
+        return 1;
+    }
 }
 
 return 0;
@@ -109,22 +123,16 @@ static (string Cli, string App, string Install) Layout(string package, string ri
     return (Path.Join(root, "bin", "inu" + exe), Path.Join(root, "INU" + exe), install);
 }
 
-static (string Markdown, List<string> Regressions) Render(FootprintReport report, FootprintReport? baseline, string? baselinePath, bool gateTimes, IReadOnlySet<string> reportOnly)
+static (string Markdown, List<Finding> Findings) Render(FootprintReport report, FootprintReport? baseline, string? baselinePath, bool gate)
 {
-    var regressions = new List<string>();
+    var findings = new List<Finding>();
     var md = new StringBuilder();
     md.Append(CultureInfo.InvariantCulture, $"## Footprint: {report.Rid}\n\n");
     md.Append(CultureInfo.InvariantCulture, $"{report.Machine}. Budgets are PLAN §4.9's, set for a mid-range laptop, so a CI runner's numbers are a guide; a regression is more than {MetricCatalogue.RegressionTolerance * 100:0}% and more than the metric's noise floor over the baseline");
     md.Append(baseline is null ? $" (no baseline at `{baselinePath ?? "none given"}`, so nothing is compared).\n\n" : $" measured {baseline.MeasuredAt:yyyy-MM-dd} on {baseline.Machine}.\n\n");
-    if (!gateTimes)
-    {
-        md.Append("Timings are compared but not gated on this runner: its speed swings too far between runs for a 15% bar (decision 73). Sizes and working sets are gated.\n\n");
-    }
-
-    if (reportOnly.Count > 0)
-    {
-        md.Append(CultureInfo.InvariantCulture, $"Compared but not gated on this runner: {string.Join(", ", reportOnly.Select(k => $"`{k}`"))} (decision 79).\n\n");
-    }
+    md.Append(gate
+        ? "A regression fails this run (`--gate true`).\n\n"
+        : "Reported, not gated: a regression or a budget miss here is a warning on the run, never a failure (decision 93).\n\n");
 
     md.Append("| Metric | Measured | Budget | Baseline | Change |\n|---|---:|---:|---:|---|\n");
     foreach (var metric in MetricCatalogue.All)
@@ -135,6 +143,11 @@ static (string Markdown, List<string> Regressions) Render(FootprintReport report
         }
 
         var budget = metric.Budget is { } b ? (value <= b ? "✓ " : "**over** ") + MetricCatalogue.Format(metric, b) : "";
+        if (metric.Budget is { } limit && value > limit)
+        {
+            findings.Add(new(metric.Key, false, $"{metric.Description}: {MetricCatalogue.Format(metric, value)}, over PLAN §4.9's {MetricCatalogue.Format(metric, limit)}"));
+        }
+
         var baselineText = "";
         var change = "";
         if (baseline?.Metrics.TryGetValue(metric.Key, out var before) == true && before > 0)
@@ -142,11 +155,11 @@ static (string Markdown, List<string> Regressions) Render(FootprintReport report
             baselineText = MetricCatalogue.Format(metric, before);
             var ratio = (value - before) / before;
             var over = ratio > MetricCatalogue.RegressionTolerance && value - before > metric.NoiseFloor;
-            var gated = (gateTimes || metric.Unit != "ms") && !reportOnly.Contains(metric.Key);
-            change = ratio.ToString("+0.0%;-0.0%;0.0%", CultureInfo.InvariantCulture) + (over ? gated ? " **regression**" : " over, not gated" : "");
-            if (over && gated)
+            var percent = ratio.ToString("+0.0%;-0.0%;0.0%", CultureInfo.InvariantCulture);
+            change = percent + (over ? " **regression**" : "");
+            if (over)
             {
-                regressions.Add(metric.Key);
+                findings.Add(new(metric.Key, true, $"{metric.Description}: {MetricCatalogue.Format(metric, value)}, {percent} over the baseline's {baselineText}"));
             }
         }
 
@@ -163,7 +176,7 @@ static (string Markdown, List<string> Regressions) Render(FootprintReport report
         }
     }
 
-    return (md.Append('\n').ToString(), regressions);
+    return (md.Append('\n').ToString(), findings);
 }
 
 static byte[] TwentyMbJson()
@@ -196,9 +209,10 @@ static Options? ParseArguments(string[] args)
         return null;
     }
 
-    // A misspelt metric would quietly stay gated; refuse it instead.
-    if (values.GetValueOrDefault("report-only", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-        .Any(key => MetricCatalogue.All.All(m => m.Key != key)))
+    // A misspelt option, or one this harness no longer has (--gate-times, --report-only), would
+    // otherwise be quietly ignored; refuse it instead.
+    string[] known = ["package", "rid", "out", "baseline", "record", "runs", "launches", "gate"];
+    if (values.Keys.Any(key => !known.Contains(key, StringComparer.Ordinal)))
     {
         return null;
     }
@@ -211,8 +225,10 @@ static Options? ParseArguments(string[] args)
         values.GetValueOrDefault("record"),
         int.Parse(values.GetValueOrDefault("runs", "21"), CultureInfo.InvariantCulture),
         int.Parse(values.GetValueOrDefault("launches", "5"), CultureInfo.InvariantCulture),
-        !string.Equals(values.GetValueOrDefault("gate-times", "true"), "false", StringComparison.OrdinalIgnoreCase),
-        values.GetValueOrDefault("report-only", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal));
+        string.Equals(values.GetValueOrDefault("gate", "false"), "true", StringComparison.OrdinalIgnoreCase));
 }
 
-internal sealed record Options(string Package, string Rid, string Out, string? Baseline, string? Record, int Runs, int Launches, bool GateTimes, IReadOnlySet<string> ReportOnly);
+internal sealed record Options(string Package, string Rid, string Out, string? Baseline, string? Record, int Runs, int Launches, bool Gate);
+
+/// <summary>A number worth a person's attention: a regression over the baseline, or a miss of PLAN §4.9's budget.</summary>
+internal sealed record Finding(string Key, bool IsRegression, string Text);

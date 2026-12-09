@@ -12,29 +12,20 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M8, M14, and M19 to M21 are merged (M21 with its last acceptance line waiting on Q1). CI tests, builds, packages, and measures Windows, macOS on Apple silicon and on Intel, and Linux on every pull request, and attaches unsigned builds to each run (decisions 72 to 75). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Current: M0 to M8, M14, and M19 to M21 are merged. CI tests, builds, packages, and measures Linux and Windows on every pull request, and both Macs on every push to `master`, by hand, and on pull requests labelled `macos`; it attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
 - Next up: M9's GUI half (editing and saving collection requests, create, rename, move, reload on external change, and "Save to collection"), once its CLI half is merged; until then M17 and M18, which don't need it.
 - Open PRs waiting on review: M9's first half, `inu save`: a history entry into a collection as a new request file written as Bruno writes it, secrets as variables, every difference from the entry listed (decisions 91, 92). It asks Q2, and asks the maintainer to check `fixtures/bruno/saved/` in Bruno.
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- Two questions are open. Q1: how CI should treat the Intel macOS runner's stall-test failures that profiling puts down to the runner (decision 90). Q2: how to save a history entry whose body isn't text.
-- **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. Any CI run's **Artifacts** section has `inu-win-x64`, `inu-osx-arm64`, and `inu-osx-x64`; the README says how to open them unsigned.
+- One question is open. Q2: how to save a history entry whose body isn't text.
+- **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run has `inu-win-x64`, and of a macOS run on `master` `inu-osx-arm64` and `inu-osx-x64`; the README says how to open them unsigned.
 - For the maintainer, not blocking: the idle GUI is over the 120 MB budget on Apple silicon (122.8 and 126.2 MB on CI's runner, against 70 MB on Intel macOS and 80 MB on Windows) and on Linux under Xvfb (140 to 150 MB, mostly Mesa's software OpenGL). Decision 23 names the Fluent theme as the first thing to try; the go/no-go run on a real Mac will say whether the runner's number holds.
 - For the maintainer, not blocking: on Windows, saving to history costs about 41 ms of `inu send`'s 61 ms on CI's runner (8 to 11 ms on Linux); decision 54 expected fsync to cost more on real disks. Within the 75 ms budget there, but with little room on an older laptop. A Ctrl+C mid-save waits for it (decision 77).
-- For the maintainer, not blocking: the UI-stall tests fail CI on every platform, at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). The 20 MB preview went over that bar on Intel macOS because of INU's own work, now fixed (decision 87); the 1,000-entry sidebar's was the JIT, which its warm-up now covers, and every test now runs with tiering off (decisions 88 and 89). The 20 MB response's first display was INU's slices not adapting to a slow machine, and the test timing the window's opening, now both fixed (decision 90); what still fails there now and then is the runner (Q1).
+- For the maintainer, not blocking: the UI-stall tests run on every platform and are reported, not gated (decision 93), at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). A stall over the bar is a warning on the run: worth reading, because work moved onto the UI thread shows there first.
 - For the maintainer, not blocking: the nightly routine's environment needs no extra hosts, because the session-start hook installs the .NET SDK from Ubuntu's archive (decision 20). If a run's hook log says that failed, add `dot.net` and `builds.dotnet.microsoft.com` to the routine environment's allowed hosts so the `dotnet-install.sh` fallback can run.
 
 ## Open questions for the maintainer
 
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
-
-**Q1. How should CI treat stall-test failures on the Intel macOS runner that are the runner's, not INU's?** *Blocks:* M21's last acceptance line (8 rounds in a row there); nothing else.
-With M21's fixes the whole stall suite passed 13 of 16 rounds on `macos-15-intel` (Windows and Linux 8 of 8). The 3 failures were the 2,000-request collection twice (269 and 351 ms) and Load full once (286 ms), each in a round where unrelated tests were high at the same time. Profiled on the runner, the stalls over 100 ms were the UI thread idle while the probe's job sat late, blocked on a dispatcher lock, or not sampled at all because the process was off the CPU (decision 90). A test can't tell those from INU's work by the probe's timing alone.
-- **A.** Leave it: the osx-x64 job goes red now and then, and a re-run decides.
-- **B.** Run the stall tests there but don't gate on them, as the footprint harness already doesn't gate times on macOS (decisions 73 and 79). Windows, Linux, and Apple silicon still gate.
-- **C.** Run a failed stall test once more and fail only if it fails again: work moved onto the UI thread fails both times, a starved round rarely does twice. The cost: a stall INU causes only now and then could pass on its retry.
-- **D.** A larger allowance on that runner only.
-
-*Recommendation:* C, everywhere, so a starved round anywhere doesn't turn CI red, while a real regression still does. B is the simplest if a retry feels like weakening the tests.
 
 **Q2. How should a history entry whose request body isn't text be saved into a collection?** *Blocks:* nothing yet; `inu save` refuses such an entry by name (decision 92), and the GUI's "Save to collection" will too.
 A request file holds its body as text, so a body that isn't UTF-8 (an image sent with `--data-binary @photo.png`, say) can't go in it. Bruno's own answer is a `file` body, which names a file in the collection to send.
@@ -47,17 +38,6 @@ A request file holds its body as text, so a body that isn't UTF-8 (an image sent
 ---
 
 ## Open
-
-### M21: The 20 MB response's first display under the 50 ms bar on Intel macOS
-
-- [ ] **Sending a 20 MB JSON request and showing its first preview never holds the UI thread for 50 ms, on CI's Intel macOS runner too.**
-  *Needs:* nothing. *Waiting on Q1* for the last acceptance line.
-  *Landed (decision 90):* the step is named. INU's append slices didn't shrink on a slow machine and now do, and the test timed the window's opening, which it no longer does. The remaining high stalls on that runner are the runner's. The 20 MB first display passed 16 of 16 rounds there, worst 12 to 207 ms; the whole suite 13 of 16.
-
-  *Acceptance:*
-  - ~~The step that stalls is named, with numbers from the Intel macOS runner, and whether it is INU's work or the JIT's first compile.~~ Done (decision 90).
-  - The stall suite passes 8 runs in a row there, and the test's worst stall is reported for each. *As Q1 decides.*
-  - ~~Nothing about the response pane's behaviour changes.~~ Done: only how the rest of a preview is cut into slices.
 
 ### M9: Bruno collections (write), and saving from history
 
@@ -158,6 +138,7 @@ A request file holds its body as text, so a body that isn't UTF-8 (an image sent
 
 ## Done
 
+- M21 The 20 MB response's first display on Intel macOS: INU's append slices sized to the machine, and the test no longer timing the window's opening; the remaining high stalls there are the runner's, and by the maintainer's decision the stall tests report on every platform without gating, so the last acceptance line (8 green rounds in a row) no longer applies (90, 93).
 - M20 The sidebar's stall on Intel macOS: measured on the runner as the JIT compiling the rows' layout in the measured step, not INU's work (10 to 27 ms with tiering off); the stall tests' warm-up fills the sidebar past a screen and reloads it, the swap is marked, and a CLI send's reload on a full sidebar is measured too; every test runs with the JIT's tiering off, by the maintainer's decision (88, 89).
 - M8 Bruno collections (read): a hand-written YAML reader with located errors and the source kept; OpenCollection YAML read with Bruno 3's rules and walk (plain values as JavaScript makes them, `seq` order, ignore lists), files that can't be read as rows with file, line, and column, unknown blocks kept as written; `CollectionRequestPreparer` (inherited headers as rows, Bruno's Content-Types, form, GraphQL, and file bodies, path parameters, settings, a note for each thing INU doesn't apply); a Collections sidebar of the rows in view, reopened at start; `fixtures/bruno` (82–85).
 - M7 `inu open`: `inu open [id]` hands an entry (the latest without an id) to the running INU over `Inu.Core.Handoff`'s pipe, `open <id>\n` answered `ok\n` and nothing else accepted, or starts INU with `--open <id>` (`..\INU.exe` through the shell on Windows, `open -a INU --args` on macOS); the GUI listens on `inu-<user>` on Windows and `inu.sock` in the history directory elsewhere, one listener per user with the second taking over when the first closes, and opens the entry in a selected tab, restored and in front; an architecture rule that only the handoff uses pipes (81).

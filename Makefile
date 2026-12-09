@@ -12,16 +12,22 @@ export DOTNET_NOLOGO := 1
 # Avalonia's build task sends build telemetry unless this is set (decision 45).
 export AVALONIA_TELEMETRY_OPTOUT := 1
 
-.PHONY: check restore format build test run run-cli publish-aot package footprint bench clean
+.PHONY: check perf restore format build test run run-cli publish-aot package footprint bench clean
 
-## check: everything CI runs on Linux (format, warnings-as-errors build, tests). Must pass before a push.
+## check: what gates CI (format, warnings-as-errors build, the functional tests). Must pass before a push.
+# Timings inside these tests are recorded, not asserted (decision 93): set INU_GATE_TIMINGS=1 to
+# fail on them, and INU_TIMING_REPORT=<dir> to keep them.
 check: restore
 	dotnet format $(SOLUTION) --verify-no-changes --no-restore
 	dotnet build $(SOLUTION) --no-restore -warnaserror
-	dotnet test $(SOLUTION) --no-build --filter "FullyQualifiedName!~UiStallTests"
-	@# The UI-stall tests in a process of their own, so no other test's garbage is on the heap
-	@# their collections pause for (decisions 62 and 75).
-	dotnet test tests/Inu.App.Tests --no-build --filter "FullyQualifiedName~UiStallTests"
+	dotnet test $(SOLUTION) --no-build --filter "Category!=Performance"
+
+## perf: the performance tests (UI stalls, the stall probe), bars gated. CI reports them without gating.
+# In a process of their own, so no other test's garbage is on the heap their collections pause for
+# (decisions 62 and 75).
+perf: restore
+	dotnet build $(SOLUTION) --no-restore -warnaserror
+	INU_GATE_TIMINGS=1 dotnet test tests/Inu.App.Tests --no-build --filter "Category=Performance"
 
 restore:
 	dotnet restore $(SOLUTION)

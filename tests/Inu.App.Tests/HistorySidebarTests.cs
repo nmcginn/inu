@@ -12,7 +12,7 @@ namespace Inu.App.Tests;
 public sealed class HistorySidebarTests(ServerFixture fixture)
 {
     [AvaloniaFact]
-    public async Task A_row_written_by_a_separate_process_appears_in_the_history_view_model_within_1_5_s()
+    public async Task A_row_written_by_a_separate_process_appears_in_the_history_view_model()
     {
         var services = Services();
         await using var vm = new MainWindowViewModel(services);
@@ -27,11 +27,11 @@ public sealed class HistorySidebarTests(ServerFixture fixture)
         await WaitUntilAsync(() => vm.History.Items.Any(i => i.Url.Contains("from-another-process", StringComparison.Ordinal)), because: "the probe's row");
         var seenAfter = exited.Elapsed;
 
-        Assert.True(seenAfter < CiBudgets.CliRequestInGui, $"the row appeared {seenAfter.TotalMilliseconds:0} ms after the writing process exited (PLAN §4.9: 1,500 ms; {CiBudgets.CliRequestInGui.TotalMilliseconds:0} ms allowed in tests, decision 80)");
         var item = Assert.Single(vm.History.Items);
         Assert.Equal("CLI", item.SourceText);
         Assert.Equal("POST", item.Method);
         Assert.Equal("200", item.StatusText);
+        Timings.Check(CiBudgets.CliRequestInGui, seenAfter);
         Frames.Measured($"separate-process row visible {seenAfter.TotalMilliseconds:0} ms after the writer exited");
     }
 

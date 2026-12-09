@@ -7,17 +7,19 @@ namespace Inu.App.Tests;
 /// The probe can't pass by measuring nothing: it sees a stall that is there, and doesn't invent one.
 /// In the stall tests' collection, which runs alone: every headless test shares one UI thread, so
 /// another test's work there would be measured here as a stall that isn't the one under test.
+/// Performance tests (decision 93): what they check is timed, so CI reports them without gating.
 /// </summary>
 [Collection(nameof(UiStallTests))]
+[Trait("Category", "Performance")]
 public sealed class DispatcherStallProbeTests
 {
     /// <summary>
     /// Longer than the stall tests' bar, so these show the probe catching a stall the bar would fail
     /// on, and a runner's own hiccups (60 to 70 ms seen on an idle UI thread) can't pass for one.
     /// </summary>
-    private static readonly TimeSpan Block = CiBudgets.UiStall + TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan Block = CiBudgets.UiStall.Allowed + TimeSpan.FromMilliseconds(100);
 
-    private static readonly double BarMs = CiBudgets.UiStall.TotalMilliseconds;
+    private static readonly double BarMs = CiBudgets.UiStall.AllowedMs;
 
     [AvaloniaFact]
     public async Task The_probe_reports_a_deliberate_block_of_the_UI_thread_longer_than_the_bar()

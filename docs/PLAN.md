@@ -195,9 +195,9 @@ These are targets, not measured facts. M6 produces the first real numbers, and D
 | **GUI:** working set after loading that response | ≤ 400 MB |
 | CLI request appearing in an open GUI | ≤ 1.5 s |
 
-The bar that matters is a measurement against Bruno (GUI) and curl (CLI) on the maintainer's oldest real machines. CI enforces relative budgets on Linux.
+The bar that matters is a measurement against Bruno (GUI) and curl (CLI) on the maintainer's oldest real machines. CI reports relative budgets on every platform it builds; it doesn't fail on them (decision 93).
 
-*Measured by M6 (decision 73):* the footprint harness (`bench/Inu.Footprint`, `make footprint`) reports these on every CI run for Linux, Windows, and both macOS architectures, and fails on a regression of more than 15% over each platform's baseline; on macOS it gates sizes and memory but not timings, whose runners vary too much between runs.
+*Measured by M6 (decision 73):* the footprint harness (`bench/Inu.Footprint`, `make footprint`) reports these on every CI run for Linux, Windows, and both macOS architectures, and flags a regression of more than 15% over each platform's baseline. *Since decision 93* it reports and never fails CI: shared runners swing by more than that between runs of the same binary.
 
 ## Intended architecture
 
@@ -248,7 +248,7 @@ fixtures/
 - **Bruno round-tripping:** golden-file tests over `fixtures/bruno`. Each fixture is read and written back, and the output must be identical byte for byte.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema. Completion tests assert the suggestions at given cursor positions.
 - **GUI:** Avalonia.Headless tests drive the view-models and key interactions, asserting on state rather than pixels.
-- **Performance:** BenchmarkDotNet covers the hot paths. A footprint harness launches both AOT binaries and reports startup time and working set, and CI fails if either regresses more than 15% against the stored baseline.
+- **Performance:** BenchmarkDotNet covers the hot paths. A footprint harness launches both AOT binaries and reports startup time and working set, and CI reports a regression of more than 15% against the stored baseline (decision 93).
 - **Network:** no test touches the internet.
 
 ## Risks and unknowns

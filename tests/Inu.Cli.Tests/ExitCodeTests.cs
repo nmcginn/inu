@@ -97,7 +97,8 @@ public sealed class ExitCodeTests(ServerFixture fixture)
         Assert.Equal(ExitCodes.TransportFailure, run.ExitCode);
         Assert.Contains("No complete response within 300 ms", run.Stderr, StringComparison.Ordinal);
         Assert.Contains("(-m sets the limit in seconds.)", run.Stderr, StringComparison.Ordinal);
-        Assert.InRange(clock.ElapsedMilliseconds, 250, 2000);
+        Assert.True(clock.ElapsedMilliseconds >= 250, $"timed out early, after {clock.ElapsedMilliseconds} ms");
+        Timings.Check(CiBudgets.TimeoutFires(300), clock.Elapsed);
     }
 
     [Fact]
@@ -132,7 +133,7 @@ public sealed class ExitCodeTests(ServerFixture fixture)
     }
 
     [Fact]
-    public async Task Cancelling_mid_response_exits_130_within_100_ms_and_prints_nothing()
+    public async Task Cancelling_mid_response_exits_130_and_prints_nothing()
     {
         var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Server.Route("/exit/hang", async context =>
@@ -151,7 +152,7 @@ public sealed class ExitCodeTests(ServerFixture fixture)
         Assert.Equal(ExitCodes.Cancelled, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
         Assert.Empty(run.StderrBytes);
-        Assert.True(elapsedMs < CiBudgets.Cancel.TotalMilliseconds, CiBudgets.CancelTook(elapsedMs));
+        Timings.Check(CiBudgets.Cancel, TimeSpan.FromMilliseconds(elapsedMs));
     }
 
     /// <summary>Sends to /exit/hang, presses Ctrl+C once the server has the request, and times how long the send takes to return.</summary>
@@ -167,7 +168,7 @@ public sealed class ExitCodeTests(ServerFixture fixture)
     }
 
     [Fact]
-    public async Task Cancelling_while_waiting_for_a_body_on_stdin_exits_130_within_100_ms()
+    public async Task Cancelling_while_waiting_for_a_body_on_stdin_exits_130()
     {
         using var ctrlC = new CancellationTokenSource();
         using var stdin = new BlockingConsoleStream();
@@ -183,7 +184,7 @@ public sealed class ExitCodeTests(ServerFixture fixture)
 
         Assert.Equal(ExitCodes.Cancelled, run.ExitCode);
         Assert.Empty(run.StdoutBytes);
-        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
+        Timings.Check(CiBudgets.Cancel, clock.Elapsed);
     }
 
     /// <summary>

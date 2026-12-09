@@ -60,7 +60,8 @@ public sealed class TransportTests(ServerFixture fixture)
 
         Assert.Equal(SendOutcome.TimedOut, result.Outcome);
         Assert.Contains("within 300 ms (waiting for the response)", result.ErrorMessage, StringComparison.Ordinal);
-        Assert.InRange(clock.ElapsedMilliseconds, 290, 1500);
+        Assert.True(clock.ElapsedMilliseconds >= 290, $"timed out early, after {clock.ElapsedMilliseconds} ms");
+        Timings.Check(CiBudgets.TimeoutFires(300), clock.Elapsed);
         Assert.NotNull(result.Exchanges.Single().Timings.Send);
         Assert.Null(result.Exchanges.Single().Timings.Wait);
     }
@@ -101,7 +102,7 @@ public sealed class TransportTests(ServerFixture fixture)
     }
 
     [Fact]
-    public async Task Cancelling_while_waiting_for_a_response_returns_within_100_ms()
+    public async Task Cancelling_while_waiting_for_a_response_returns_cancelled()
     {
         using var cancel = new CancellationTokenSource();
         var sending = Send.Engine().SendAsync(Send.Request("GET", Server.Url("/never"), ("Host", "localhost")), SendOptions.Default, cancel.Token);
@@ -114,11 +115,11 @@ public sealed class TransportTests(ServerFixture fixture)
         clock.Stop();
 
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
-        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
+        Timings.Check(CiBudgets.Cancel, clock.Elapsed);
     }
 
     [Fact]
-    public async Task Cancelling_while_a_resolver_ignores_the_token_still_returns_within_100_ms()
+    public async Task Cancelling_while_a_resolver_ignores_the_token_still_returns_cancelled()
     {
         var hanging = new DelegateHostResolver((_, _) => new TaskCompletionSource<HostResolution>().Task);
         using var cancel = new CancellationTokenSource();
@@ -131,11 +132,11 @@ public sealed class TransportTests(ServerFixture fixture)
         clock.Stop();
 
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
-        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
+        Timings.Check(CiBudgets.Cancel, clock.Elapsed);
     }
 
     [Fact]
-    public async Task Cancelling_mid_body_returns_within_100_ms()
+    public async Task Cancelling_mid_body_returns_cancelled()
     {
         Server.Route("/endless", async context =>
         {
@@ -157,7 +158,7 @@ public sealed class TransportTests(ServerFixture fixture)
         clock.Stop();
 
         Assert.Equal(SendOutcome.Cancelled, result.Outcome);
-        Assert.True(clock.Elapsed < CiBudgets.Cancel, CiBudgets.CancelTook(clock.ElapsedMilliseconds));
+        Timings.Check(CiBudgets.Cancel, clock.Elapsed);
     }
 
     [Fact]
