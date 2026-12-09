@@ -774,3 +774,10 @@ Passed over: A, refusing these bodies as today, and B, a `.bin` next to the requ
 - **"Always" with no address** is flagged under the address as typed and fails a send, "The proxy in INU's proxy setting has no address. Give one, as http://host:port.", rather than quietly going direct (`ProxyServer.TryParse` says this for any blank address; only the GUI's setting can reach it, since an empty `-x` or variable means no proxy).
 - **The address is kept** under the other two choices, disabled and unflagged, so switching back doesn't lose it.
 - **History says which.** A hop through a proxy already records it and its setting (decision 56): `http_proxy` for the environment, "INU's proxy setting" for always. A send "never" kept direct writes `"proxyOff": "INU's proxy setting"` in the entry's options, read back as `SendOptions.Proxy.DirectBy`; the timing table shows "Proxy: none (from INU's proxy setting)" live and reopened. Entries without it read as before. `inu send -x ""` doesn't write it: the CLI's records are unchanged.
+
+### 113. Both Macs run on macOS 26
+
+*By the maintainer's request.* `macos.yml` runs Apple silicon on `macos-26` and Intel on `macos-26-intel` (the labels in `actions/runner-images`' table), instead of `macos-15` and `macos-15-intel`: jobs on the macOS 15 labels too often never got a runner. Both stay pinned rather than `macos-latest` (decision 93), so a change of image is a change to this file.
+
+- **What may move:** the footprint baselines (`bench/footprint/osx-*.json`) and the stall timings were measured on macOS 15 runners. Both are reported, never gated (decisions 93, 102), so a shift shows as a warning on the run to read, not a failure. Rebaselining is the maintainer's call.
+- **The binaries are built with the runner's Xcode,** now macOS 26's. `LSMinimumSystemVersion` in `Info.plist` is unchanged, and NativeAOT passes its own minimum macOS version to the linker, so the builds should still open on older Macs. Checking a run's `inu-osx-*` artifacts on the oldest Mac at hand (M6's go/no-go) confirms it.

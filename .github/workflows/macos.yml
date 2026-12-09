@@ -38,9 +38,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Pinned rather than macos-latest, the label whose jobs sat unstarted (decision 93).
-          - { rid: osx-arm64, os: macos-15 }
-          - { rid: osx-x64, os: macos-15-intel }
+          # Pinned rather than macos-latest (decision 93), on macOS 26: the macos-15 labels too
+          # often never got a runner (decision 113).
+          - { rid: osx-arm64, os: macos-26 }
+          - { rid: osx-x64, os: macos-26-intel }
     uses: ./.github/workflows/release.yml
     with:
       rid: ${{ matrix.rid }}
