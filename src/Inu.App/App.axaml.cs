@@ -8,6 +8,9 @@ namespace Inu.App;
 
 public sealed partial class App : Application
 {
+    /// <summary>What the window uses, from <c>Program.Main</c>; the real machine's when not given.</summary>
+    internal AppServices? Services { get; init; }
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
@@ -15,10 +18,14 @@ public sealed partial class App : Application
         // Headless tests run without a desktop lifetime and create their own windows.
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var viewModel = new MainWindowViewModel(AppServices.ForThisMachine());
+            var viewModel = new MainWindowViewModel(Services ?? AppServices.ForThisMachine().StartLoadingSettings());
             var window = new MainWindow { DataContext = viewModel };
 
-            // Settings and history load after the window is up, so neither delays it (PLAN §4.9).
+            // Program.Main started reading the settings before Avalonia, so this is almost always
+            // done at once and the theme is set before the window shows (decision 119); if not, it
+            // applies when the read finishes. StartAsync awaits the same load. History loads after
+            // the window is up, so neither delays it (PLAN §4.9).
+            UiWork.Start(viewModel.Settings.LoadAsync);
             window.Opened += (_, _) => UiWork.Start(() => viewModel.StartAsync(StartupArguments.OpenId(desktop.Args)));
             desktop.ShutdownRequested += new ShutdownAfterCleanup(viewModel.DisposeAsync, () => desktop.Shutdown()).OnShutdownRequested;
             desktop.MainWindow = window;

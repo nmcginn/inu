@@ -61,7 +61,8 @@ src/
                             #   files read by offset, and temporary files gone when closed or the process ends (decision 70);
                             #   a folder's files listed with their size and last-write time (FileStamp, decision 96)
     Settings/               #   SettingsStore: a `settings` table in the history database, one JSON value per row
-                            #   (decisions 100, 109): keep-full-bodies, open collections, the proxy mode and address;
+                            #   (decisions 100, 109): keep-full-bodies, open collections, the proxy mode and address,
+                            #   the GUI's theme (ThemePreference: system, light, dark; decision 119);
                             #   an earlier INU's settings.json moved in once by the GUI, read where it is by the CLI
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
@@ -142,11 +143,14 @@ src/
     Save/                   #   `inu save` (decision 92): SaveCommand, arguments and output over Core's CollectionSaver
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
-    Program.cs              #   startup
+    Program.cs              #   startup; starts reading the settings before Avalonia, so the window is made in its theme (decision 119)
     StartupArguments.cs     #   `INU --open <id>`, which `inu open` starts it with
     FootprintProbe.cs       #   `INU --footprint`: ready/shown on stdout, send/quit on stdin, for the harness (decision 73)
-    App.axaml               #   theme, AvaloniaEdit's styles, the light grid-cell templates (decision 62), and
-                            #   AvaloniaEdit's TextArea template without its Document.Text watermark (decision 68)
+    App.axaml               #   Fluent, compact, with the shiba accent; INU's styles (sidebar, editors, banners, the
+                            #   status pill, methods) over the palette (decision 119); AvaloniaEdit's styles, the light
+                            #   grid-cell templates (decision 62), and AvaloniaEdit's TextArea template without its
+                            #   Document.Text watermark (decision 68)
+    Themes/Palette.axaml    #   every colour INU sets itself, by role, in a Light and a Dark dictionary (decision 119)
     AppServices.cs          #   everything outside the window: engine and its temporary folder, clock, history directory,
                             #   settings, save dialog, the environment the proxy variables are read from (decision 98);
                             #   tests pass their own
@@ -178,14 +182,17 @@ src/
       RequestFileViewModel.cs # New request, Rename, and Move in the collections sidebar (decision 95), through Core's
                               # CollectionEditor off the UI thread; the collection read again either way, the request
                               # revealed, and the window told, so a new request opens and open tabs follow a move
-      SettingsViewModel.cs    # the settings flyout over SettingsStore: the proxy as three choices and an address
-                              # (decisions 98, 110), and the message when an earlier settings.json moved in
+      SettingsViewModel.cs    # the settings flyout over SettingsStore: the theme as three choices (decision 119), the
+                              # proxy as three choices and an address (decisions 98, 110), and the message when an
+                              # earlier settings.json moved in
     Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
                             #   Save to collection and request file panels over it, SaveToCollectionView and
                             #   RequestFileView; the collections list's menu and F2), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
-                            #   JsonColorizer, JSON colouring one line at a time (decision 68); the read-only
-                            #   inherited headers' converters (decision 117)
+                            #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;
+                            #   Tint, a method's or status's colour from the palette, following the theme, and
+                            #   ThemeVariantConverter, the setting as the window's variant (decision 119); the
+                            #   read-only inherited headers' converters (decision 117)
 tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
@@ -214,7 +221,8 @@ tests/
                             #   alone (decisions 62, 93); the response
                             #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
                             #   collections opened, browsed, and sent (CollectionTests),
-                            #   EditorThemeTests (decision 68's watermark), JsonColorizerTests
+                            #   EditorThemeTests (decision 68's watermark), JsonColorizerTests, ThemeTests (light,
+                            #   dark, and the system's; the palette's contrast; decision 119)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
 assets/

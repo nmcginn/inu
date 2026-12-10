@@ -1,0 +1,100 @@
+<!-- INU's colours, in light and dark (decision 119). Every colour INU sets itself is here, by
+     role, and is read with DynamicResource or Tint, so it follows the theme as it changes.
+     ThemeTests holds each text colour to WCAG AA (4.5:1) on every surface it is drawn on. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <!-- Surfaces: warm neutrals, so the shiba accent sits on them without clashing. -->
+      <SolidColorBrush x:Key="InuWindowBackground" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="InuSidebarBackground" Color="#F7F5F2" />
+      <SolidColorBrush x:Key="InuEditorBackground" Color="#FDFCFB" />
+      <SolidColorBrush x:Key="InuDivider" Color="#E5E1DB" />
+      <SolidColorBrush x:Key="InuLineNumbers" Color="#8A847C" />
+      <SolidColorBrush x:Key="InuScrim" Color="#59000000" />
+      <SolidColorBrush x:Key="InuRowPointerOver" Color="#EFEBE6" />
+      <SolidColorBrush x:Key="InuRowSelected" Color="#F9E2CD" />
+      <SolidColorBrush x:Key="InuRowSelectedPointerOver" Color="#F5D6BA" />
+
+      <!-- A response's status: the text, and the pill behind it. -->
+      <SolidColorBrush x:Key="InuStatusSuccess" Color="#177A33" />
+      <SolidColorBrush x:Key="InuStatusSuccessBackground" Color="#E3F3E7" />
+      <SolidColorBrush x:Key="InuStatusRedirect" Color="#0860CA" />
+      <SolidColorBrush x:Key="InuStatusRedirectBackground" Color="#E4EEFB" />
+      <SolidColorBrush x:Key="InuStatusClientError" Color="#9A5B00" />
+      <SolidColorBrush x:Key="InuStatusClientErrorBackground" Color="#FBEFD9" />
+      <SolidColorBrush x:Key="InuStatusFailure" Color="#C8232C" />
+      <SolidColorBrush x:Key="InuStatusFailureBackground" Color="#FBE7E8" />
+
+      <!-- Methods, in the colours most API clients use for them. -->
+      <SolidColorBrush x:Key="InuMethodGet" Color="#177A33" />
+      <SolidColorBrush x:Key="InuMethodPost" Color="#A84B08" />
+      <SolidColorBrush x:Key="InuMethodPut" Color="#0860CA" />
+      <SolidColorBrush x:Key="InuMethodPatch" Color="#7C45D6" />
+      <SolidColorBrush x:Key="InuMethodDelete" Color="#C8232C" />
+      <SolidColorBrush x:Key="InuMethodOther" Color="#5F6670" />
+
+      <!-- JSON in the body editors. -->
+      <SolidColorBrush x:Key="InuJsonPropertyName" Color="#0550AE" />
+      <SolidColorBrush x:Key="InuJsonString" Color="#116329" />
+      <SolidColorBrush x:Key="InuJsonNumber" Color="#953800" />
+      <SolidColorBrush x:Key="InuJsonBoolean" Color="#7C45D6" />
+      <SolidColorBrush x:Key="InuJsonNull" Color="#5F6670" />
+
+      <!-- Banners: something to know about, and something that went wrong. -->
+      <SolidColorBrush x:Key="InuWarningBackground" Color="#FFF5DD" />
+      <SolidColorBrush x:Key="InuWarningBorder" Color="#E3B04B" />
+      <SolidColorBrush x:Key="InuErrorBackground" Color="#FCEBEB" />
+      <SolidColorBrush x:Key="InuErrorBorder" Color="#E39A9A" />
+      <SolidColorBrush x:Key="InuErrorText" Color="#C8232C" />
+
+      <!-- Fluent's and AvaloniaEdit's own keys: selected text on a tint of the accent, in the text's
+           own colour, where Fluent would put it on the accent itself. -->
+      <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#F6CDA8" />
+      <SolidColorBrush x:Key="TextAreaSelectionBrush" Color="#F6CDA8" />
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="InuWindowBackground" Color="#1F1D1B" />
+      <SolidColorBrush x:Key="InuSidebarBackground" Color="#191816" />
+      <SolidColorBrush x:Key="InuEditorBackground" Color="#1A1917" />
+      <SolidColorBrush x:Key="InuDivider" Color="#36332F" />
+      <SolidColorBrush x:Key="InuLineNumbers" Color="#7D776F" />
+      <SolidColorBrush x:Key="InuScrim" Color="#8C000000" />
+      <SolidColorBrush x:Key="InuRowPointerOver" Color="#2A2826" />
+      <SolidColorBrush x:Key="InuRowSelected" Color="#3B2A1B" />
+      <SolidColorBrush x:Key="InuRowSelectedPointerOver" Color="#46321F" />
+
+      <SolidColorBrush x:Key="InuStatusSuccess" Color="#4CC264" />
+      <SolidColorBrush x:Key="InuStatusSuccessBackground" Color="#1C3223" />
+      <SolidColorBrush x:Key="InuStatusRedirect" Color="#5EA8FF" />
+      <SolidColorBrush x:Key="InuStatusRedirectBackground" Color="#1A2A3D" />
+      <SolidColorBrush x:Key="InuStatusClientError" Color="#E0A33A" />
+      <SolidColorBrush x:Key="InuStatusClientErrorBackground" Color="#392C14" />
+      <SolidColorBrush x:Key="InuStatusFailure" Color="#FF6B63" />
+      <SolidColorBrush x:Key="InuStatusFailureBackground" Color="#3D1D1C" />
+
+      <SolidColorBrush x:Key="InuMethodGet" Color="#4CC264" />
+      <SolidColorBrush x:Key="InuMethodPost" Color="#F59A4A" />
+      <SolidColorBrush x:Key="InuMethodPut" Color="#5EA8FF" />
+      <SolidColorBrush x:Key="InuMethodPatch" Color="#C49BFF" />
+      <SolidColorBrush x:Key="InuMethodDelete" Color="#FF7B72" />
+      <SolidColorBrush x:Key="InuMethodOther" Color="#9BA3AD" />
+
+      <SolidColorBrush x:Key="InuJsonPropertyName" Color="#7CC4FF" />
+      <SolidColorBrush x:Key="InuJsonString" Color="#86D993" />
+      <SolidColorBrush x:Key="InuJsonNumber" Color="#FFAA66" />
+      <SolidColorBrush x:Key="InuJsonBoolean" Color="#D2A8FF" />
+      <SolidColorBrush x:Key="InuJsonNull" Color="#9BA3AD" />
+
+      <SolidColorBrush x:Key="InuWarningBackground" Color="#33290F" />
+      <SolidColorBrush x:Key="InuWarningBorder" Color="#8A6514" />
+      <SolidColorBrush x:Key="InuErrorBackground" Color="#391C1B" />
+      <SolidColorBrush x:Key="InuErrorBorder" Color="#8E3434" />
+      <SolidColorBrush x:Key="InuErrorText" Color="#FF6B63" />
+
+      <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#6A3B12" />
+      <SolidColorBrush x:Key="TextAreaSelectionBrush" Color="#6A3B12" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

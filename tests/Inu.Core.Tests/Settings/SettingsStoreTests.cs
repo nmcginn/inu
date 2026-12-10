@@ -65,6 +65,7 @@ public sealed class SettingsStoreTests
         Assert.Equal(AppSettings.Default, loaded.Settings);
         Assert.False(loaded.Settings.KeepFullHistoryBodies);
         Assert.Equal(ProxyMode.Environment, loaded.Settings.ProxyMode);
+        Assert.Equal(ThemePreference.System, loaded.Settings.Theme);
         Assert.Empty(AllFiles(directory));
     }
 
@@ -109,6 +110,7 @@ public sealed class SettingsStoreTests
             OpenCollections = ["/work/orders-api", "C:\\Users\\shiba\\コレクション", "/work/orders-api 2"],
             ProxyMode = ProxyMode.Always,
             Proxy = " http://alice:p@ss w0rd@proxy.corp.test:3128 ",
+            Theme = ThemePreference.Dark,
         };
 
         Assert.Null(await Settings(directory).SaveAsync(saved, Token));
@@ -137,6 +139,24 @@ public sealed class SettingsStoreTests
         Assert.Equal("http://proxy.test:3128", loaded.Settings.Proxy);
     }
 
+    [Theory]
+    [InlineData(ThemePreference.System, "\"system\"")]
+    [InlineData(ThemePreference.Light, "\"light\"")]
+    [InlineData(ThemePreference.Dark, "\"dark\"")]
+    public async Task Each_theme_reads_back_and_is_stored_as_a_word(ThemePreference theme, string stored)
+    {
+        var directory = NewDirectory();
+
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { Theme = theme }, Token));
+        var loaded = await Settings(directory).LoadAsync(Token);
+        var read = await Settings(directory).ReadAsync(Token);
+
+        Assert.Null(loaded.Error);
+        Assert.Equal(theme, loaded.Settings.Theme);
+        Assert.Equal(theme, read.Settings.Theme);
+        Assert.Equal(stored, (await RowsAsync(directory))["theme"]);
+    }
+
     [Fact]
     public async Task Saving_leaves_settings_this_version_does_not_know_exactly_as_they_were()
     {
@@ -144,7 +164,7 @@ public sealed class SettingsStoreTests
         Assert.Null(await Settings(directory).SaveAsync(AppSettings.Default, Token));
         const string Window = """{"size":"1100x750","panes":["a","b"]}""";
         await SetRowAsync(directory, "window", Window);
-        await SetRowAsync(directory, "theme", "\"dark\"");
+        await SetRowAsync(directory, "fontScale", "1.25");
 
         Assert.Null(await Settings(directory).SaveAsync(new AppSettings { KeepFullHistoryBodies = true, ProxyMode = ProxyMode.Never }, Token));
         var loaded = await Settings(directory).LoadAsync(Token);
@@ -153,14 +173,14 @@ public sealed class SettingsStoreTests
         Assert.True(loaded.Settings.KeepFullHistoryBodies);
         var rows = await RowsAsync(directory);
         Assert.Equal(Window, rows["window"]);
-        Assert.Equal("\"dark\"", rows["theme"]);
+        Assert.Equal("1.25", rows["fontScale"]);
     }
 
     [Fact]
     public async Task History_retention_never_prunes_settings()
     {
         var directory = NewDirectory();
-        var settings = new AppSettings { KeepFullHistoryBodies = true, OpenCollections = ["/work/a"], ProxyMode = ProxyMode.Always, Proxy = "http://p.test:1" };
+        var settings = new AppSettings { KeepFullHistoryBodies = true, OpenCollections = ["/work/a"], ProxyMode = ProxyMode.Always, Proxy = "http://p.test:1", Theme = ThemePreference.Light };
         Assert.Null(await Settings(directory).SaveAsync(settings, Token));
         var tight = new HistoryStore(new HistoryStoreOptions { Directory = directory, MaxEntries = 2, MaxTotalBytes = 1 });
 
@@ -184,6 +204,9 @@ public sealed class SettingsStoreTests
         { "proxy", "{\"url\":\"http://p:3128\"}" },
         { "proxy", "null" },
         { "proxy", "" },
+        { "theme", "\"sepia\"" },
+        { "theme", "\"Dark\"" },
+        { "theme", "true" },
     };
 
     [Theory]
@@ -191,7 +214,7 @@ public sealed class SettingsStoreTests
     public async Task A_setting_that_cant_be_read_is_its_default_named_in_one_message_and_the_rest_still_apply(string name, string value)
     {
         var directory = NewDirectory();
-        var saved = new AppSettings { KeepFullHistoryBodies = true, OpenCollections = ["/work/a"], ProxyMode = ProxyMode.Never, Proxy = "http://p.test:1" };
+        var saved = new AppSettings { KeepFullHistoryBodies = true, OpenCollections = ["/work/a"], ProxyMode = ProxyMode.Never, Proxy = "http://p.test:1", Theme = ThemePreference.Dark };
         Assert.Null(await Settings(directory).SaveAsync(saved, Token));
         await SetRowAsync(directory, name, value);
 
@@ -202,6 +225,7 @@ public sealed class SettingsStoreTests
             "keepFullHistoryBodies" => saved with { KeepFullHistoryBodies = false },
             "openCollections" => saved with { OpenCollections = [] },
             "proxyMode" => saved with { ProxyMode = ProxyMode.Environment },
+            "theme" => saved with { Theme = ThemePreference.System },
             _ => saved with { Proxy = "" },
         };
         Assert.Equal(expected, loaded.Settings);
@@ -223,7 +247,7 @@ public sealed class SettingsStoreTests
               "keepFullHistoryBodies": true,
               "openCollections": ["/work/orders-api", "/work/コレクション"],
               "proxy": "http://alice:pw@proxy.corp.test:3128",
-              "theme": {"name": "dark", "sizes": [1, 2]}
+              "window": {"name": "main", "sizes": [1, 2]}
             }
             """);
         var legacy = Path.Join(directory, SettingsStore.LegacyFileName);
@@ -250,7 +274,7 @@ public sealed class SettingsStoreTests
         Assert.Null(second.Error);
 
         // A property this version doesn't know moved in too, as its JSON.
-        Assert.Equal("""{"name": "dark", "sizes": [1, 2]}""", (await RowsAsync(directory))["theme"]);
+        Assert.Equal("""{"name": "main", "sizes": [1, 2]}""", (await RowsAsync(directory))["window"]);
     }
 
     [Theory]

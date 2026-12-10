@@ -28,7 +28,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         _services = services;
         var store = services.History is { } options ? new HistoryStore(options) : null;
         History = new HistoryViewModel(store, services.Unavailable, services.Time, services.HistoryPollInterval);
-        Settings = new SettingsViewModel(services.Settings);
+        Settings = new SettingsViewModel(services.Settings, services.SettingsLoading);
         Collections = new CollectionsViewModel(services.Folders, services.CollectionFiles, Settings.SaveOpenCollections, OnCollectionChangedOutsideAsync);
         Collections.PropertyChanged += (_, e) =>
         {

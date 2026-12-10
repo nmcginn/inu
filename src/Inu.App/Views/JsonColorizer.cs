@@ -1,6 +1,6 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Media.Immutable;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
@@ -14,28 +14,57 @@ namespace Inu.App.Views;
 /// across lines, so showing the end of a 2 MB body made it read every line before: a 2.2 s stall on
 /// the UI thread (decision 68).
 /// </summary>
-internal sealed class JsonColorizer : DocumentColorizingTransformer
+/// <remarks>
+/// The colours are the palette's for the editor's theme (decision 119), looked up when a line is
+/// first drawn and again after the theme changes, which redraws the lines on screen.
+/// </remarks>
+internal sealed class JsonColorizer(TextEditor editor) : DocumentColorizingTransformer
 {
-    // Mid-tone versions of AvaloniaEdit's JSON colours, readable on light and dark backgrounds.
-    private static readonly IBrush PropertyName = new ImmutableSolidColorBrush(Color.FromRgb(0xA6, 0x26, 0xA4));
-    private static readonly IBrush Text = new ImmutableSolidColorBrush(Color.FromRgb(0x3A, 0x9A, 0x3A));
-    private static readonly IBrush Number = new ImmutableSolidColorBrush(Color.FromRgb(0xD1, 0x43, 0x43));
-    private static readonly IBrush Boolean = new ImmutableSolidColorBrush(Color.FromRgb(0x3B, 0x7B, 0xD4));
-    private static readonly IBrush Null = new ImmutableSolidColorBrush(Color.FromRgb(0x9A, 0x8A, 0x2A));
+    /// <summary>The palette's key for each token's colour, by <see cref="JsonToken"/>.</summary>
+    internal static readonly string[] Keys = ["InuJsonPropertyName", "InuJsonString", "InuJsonNumber", "InuJsonBoolean", "InuJsonNull"];
+
+    private IBrush?[]? _brushes;
+
+    /// <summary>The brush a token is drawn with in the editor's theme now; for tests.</summary>
+    internal IBrush? BrushFor(JsonToken kind) => Brushes()[(int)kind];
+
+    internal void Attach() => editor.ActualThemeVariantChanged += OnThemeChanged;
+
+    internal void Detach() => editor.ActualThemeVariantChanged -= OnThemeChanged;
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        _brushes = null;
+        editor.TextArea.TextView.Redraw();
+    }
+
+    private IBrush?[] Brushes()
+    {
+        if (_brushes is null)
+        {
+            var brushes = new IBrush?[Keys.Length];
+            for (var i = 0; i < Keys.Length; i++)
+            {
+                brushes[i] = editor.TryFindResource(Keys[i], editor.ActualThemeVariant, out var found) ? found as IBrush : null;
+            }
+
+            _brushes = brushes;
+        }
+
+        return _brushes;
+    }
 
     protected override void ColorizeLine(DocumentLine line)
     {
         var text = CurrentContext.Document.GetText(line);
+        var brushes = Brushes();
         foreach (var (start, length, kind) in Tokens(text))
         {
-            var brush = kind switch
+            if (brushes[(int)kind] is not { } brush)
             {
-                JsonToken.PropertyName => PropertyName,
-                JsonToken.String => Text,
-                JsonToken.Number => Number,
-                JsonToken.Boolean => Boolean,
-                _ => Null,
-            };
+                continue;
+            }
+
             ChangeLinePart(line.Offset + start, line.Offset + start + length, element => element.TextRunProperties.SetForegroundBrush(brush));
         }
     }
@@ -99,10 +128,10 @@ internal sealed class JsonColorizer : DocumentColorizingTransformer
         && (at + word.Length == line.Length || !char.IsAsciiLetterOrDigit(line[at + word.Length]));
 }
 
-/// <summary>What <see cref="JsonColorizer"/> colours.</summary>
+/// <summary>What <see cref="JsonColorizer"/> colours, in the order of its <see cref="JsonColorizer.Keys"/>.</summary>
 internal enum JsonToken
 {
-    PropertyName,
+    PropertyName = 0,
     String,
     Number,
     Boolean,
@@ -123,10 +152,13 @@ internal static class JsonColoring
             var existing = transformers.OfType<JsonColorizer>().FirstOrDefault();
             if (e.NewValue is true && existing is null)
             {
-                transformers.Add(new JsonColorizer());
+                var colorizer = new JsonColorizer(editor);
+                colorizer.Attach();
+                transformers.Add(colorizer);
             }
             else if (e.NewValue is not true && existing is not null)
             {
+                existing.Detach();
                 transformers.Remove(existing);
             }
         });

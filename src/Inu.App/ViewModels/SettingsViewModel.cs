@@ -8,9 +8,10 @@ namespace Inu.App.ViewModels;
 /// The settings flyout. A change is saved at once, off the UI thread, to the history database
 /// (decision 100); a failure is shown, never thrown, and the change applies until INU quits.
 /// </summary>
-public sealed partial class SettingsViewModel(SettingsStore? store) : ObservableObject
+public sealed partial class SettingsViewModel(SettingsStore? store, Task<SettingsLoadResult>? loading = null) : ObservableObject
 {
     private bool _loading;
+    private Task? _load;
 
     /// <summary>How messages, <c>-v</c>-style traces, and history name the proxy setting, where curl's would name <c>-x</c>.</summary>
     public const string ProxySettingName = "INU's proxy setting";
@@ -64,6 +65,35 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
 
     public bool HasProxyError => ProxyError is not null;
 
+    /// <summary>
+    /// Whether the window follows the operating system's light or dark look (the default), or
+    /// always uses one. Applies at once.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FollowsSystemTheme), nameof(UsesLightTheme), nameof(UsesDarkTheme))]
+    public partial ThemePreference Theme { get; set; }
+
+    /// <summary>The "match the system" choice, for its radio button.</summary>
+    public bool FollowsSystemTheme
+    {
+        get => Theme == ThemePreference.System;
+        set => Choose(ThemePreference.System, value);
+    }
+
+    /// <summary>The "light" choice.</summary>
+    public bool UsesLightTheme
+    {
+        get => Theme == ThemePreference.Light;
+        set => Choose(ThemePreference.Light, value);
+    }
+
+    /// <summary>The "dark" choice.</summary>
+    public bool UsesDarkTheme
+    {
+        get => Theme == ThemePreference.Dark;
+        set => Choose(ThemePreference.Dark, value);
+    }
+
     /// <summary>Keep history bodies over 8 MB whole (decision 55). Applies to the next send.</summary>
     [ObservableProperty]
     public partial bool KeepFullHistoryBodies { get; set; }
@@ -93,14 +123,22 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
     public ProxySettings? ResolveProxy(Func<string, string?> environment) =>
         ProxyEnvironment.ForSetting(ProxyMode, Proxy, ProxySettingName, environment);
 
-    public async Task LoadAsync()
+    /// <summary>
+    /// Reads the settings, once: a second call gets the first's load. A read already under way
+    /// (<see cref="AppServices.SettingsLoading"/>) is used instead of a new one; when it has
+    /// finished, the settings apply before this returns, so the window is in its theme from its
+    /// first frame (decision 119).
+    /// </summary>
+    public Task LoadAsync() => _load ??= LoadOnceAsync();
+
+    private async Task LoadOnceAsync()
     {
         if (store is null)
         {
             return;
         }
 
-        var loaded = await Task.Run(() => store.LoadAsync(CancellationToken.None)).ConfigureAwait(true);
+        var loaded = await (loading ?? Task.Run(() => store.LoadAsync(CancellationToken.None))).ConfigureAwait(true);
         _loading = true;
         try
         {
@@ -108,6 +146,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
             OpenCollections = loaded.Settings.OpenCollections;
             Proxy = loaded.Settings.Proxy;
             ProxyMode = loaded.Settings.ProxyMode;
+            Theme = loaded.Settings.Theme;
         }
         finally
         {
@@ -127,11 +166,21 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
         }
     }
 
+    private void Choose(ThemePreference theme, bool chosen)
+    {
+        if (chosen)
+        {
+            Theme = theme;
+        }
+    }
+
     partial void OnKeepFullHistoryBodiesChanged(bool value) => SaveChange();
 
     partial void OnProxyChanged(string value) => SaveChange();
 
     partial void OnProxyModeChanged(ProxyMode value) => SaveChange();
+
+    partial void OnThemeChanged(ThemePreference value) => SaveChange();
 
     /// <summary>Saves which collections are open, as they change.</summary>
     public void SaveOpenCollections(IReadOnlyList<string> paths)
@@ -165,6 +214,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store) : Observable
         OpenCollections = OpenCollections,
         ProxyMode = ProxyMode,
         Proxy = Proxy,
+        Theme = Theme,
     };
 
     private async Task SaveAsync(AppSettings settings)
