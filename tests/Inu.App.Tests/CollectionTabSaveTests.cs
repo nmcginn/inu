@@ -389,4 +389,53 @@ public sealed class CollectionTabSaveTests(ServerFixture fixture)
         Assert.Contains("      value: application/json; charset=utf-8\n", await File.ReadAllTextAsync(Path.Join(root, "users", "update-user.yml"), Token), StringComparison.Ordinal);
         Assert.Null(vm.SaveToCollection);
     }
+
+    [AvaloniaFact]
+    public async Task A_request_whose_omitHeaders_leaves_out_INUs_defaults_shows_them_struck_through_sends_without_them_and_Save_keeps_the_setting()
+    {
+        var url = fixture.Server.Url("/echo");
+        var root = NewDirectory();
+        Directory.CreateDirectory(root);
+        await File.WriteAllTextAsync(Path.Join(root, "opencollection.yml"), "opencollection: 1.0.0\n\ninfo:\n  name: Shop\n", Token);
+        var settings = "settings:\n  encodeUrl: true\n  timeout: 0\n  followRedirects: true\n  maxRedirects: 5\n  forwardAuthorizationHeader: true\n  omitHeaders:\n    - User-Agent\n    - Accept\n";
+        await File.WriteAllTextAsync(Path.Join(root, "bare.yml"), $"info:\n  name: Bare\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: {url}/bare\n  auth: none\n\n{settings}", Token);
+        await using var vm = await StartedWithAsync(root);
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 760 };
+        window.Show();
+        var tab = await OpenAsync(vm, "Bare");
+        Settle();
+
+        Assert.Equal("Also sent: Host, Content-Length", window.Named<TextBlock>("InheritedSummary").Text);
+        Assert.Contains("User-Agent and Accept aren't sent: the request's omitHeaders setting leaves them out", tab.Notes, StringComparison.Ordinal);
+        Assert.True(window.Named<TextBlock>("RequestNotes").IsEffectivelyVisible);
+        window.Named<Expander>("InheritedExpander").IsExpanded = true;
+        Settle();
+        var struck = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window.Named<ItemsControl>("InheritedRows")).OfType<TextBlock>()
+            .Where(t => t.TextDecorations is { Count: > 0 }).Select(t => t.Text).ToList();
+        Assert.Equal(["User-Agent", RequestDefaultsUserAgent, "Accept", "*/*"], struck);
+        using (var frame = window.CaptureRenderedFrame())
+        {
+            Frames.Keep(frame, "collection-tab-omit-headers");
+        }
+
+        await tab.SendAsync();
+        Assert.Equal($"GET /echo/bare HTTP/1.1\r\nHost: 127.0.0.1:{fixture.Server.HttpPort}\r\n\r\n", Echoed(tab));
+
+        // A User-Agent of the request's own is sent, as Bruno sends a header it was given; Save keeps the setting as written.
+        tab.Headers.Add(new HeaderRowViewModel("User-Agent", "mine"));
+        tab.TimeoutSeconds = 3;
+        Settle();
+        Assert.Equal("Also sent: Host, Content-Length", window.Named<TextBlock>("InheritedSummary").Text);
+        Assert.DoesNotContain(tab.InheritedHeaders, h => h.Name == "User-Agent");
+        await tab.SaveCommand.ExecuteAsync(null);
+        Assert.Null(tab.SaveError);
+        var text = await File.ReadAllTextAsync(Path.Join(root, "bare.yml"), Token);
+        Assert.EndsWith(settings.Replace("timeout: 0", "timeout: 3000", StringComparison.Ordinal), text, StringComparison.Ordinal);
+
+        await tab.SendAsync();
+        Assert.Equal($"GET /echo/bare HTTP/1.1\r\nHost: 127.0.0.1:{fixture.Server.HttpPort}\r\nUser-Agent: mine\r\n\r\n", Echoed(tab));
+        Assert.StartsWith("Accept isn't sent: the request's omitHeaders setting leaves it out", tab.Notes, StringComparison.Ordinal);
+    }
+
+    private static string RequestDefaultsUserAgent => Inu.Core.Http.RequestDefaults.UserAgent;
 }

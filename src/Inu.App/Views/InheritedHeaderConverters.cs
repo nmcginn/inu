@@ -5,7 +5,7 @@ using Inu.Core.Collections;
 
 namespace Inu.App.Views;
 
-/// <summary>A struck-through line for a header a lower level replaces, so it reads as not sent.</summary>
+/// <summary>A struck-through line for a header that isn't sent: replaced lower down, turned off, or left out.</summary>
 public sealed class StrikeConverter : IValueConverter
 {
     public static StrikeConverter Instance { get; } = new();
@@ -24,6 +24,7 @@ public sealed class InheritedHintConverter : IValueConverter
 
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
+        InheritedHeader { Enabled: false, From: var from } when from == Core.ProductInfo.Name => "Not sent: the request's omitHeaders setting leaves it out, as Bruno does. A header of your own with this name is sent.",
         InheritedHeader { From: var from } when from == Core.ProductInfo.Name => "INU adds this, as curl would (decision 83). A header of your own with this name replaces it.",
         InheritedHeader { Replaced: true } header => $"From {header.From}. A header of the same name lower down is sent instead.",
         InheritedHeader { Enabled: false } header => $"From {header.From}, and turned off there, so it isn't sent.",

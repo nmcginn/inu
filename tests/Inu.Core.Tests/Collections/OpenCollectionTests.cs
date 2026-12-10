@@ -136,6 +136,8 @@ public sealed class OpenCollectionTests
         // "false" as a string is still false to Bruno's toBool.
         Assert.False(flow.Settings.FollowRedirects);
         Assert.Equal(1500, flow.Settings.TimeoutMs);
+        // Only the strings, trimmed, as filestore reads omitHeaders: 7, "", and ~ are nothing to Bruno.
+        Assert.Equal(["user-agent", "accept"], flow.OmitHeaders);
 
         Assert.Equal("<a>\n  <b>1</b>\n</a>\n", Request(collection, "crlf.yml").Body.Data);
         Assert.Equal("Byte order mark", Request(collection, "bom.yml").Name);
@@ -157,6 +159,22 @@ public sealed class OpenCollectionTests
         Assert.DoesNotContain(paths, p => p.StartsWith("environments", StringComparison.Ordinal));
         Assert.DoesNotContain("notes.yaml", paths);
         Assert.DoesNotContain("README.md", paths);
+    }
+
+    [Theory]
+    [InlineData("  omitHeaders:\n    - User-Agent\n    - '  Accept  '\n    - \"\"\n    - true\n    - [Nested]\n", new[] { "User-Agent", "Accept" })]
+    [InlineData("  omitHeaders:\n    - \"1\"\n    - 1\n    - |-\n      X-Block\n", new[] { "1", "X-Block" })]
+    [InlineData("  omitHeaders: [\" X-Flow \", 0x1F, ~, null]\n", new[] { "X-Flow" })]
+    [InlineData("  omitHeaders: User-Agent\n", new string[0])]
+    [InlineData("  omitHeaders: []\n", new string[0])]
+    [InlineData("  omitHeaders: { User-Agent: true }\n", new string[0])]
+    public void OmitHeaders_is_a_list_s_string_items_trimmed_and_anything_else_is_nothing_as_Bruno_reads_it(string yaml, string[] expected)
+    {
+        var (request, error) = Inu.Core.Collections.OpenCollection.OpenCollectionReader.ReadRequest(
+            "r.yml", "info:\n  name: r\n  type: http\nhttp:\n  method: GET\n  url: http://api.test/\nsettings:\n" + yaml);
+
+        Assert.Null(error);
+        Assert.Equal(expected, request!.OmitHeaders);
     }
 
     [Fact]

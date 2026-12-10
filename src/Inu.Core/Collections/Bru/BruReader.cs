@@ -180,6 +180,7 @@ internal static partial class BruReader
                 _ => new CollectionAuth(authMode),
             },
             Settings = sendable ? Settings(settings) : CollectionRequestSettings.Default,
+            OmitHeaders = sendable && settings.GetValueOrDefault("omitHeaders") is List<string> omit ? omit : [],
             HasScripts = hasScripts,
             HasVariables = hasVariables,
             HasAssertions = hasAssertions,
@@ -351,7 +352,8 @@ internal static partial class BruReader
 
     /// <summary>
     /// One settings block, as bruToJson's <c>settings</c> reads it, merged over the blocks before:
-    /// every block sets a timeout (0 when it has none); redirects only when it names them.
+    /// every block sets a timeout (0 when it has none); redirects only when it names them; and
+    /// <c>omitHeaders</c> adds to the names before.
     /// </summary>
     private static void MergeSettings(BruBlock block, Dictionary<string, object> settings)
     {
@@ -378,6 +380,39 @@ internal static partial class BruReader
         if (values.TryGetValue("maxRedirects", out var max) && max.Text.Length > 0 && JsText.Number(max.Text) is var number && double.IsFinite(number) && number >= 0)
         {
             settings["maxRedirects"] = Math.Truncate(number);
+        }
+
+        // omitHeaders counts only as a list. Within a block, mapPairListToKeyValPair's _.merge writes
+        // a later list over an earlier one item by item, and a later single value replaces it; the
+        // block's names are trimmed and the empty ones dropped; and BruFile's merge joins the lists
+        // of several settings blocks, in order.
+        List<string>? omit = null;
+        foreach (var pair in block.Pairs.Where(p => p.Key == "omitHeaders"))
+        {
+            if (pair.List is null || omit is null)
+            {
+                omit = pair.List is null ? null : [.. pair.List];
+                continue;
+            }
+
+            for (var i = 0; i < pair.List.Count; i++)
+            {
+                if (i < omit.Count)
+                {
+                    omit[i] = pair.List[i];
+                }
+                else
+                {
+                    omit.Add(pair.List[i]);
+                }
+            }
+        }
+
+        if (omit is { Count: > 0 })
+        {
+            var names = settings.GetValueOrDefault("omitHeaders") as List<string> ?? [];
+            names.AddRange(omit.Select(JsText.Trim).Where(n => n.Length > 0));
+            settings["omitHeaders"] = names;
         }
     }
 

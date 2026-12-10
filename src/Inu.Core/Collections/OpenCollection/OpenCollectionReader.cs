@@ -1,3 +1,4 @@
+using Inu.Core.Collections.Bru;
 using Inu.Core.Collections.Yaml;
 
 namespace Inu.Core.Collections.OpenCollection;
@@ -137,6 +138,7 @@ internal sealed class OpenCollectionReader
             Body = sendable ? Body(block?["body"], kind, blockKey + ".body") : CollectionBody.None,
             Auth = sendable ? Auth(block?["auth"]) ?? CollectionAuth.None : CollectionAuth.None,
             Settings = sendable ? Settings(settings) : CollectionRequestSettings.Default,
+            OmitHeaders = sendable ? OmitHeaders(settings) : [],
             HasScripts = NonEmpty(runtime?["scripts"]),
             HasVariables = NonEmpty(runtime?["variables"]) || NonEmpty(runtime?["actions"]),
             HasAssertions = NonEmpty(runtime?["assertions"]),
@@ -285,6 +287,15 @@ internal sealed class OpenCollectionReader
         YamlMapping mapping => mapping["type"] is YamlScalar { IsNull: false } type && type.AsBrunoString() is { Length: > 0 } mode ? new CollectionAuth(mode) : CollectionAuth.None,
         _ => CollectionAuth.None,
     };
+
+    /// <summary>
+    /// <c>settings.omitHeaders</c> as filestore reads it: a list's string items, trimmed, the empty
+    /// ones left out. Anything else (a single name, a number, a nested list) is nothing to Bruno.
+    /// </summary>
+    private static List<string> OmitHeaders(YamlMapping? settings) =>
+        settings?["omitHeaders"] is YamlSequence names
+            ? [.. names.Items.OfType<YamlScalar>().Where(n => n.IsString).Select(n => JsText.Trim(n.Value)).Where(n => n.Length > 0)]
+            : [];
 
     private static CollectionRequestSettings Settings(YamlMapping? settings)
     {

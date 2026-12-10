@@ -70,6 +70,12 @@ public sealed class YamlScalar : YamlNode
     /// </summary>
     public string? AsBrunoString() => Style == YamlScalarStyle.Plain ? YamlCoreSchema.ToJavaScriptString(Value) : Value;
 
+    /// <summary>
+    /// Whether JavaScript has this as a string once Bruno reads it: a quoted or block scalar, or a
+    /// plain one that isn't null, a boolean, or a number.
+    /// </summary>
+    public bool IsString => Style != YamlScalarStyle.Plain || (!IsNull && AsBoolean() is null && AsNumber() is null);
+
     /// <summary>Whether this is a plain <c>true</c> or <c>false</c>, in any of the core schema's spellings.</summary>
     public bool? AsBoolean() => Style == YamlScalarStyle.Plain ? YamlCoreSchema.ToBoolean(Value) : null;
 

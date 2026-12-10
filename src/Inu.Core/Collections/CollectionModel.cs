@@ -222,6 +222,13 @@ public sealed class CollectionRequest : CollectionItem
 
     public CollectionRequestSettings Settings { get; init; } = CollectionRequestSettings.Default;
 
+    /// <summary>
+    /// Bruno's <c>settings.omitHeaders</c> (decision 120): the names of headers Bruno would otherwise
+    /// add that this request asks to be left out, trimmed, as Bruno reads them; compared ignoring case.
+    /// A tab doesn't edit it, so Save leaves it as the file has it.
+    /// </summary>
+    public IReadOnlyList<string> OmitHeaders { get; init; } = [];
+
     /// <summary>Scripts or tests, which Bruno runs around the request and INU doesn't.</summary>
     public bool HasScripts { get; init; }
 
@@ -255,6 +262,7 @@ public sealed class CollectionRequest : CollectionItem
             Body = content.Body,
             Auth = Auth,
             Settings = content.Settings,
+            OmitHeaders = OmitHeaders,
             HasScripts = HasScripts,
             HasVariables = HasVariables,
             HasAssertions = HasAssertions,
@@ -281,6 +289,7 @@ public sealed class CollectionRequest : CollectionItem
         Body = Body,
         Auth = Auth,
         Settings = Settings,
+        OmitHeaders = OmitHeaders,
         HasScripts = HasScripts,
         HasVariables = HasVariables,
         HasAssertions = HasAssertions,

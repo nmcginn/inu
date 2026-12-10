@@ -171,6 +171,45 @@ public sealed class BruCollectionTests(ServerFixture fixture)
         Assert.Equal((CollectionRequestKind.Grpc, "localhost:50051", "/orders.Orders/Stream"), (grpc.Kind, grpc.Url, grpc.Method));
     }
 
+    [Theory]
+    // filestore's trim and filter of each block's list.
+    [InlineData("settings {\n  omitHeaders: [\n    User-Agent\n      Accept   \n  ]\n}\n", new[] { "User-Agent", "Accept" })]
+    // A single name isn't a list, so Bruno has nothing to leave out.
+    [InlineData("settings {\n  omitHeaders: User-Agent\n}\n", new string[0])]
+    // In one block, lodash's merge writes a later list over an earlier one item by item ...
+    [InlineData("settings {\n  omitHeaders: [\n    A\n    B\n  ]\n  omitHeaders: [\n    C\n  ]\n}\n", new[] { "C", "B" })]
+    // ... and a later single value replaces it.
+    [InlineData("settings {\n  omitHeaders: [\n    A\n  ]\n  omitHeaders: B\n}\n", new string[0])]
+    // Across blocks, BruFile's merge joins the lists.
+    [InlineData("settings {\n  omitHeaders: [\n    A\n  ]\n}\n\nsettings {\n  timeout: 5\n}\n\nsettings {\n  omitHeaders: [\n    B\n  ]\n}\n", new[] { "A", "B" })]
+    public void OmitHeaders_is_read_as_bruToJson_and_its_merges_read_it(string settings, string[] expected)
+    {
+        var (request, error) = BruReader.ReadRequest("r.bru", "meta {\n  name: r\n  type: http\n}\n\nget {\n  url: http://api.test/\n}\n\n" + settings);
+
+        Assert.Null(error);
+        Assert.Equal(expected, request!.OmitHeaders);
+    }
+
+    [Fact]
+    public async Task A_bru_request_and_its_YAML_twin_leave_out_the_same_defaults_with_the_same_note()
+    {
+        var bru = await CollectionAsync(
+            ("bruno.json", BrunoJson),
+            ("r.bru", "meta {\n  name: r\n  type: http\n  seq: 1\n}\n\nget {\n  url: http://api.test/\n  body: none\n  auth: none\n}\n\nheaders {\n  Accept: text/plain\n}\n\nsettings {\n  encodeUrl: true\n  timeout: 0\n  omitHeaders: [\n    User-Agent\n    Accept\n  ]\n}\n"));
+        var yaml = await CollectionAsync(
+            ("opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: c\n"),
+            ("r.yml", "info:\n  name: r\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: http://api.test/\n  headers:\n    - name: Accept\n      value: text/plain\n  auth: none\n\nsettings:\n  encodeUrl: true\n  timeout: 0\n  omitHeaders:\n    - User-Agent\n    - Accept\n"));
+        var files = new PhysicalFileSystem();
+
+        var fromBru = (await CollectionRequestPreparer.PrepareAsync(bru, Request(bru, "r.bru"), files, Token)).Request!;
+        var fromYaml = (await CollectionRequestPreparer.PrepareAsync(yaml, Request(yaml, "r.yml"), files, Token)).Request!;
+
+        Assert.True(fromBru.SendsSameAs(fromYaml));
+        Assert.Equal(fromYaml.Notes, fromBru.Notes);
+        Assert.Equal([("Host", "api.test"), ("Accept", "text/plain")], fromBru.ToRequestSpec().Headers.Select(h => (h.Name, h.Value)));
+        Assert.Contains("User-Agent isn't sent: the request's omitHeaders setting leaves it out", Assert.Single(fromBru.Notes), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Hand_written_bru_reads_quoted_names_multiline_values_annotations_lists_CRLF_a_BOM_and_Unicode_names()
     {
@@ -193,6 +232,7 @@ public sealed class BruCollectionTests(ServerFixture fixture)
 
         // Bruno's coercions: parseInt(1500.9), "yes" isn't "true", Number("0x10").
         Assert.Equal(new CollectionRequestSettings(FollowRedirects: false, MaxRedirects: 16, TimeoutMs: 1500), quoting.Settings);
+        Assert.Equal(["User-Agent", "X-Brace"], quoting.OmitHeaders);
 
         var crlf = Request(collection, "crlf.bru");
         Assert.Equal(("PUT", "http://localhost:8080/crlf"), (crlf.Method, crlf.Url));
