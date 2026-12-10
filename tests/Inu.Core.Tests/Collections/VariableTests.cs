@@ -34,7 +34,8 @@ public sealed class VariableTests
     }
 
     private static CollectionRequest Find(CollectionTree collection, string relative) =>
-        (CollectionRequest)collection.FindItem(Path.Combine(collection.Directory, relative))!;
+        // GetFullPath turns a '/' in the relative path into Windows' '\', as the tree's paths have it.
+        (CollectionRequest)collection.FindItem(Path.GetFullPath(Path.Combine(collection.Directory, relative)))!;
 
     private static async Task<PreparedRequest> PrepareAsync(CollectionTree collection, string relative, string? environment = null, VariableSources? sources = null)
     {

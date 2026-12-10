@@ -83,7 +83,8 @@ public sealed class RunCommandTests(ServerFixture fixture)
     {
         var collection = (await CollectionFormats.OpenAsync(root, new PhysicalFileSystem(), Token)).Collection!;
         var (loaded, _) = await CollectionEnvironments.LoadAsync(collection, environment, new PhysicalFileSystem(), Token);
-        var request = (CollectionRequest)collection.FindItem(Path.Join(root, file))!;
+        // GetFullPath turns the '/' in "users/create.yml" into Windows' '\', as the tree's paths have it.
+        var request = (CollectionRequest)collection.FindItem(Path.GetFullPath(Path.Join(root, file)))!;
         var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, request, new PhysicalFileSystem(), new VariableSources { Environment = loaded, Overrides = overrides }, Token)).Request!;
         var engine = new RequestEngine(FakeHostResolver.Loopback(), TimeProvider.System);
         using var result = await engine.SendAsync(prepared.ToRequestSpec(), prepared.Options, Token);
