@@ -12,9 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M9, M14, M15, and M17 to M22 are merged. In review: light and dark themes, asked for by the maintainer outside the queue (decision 119). CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M24, Bruno's `omitHeaders` (found in M15, a wire difference for YAML and `.bru` alike, and small), then M10 (variables and `inu run`). M23 (writing `.bru`) can start now that M15 has merged.
-- Open PRs waiting on review: light and dark themes (decision 119).
+- Current: M0 to M9, M14, M15, M17 to M22, and light and dark themes (decision 119) are merged. In review: M24, Bruno's `omitHeaders` (decision 120). CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M23 (writing `.bru`), then M25 (saving an entry sent without INU's defaults with `omitHeaders`, found in M24), then M10 (variables and `inu run`).
+- Open PRs waiting on review: M24, Bruno's `omitHeaders` (decision 120).
+- For the maintainer, from M24: Bruno's `omitHeaders` was read from `@usebruno/common` 0.28.0's source, not seen running. A request in Bruno that leaves out User-Agent and Accept, sent to a server that echoes its headers, is the check; INU's tab for the same file should show both struck through.
 - For the maintainer, from the themes: whether the title bar follows the chosen theme on Windows and macOS (Avalonia sets it from the window's theme; the headless tests can't see it), and how the palette and the shiba accent look on your screens. `ThemeTests` keeps frames of both themes under `INU_TEST_FRAMES`.
 - For the maintainer, from M15: `fixtures/bruno/bru-orders-api` is `orders-api` as Bruno writes `.bru`, written by hand from Bruno's serializer source because the session couldn't run Bruno's packages. Opening it in Bruno and saving each request should change nothing on disk (as decision 86 did for YAML); any diff is Bruno's truth.
 - For the maintainer, from M9's Save: a file INU saves is a Bruno file changed in its own text. Saving one of `fixtures/bruno/orders-api`'s requests in INU and opening it in Bruno is the check decision 91 asked for, for an edited file; Bruno's own parameters-and-URL behaviour was read from its source, not seen running (decision 117).
@@ -49,14 +50,14 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   *Acceptance:*
   - Everything M9 accepts for YAML collections holds for `.bru`: saving one request changes one file, every fixture round-trips through each edit, and promoted history entries send the same request, with secret headers written as `inu save` writes them for YAML (decisions 92, 104).
 
-### M24: Bruno's `omitHeaders` setting
+### M25: Saving an entry sent without INU's defaults
 
-- [ ] **A request's `settings.omitHeaders` leaves out the default headers it names, as Bruno does, or says so.**
-  *Needs:* M8. Found in M15 (decision 118): Bruno's runtime drops the default headers a request lists in `omitHeaders` (`User-Agent`, `Accept`, `Accept-Encoding`, `Connection`), and both readers know the key but INU sends those rows anyway, without a note. It holds for YAML as much as `.bru`.
+- [ ] **`inu save` and "Save to collection" write `settings.omitHeaders` for an entry sent without `User-Agent` or `Accept`, so the saved request sends what was sent.**
+  *Needs:* M24. Found in M24 (decision 120): `CollectionSaver` still says "It sends User-Agent, which INU adds to every collection request; the request sent went without it" (decision 92), which `omitHeaders` now lets a file avoid. It is the promotion writer's surface (decisions 91, 92), which M24 doesn't touch, and it changes what Bruno sends from the saved file too.
 
   *Acceptance:*
-  - A request listing a header INU adds by default (decision 83) prepares with that row unticked and a note naming the setting; one listing a header the request sets itself keeps it, as Bruno keeps explicit headers.
-  - Both formats, and a collection tab's Save leaves the setting as written.
+  - An entry sent without `User-Agent`, `Accept`, or both is saved with `omitHeaders` naming them, written as filestore 0.15.0 writes it, and prepares to exactly the headers sent, with no note about them.
+  - An entry sent with them writes no `omitHeaders`; `fixtures/bruno/saved/` gains the case, and its round trip holds.
 
 ### M10: Variables, environments, and `inu run`
 
@@ -107,6 +108,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 ## Done
 
+- M24 Bruno's `omitHeaders`: read from both formats as Bruno reads them (YAML's string items, `.bru`'s lists and their merges); INU's User-Agent and Accept left out as unticked rows with a note naming the setting, a header the request sets kept, Host and the body's Content-Type kept as Bruno keeps them, Content-Length kept with a note; struck through among a collection tab's read-only rows; Save leaves the setting as written (120).
 - Themes, at the maintainer's request: light and dark, following the system by default or always one, chosen under Settings → Appearance and kept with the other settings, applied at once and before the window first shows; a palette of INU's own (warm surfaces, the shiba's orange as the accent, methods and statuses in their colours, a status pill, JSON in each theme's colours, banners and selection that read in both), Fluent's compact density, and every text colour held to WCAG AA by a test (119).
 - M15 Bruno `.bru` collections (read): a hand-written reader pinned to `@usebruno/lang` 0.42.0's grammars, quirks included, and `filestore` 0.15.0's reading (blocks merged in order, the body the method block names, Bruno's coercions); located errors for what Bruno can't read or would drop; `bruno.json` and `collection.bru` at the root, the walk shared with YAML (`DirectoryLayout`), changes outside INU seen; `fixtures/bruno/bru-*`, `orders-api` written as `.bru` and sending exactly as its YAML twin; read-only until M23, every write refused and the window's New, Rename, Move, Save, and "Save to collection" off for it (118).
 - M9 Bruno collections (write), and saving from history: new request files written as Bruno writes them (91); `inu save` and the GUI's "Save to collection", a history entry as it was sent, with every difference said and secret headers as variables (92, 94, 108), and a body that isn't text under the collection's `data/` (107, 112); create, rename, and move, one file each (95); reload on change outside INU (96, 111); a collection tab that edits the request as its file holds it, the rest read-only above, parameters in step with the URL, the body by type, and Ctrl+S saving only what changed, in the file's own text (105, 117).

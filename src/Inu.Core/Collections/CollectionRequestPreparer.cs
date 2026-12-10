@@ -93,7 +93,12 @@ public sealed record PreparedRequest
 /// </summary>
 /// <param name="From">Where it comes from, for people: "INU", the collection's name, or a folder's.</param>
 /// <param name="Replaced">A header of the same name lower down is sent in its place, so this one isn't.</param>
-public sealed record InheritedHeader(string Name, string Value, bool Enabled, string From, bool Replaced);
+/// <param name="Enabled">Off when turned off where it's set, or, for one INU adds, when the request's omitHeaders setting leaves it out.</param>
+public sealed record InheritedHeader(string Name, string Value, bool Enabled, string From, bool Replaced)
+{
+    /// <summary>Turned off, left out, or replaced: shown, and not sent.</summary>
+    public bool NotSent => !Enabled || Replaced;
+}
 
 /// <summary>A prepared request, or why this one can't be sent from INU at all.</summary>
 public sealed record PrepareResult(PreparedRequest? Request, string? Error);
@@ -162,20 +167,26 @@ public static class CollectionRequestPreparer
         var authority = RequestUrl.TryParse(url, out var parsed, out _) ? parsed.Authority : "";
         var headers = new List<PreparedHeader>();
         var defaults = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void AddDefault(string name, string value, PreparedHeaderRole role)
+        var omitted = new List<string>();
+        void AddDefault(string name, string value, PreparedHeaderRole role, bool omittable = false)
         {
             if (!Names(name))
             {
-                headers.Add(new PreparedHeader(name, value, true, role));
+                var omit = omittable && Omits(request, name);
+                headers.Add(new PreparedHeader(name, value, !omit, role));
                 defaults.Add(name);
+                if (omit)
+                {
+                    omitted.Add(name);
+                }
             }
         }
 
         // curl's visible defaults and order, as a new tab and inu send start from; then the
         // request's headers; then framing and Bruno's Content-Type for the body.
         AddDefault("Host", authority, PreparedHeaderRole.Host);
-        AddDefault("User-Agent", RequestDefaults.UserAgent, PreparedHeaderRole.Default);
-        AddDefault("Accept", "*/*", PreparedHeaderRole.Default);
+        AddDefault("User-Agent", RequestDefaults.UserAgent, PreparedHeaderRole.Default, omittable: true);
+        AddDefault("Accept", "*/*", PreparedHeaderRole.Default, omittable: true);
         headers.AddRange(written.Select(h => new PreparedHeader(h.Name, h.Value, h.Enabled, PreparedHeaderRole.Written)));
         AddDefault("Content-Length", body.Length.ToString(CultureInfo.InvariantCulture), PreparedHeaderRole.ContentLength);
         if (contentType is not null)
@@ -183,6 +194,7 @@ public static class CollectionRequestPreparer
             AddDefault("Content-Type", contentType, PreparedHeaderRole.Default);
         }
 
+        AddOmitNotes(request, omitted, keepsContentLength: !body.IsEmpty && !Names("Content-Length") && Omits(request, "Content-Length"), notes);
         AddNotes(collection, folders, request, written, notes);
         var settings = request.Settings;
         return new PrepareResult(
@@ -221,18 +233,18 @@ public static class CollectionRequestPreparer
         bool Names(string name) => merged.Any(h => h.Enabled && h.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
         var rows = new List<InheritedHeader>();
-        void AddDefault(string name, string value)
+        void AddDefault(string name, string value, bool omittable = false)
         {
             if (!Names(name))
             {
-                rows.Add(new InheritedHeader(name, value, true, ProductInfo.Name, false));
+                rows.Add(new InheritedHeader(name, value, !(omittable && Omits(request, name)), ProductInfo.Name, false));
             }
         }
 
         var url = FillPathParams(request.Url, request.Params);
         AddDefault("Host", RequestUrl.TryParse(url, out var parsed, out _) ? parsed.Authority : "from the URL");
-        AddDefault("User-Agent", RequestDefaults.UserAgent);
-        AddDefault("Accept", "*/*");
+        AddDefault("User-Agent", RequestDefaults.UserAgent, omittable: true);
+        AddDefault("Accept", "*/*", omittable: true);
         var levels = new List<(IReadOnlyList<CollectionHeader> Headers, string From)> { (collection.Defaults.Headers, collection.Name) };
         levels.AddRange(folders.Select(f => (f.Defaults.Headers, f.Name)));
         foreach (var (headers, from) in levels)
@@ -250,6 +262,34 @@ public static class CollectionRequestPreparer
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// Whether the request's <c>settings.omitHeaders</c> names <paramref name="name"/> (decision 120).
+    /// Bruno leaves such a header out only when it would add it itself: User-Agent and Accept here;
+    /// a header the request, a folder, or the collection sets, and Bruno's Content-Type for the body,
+    /// are the request's own to Bruno and stay; Host always stays.
+    /// </summary>
+    private static bool Omits(CollectionRequest request, string name) =>
+        request.OmitHeaders.Any(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    private static void AddOmitNotes(CollectionRequest request, List<string> omitted, bool keepsContentLength, List<string> notes)
+    {
+        if (omitted.Count > 0)
+        {
+            var names = string.Join(" and ", omitted);
+            notes.Add(omitted.Count == 1
+                ? $"{names} isn't sent: the request's omitHeaders setting leaves it out, as Bruno does. Add a header of the request's own named {names} to send one."
+                : $"{names} aren't sent: the request's omitHeaders setting leaves them out, as Bruno does. Add a header of the request's own with either name to send it.");
+        }
+
+        // Bruno would leave Content-Length off and let Node frame the body as it chooses. INU sends a
+        // body only with a length the headers state (decision 27), so the row stays, and this says so.
+        if (keepsContentLength)
+        {
+            var listed = request.OmitHeaders.First(n => n.Equals("Content-Length", StringComparison.OrdinalIgnoreCase));
+            notes.Add($"The request's omitHeaders setting lists {listed}, which INU sends anyway: it tells the server where the body ends. Bruno would leave it out.");
+        }
     }
 
     /// <summary>The <c>Content-Type</c> Bruno adds for a body of this type when no header names one.</summary>

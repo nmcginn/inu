@@ -24,6 +24,8 @@ http:
 x-retry:
   attempts: 3
 settings:
+  # Bruno reads only the strings, trimmed: 7, "", and ~ are nothing to it.
+  omitHeaders: [" user-agent ", accept, 7, "", ~]
   followRedirects: "false"
   timeout: 1500
 ...

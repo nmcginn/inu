@@ -91,7 +91,8 @@ src/
       CollectionRequestPreparer.cs  # a request and its folders -> PreparedRequest: rows, body bytes, options, notes;
                             #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it; whether two
                             #     prepared requests send the same (decision 96); the headers a collection tab shows
-                            #     read-only above the request's own (decision 117)
+                            #     read-only above the request's own (decision 117); omitHeaders leaving out
+                            #     INU's defaults (decision 120)
       CollectionRequestContent.cs  # what a collection tab edits and Save writes: method, URL, own headers and
                             #     parameters, body by type, settings (decision 105); CollectionParams, the parameters
                             #     table and the URL kept in step as Bruno's pane keeps them (decision 117)

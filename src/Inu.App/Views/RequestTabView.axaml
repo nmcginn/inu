@@ -85,9 +85,9 @@
                 <DataTemplate x:DataType="core:InheritedHeader">
                   <Grid ColumnDefinitions="2*,3*,*" ColumnSpacing="6" Margin="0,2" Opacity="0.65">
                     <TextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
-                               TextDecorations="{Binding Replaced, Converter={x:Static views:StrikeConverter.Instance}}" />
+                               TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}" />
                     <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
-                               TextDecorations="{Binding Replaced, Converter={x:Static views:StrikeConverter.Instance}}" />
+                               TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}" />
                     <TextBlock Grid.Column="2" Text="{Binding From}" FontSize="12" TextTrimming="CharacterEllipsis"
                                ToolTip.Tip="{Binding Converter={x:Static views:InheritedHintConverter.Instance}}" />
                   </Grid>

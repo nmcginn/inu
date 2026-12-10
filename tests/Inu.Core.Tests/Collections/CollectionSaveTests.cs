@@ -109,6 +109,7 @@ public sealed class CollectionSaveTests
         var saved = await ReadAgainAsync(root, file);
         Assert.Equal(edited, CollectionRequestContent.Of(saved));
         Assert.Equal(request.File.UnknownBlocks.Select(u => (u.KeyPath, u.Text)), saved.File.UnknownBlocks.Select(u => (u.KeyPath, u.Text)));
+        Assert.Equal(request.OmitHeaders, saved.OmitHeaders);
         foreach (var comment in original.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.TrimStart().StartsWith('#')))
         {
             Assert.Contains(comment, text, StringComparison.Ordinal);
@@ -288,7 +289,7 @@ public sealed class CollectionSaveTests
     {
         var (root, _, request) = await OpenRequestAsync("hand-edited", "flow-and-comments.yml");
         var text = await SaveAsync(request, CollectionRequestContent.Of(request) with { Settings = new CollectionRequestSettings(true, 3, null) });
-        Assert.EndsWith("settings:\n  followRedirects: true\n  maxRedirects: 3\n  timeout: 0\n...\n", text, StringComparison.Ordinal);
+        Assert.EndsWith("settings:\n  # Bruno reads only the strings, trimmed: 7, \"\", and ~ are nothing to it.\n  omitHeaders: [\" user-agent \", accept, 7, \"\", ~]\n  followRedirects: true\n  maxRedirects: 3\n  timeout: 0\n...\n", text, StringComparison.Ordinal);
 
         var path = Path.Join(root, "bare.yml");
         await File.WriteAllTextAsync(path, "info: { name: Bare, type: http }\nhttp: { method: GET, url: \"http://localhost/\" }\n...\n", Token);
@@ -303,6 +304,32 @@ public sealed class CollectionSaveTests
         var saved = Request(await OpenAsync(root), "bare.yml");
         Assert.Equal(new CollectionRequestSettings(false, null, 1000), saved.Settings);
         Assert.Equal([new CollectionHeader("X-Flow", "a, b {c}", true)], saved.Headers);
+    }
+
+    [Fact]
+    public async Task Save_leaves_omitHeaders_as_written_through_every_edit_and_saving_the_original_back_restores_the_file()
+    {
+        var root = Directory.CreateDirectory(NewDirectory()).FullName;
+        await File.WriteAllTextAsync(Path.Join(root, "opencollection.yml"), "opencollection: 1.0.0\ninfo:\n  name: c\n", Token);
+        // As filestore 0.15.0 writes a request whose settings leave out two of Bruno's defaults.
+        var omit = "  omitHeaders:\n    - User-Agent\n    - Accept-Encoding\n";
+        var original = "info:\n  name: r\n  type: http\n  seq: 1\n\nhttp:\n  method: POST\n  url: http://localhost:8080/r\n  headers:\n    - name: X-One\n      value: \"1\"\n  body:\n    type: json\n    data: \"{}\"\n  auth: inherit\n\n"
+            + "settings:\n  encodeUrl: true\n  timeout: 0\n  followRedirects: true\n  maxRedirects: 5\n  forwardAuthorizationHeader: true\n" + omit;
+        var path = Path.Join(root, "r.yml");
+        await File.WriteAllTextAsync(path, original, Token);
+        var request = Request(await OpenAsync(root), "r.yml");
+        Assert.Equal(["User-Agent", "Accept-Encoding"], request.OmitHeaders);
+
+        var edited = EditEverything(CollectionRequestContent.Of(request));
+        var text = await SaveAsync(request, edited);
+
+        Assert.Contains("  forwardAuthorizationHeader: true\n" + omit, text, StringComparison.Ordinal);
+        var saved = await ReadAgainAsync(root, "r.yml");
+        Assert.Equal(edited, CollectionRequestContent.Of(saved));
+        Assert.Equal(["User-Agent", "Accept-Encoding"], saved.OmitHeaders);
+
+        await SaveAsync(saved, CollectionRequestContent.Of(request));
+        Assert.Equal(original, await File.ReadAllTextAsync(path, Token));
     }
 
     [Fact]

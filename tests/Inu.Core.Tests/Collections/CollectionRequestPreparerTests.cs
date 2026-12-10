@@ -279,4 +279,122 @@ public sealed class CollectionRequestPreparerTests(ServerFixture fixture)
         Assert.Equal(["Host", "Accept", "user-agent", "Accept", "Content-Length"], prepared.Headers.Select(h => h.Name));
         Assert.Equal([("Host", "api.test"), ("Accept", "*/*"), ("user-agent", "mine")], prepared.ToRequestSpec().Headers.Select(h => (h.Name, h.Value)));
     }
+
+    /// <summary>A request with Bruno's <c>settings.omitHeaders</c>, written as Bruno's YAML writer writes the list.</summary>
+    private static string Omitting(string url, string extra, params string[] names) =>
+        Request(url, extra) + "\nsettings:\n  encodeUrl: true\n  timeout: 0\n  omitHeaders:\n" + string.Concat(names.Select(n => $"    - {n}\n"));
+
+    [Fact]
+    public async Task Default_headers_omitHeaders_names_are_unticked_rows_left_off_the_wire_and_a_note_names_the_setting()
+    {
+        var url = fixture.Server.Url("/echo");
+        var collection = await CollectionAsync(
+            ("opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: c\n"),
+            // Names Bruno leaves out whatever their case, and ones INU never sends (Accept-Encoding,
+            // Connection) or never leaves out (Host), or that aren't there at all.
+            ("get.yml", Omitting(url, "", "user-agent", "ACCEPT", "Accept-Encoding", "Connection", "Host", "X-Not-There")));
+
+        var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, Find(collection, "get.yml"), new PhysicalFileSystem(), Token)).Request!;
+
+        Assert.Equal(
+            [
+                new PreparedHeader("Host", $"127.0.0.1:{fixture.Server.HttpPort}", true, PreparedHeaderRole.Host),
+                new PreparedHeader("User-Agent", RequestDefaults.UserAgent, false, PreparedHeaderRole.Default),
+                new PreparedHeader("Accept", "*/*", false, PreparedHeaderRole.Default),
+                new PreparedHeader("Content-Length", "0", true, PreparedHeaderRole.ContentLength),
+            ],
+            prepared.Headers);
+        Assert.Equal(
+            ["User-Agent and Accept aren't sent: the request's omitHeaders setting leaves them out, as Bruno does. Add a header of the request's own with either name to send it."],
+            prepared.Notes);
+
+        var result = await Send.Async(prepared.ToRequestSpec(), prepared.Options);
+        Assert.Equal($"POST /echo HTTP/1.1\r\nHost: 127.0.0.1:{fixture.Server.HttpPort}\r\n\r\n", result.BodyText());
+    }
+
+    [Fact]
+    public async Task A_header_the_request_or_a_folder_sets_and_Brunos_body_Content_Type_are_sent_whatever_omitHeaders_says()
+    {
+        var url = fixture.Server.Url("/echo");
+        var collection = await CollectionAsync(
+            ("opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: c\n"),
+            ("api/folder.yml", "info:\n  name: API\n  type: folder\nrequest:\n  headers:\n    - name: accept\n      value: application/json\n"),
+            ("api/post.yml", Omitting(url, "  headers:\n    - name: User-Agent\n      value: mine\n  body:\n    type: json\n    data: '{\"a\":1}'\n", "User-Agent", "Accept", "Content-Type")));
+
+        var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, Find(collection, "post.yml"), new PhysicalFileSystem(), Token)).Request!;
+
+        Assert.All(prepared.Headers, h => Assert.True(h.Enabled, h.Name));
+        Assert.Empty(prepared.Notes);
+        var echoed = (await Send.Async(prepared.ToRequestSpec(), prepared.Options)).BodyText();
+        Assert.Equal(
+            $"POST /echo HTTP/1.1\r\nHost: 127.0.0.1:{fixture.Server.HttpPort}\r\naccept: application/json\r\nUser-Agent: mine\r\nContent-Length: 7\r\nContent-Type: application/json\r\n\r\n{{\"a\":1}}",
+            echoed);
+    }
+
+    [Fact]
+    public async Task A_default_whose_own_header_is_turned_off_is_still_left_out_as_Bruno_counts_only_headers_it_sends()
+    {
+        var collection = await CollectionAsync(
+            ("opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: c\n"),
+            ("r.yml", Omitting("http://api.test/x", "  headers:\n    - name: User-Agent\n      value: mine\n      disabled: true\n", "User-Agent")));
+
+        var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, Find(collection, "r.yml"), new PhysicalFileSystem(), Token)).Request!;
+
+        Assert.Equal([("Host", "api.test"), ("Accept", "*/*")], prepared.ToRequestSpec().Headers.Select(h => (h.Name, h.Value)));
+        Assert.Equal(["User-Agent", "User-Agent"], prepared.Headers.Where(h => !h.Enabled).Select(h => h.Name));
+        Assert.Single(prepared.Notes);
+    }
+
+    [Fact]
+    public async Task Content_Length_listed_in_omitHeaders_is_still_sent_with_a_body_and_a_note_says_why()
+    {
+        var collection = await CollectionAsync(
+            ("opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: c\n"),
+            ("body.yml", Omitting("http://api.test/x", "  body:\n    type: text\n    data: hello\n", "content-length")),
+            ("none.yml", Omitting("http://api.test/x", "", "content-length")));
+
+        var withBody = (await CollectionRequestPreparer.PrepareAsync(collection, Find(collection, "body.yml"), new PhysicalFileSystem(), Token)).Request!;
+        Assert.Contains(new PreparedHeader("Content-Length", "5", true, PreparedHeaderRole.ContentLength), withBody.Headers);
+        Assert.Equal(
+            ["The request's omitHeaders setting lists content-length, which INU sends anyway: it tells the server where the body ends. Bruno would leave it out."],
+            withBody.Notes);
+
+        // Without a body there is no Content-Length to leave out, so nothing differs from Bruno.
+        var without = (await CollectionRequestPreparer.PrepareAsync(collection, Find(collection, "none.yml"), new PhysicalFileSystem(), Token)).Request!;
+        Assert.DoesNotContain(without.ToRequestSpec().Headers, h => h.Name == "Content-Length");
+        Assert.Empty(without.Notes);
+    }
+
+    [Fact]
+    public async Task Only_the_requests_own_omitHeaders_counts_as_in_Brunos_runner()
+    {
+        var collection = await CollectionAsync(
+            ("opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: c\n"),
+            ("api/folder.yml", "info:\n  name: API\n  type: folder\nsettings:\n  omitHeaders:\n    - User-Agent\n"),
+            ("api/r.yml", Request("http://api.test/x", "", method: "GET")));
+
+        var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, Find(collection, "r.yml"), new PhysicalFileSystem(), Token)).Request!;
+
+        Assert.All(prepared.Headers, h => Assert.True(h.Enabled, h.Name));
+        Assert.Empty(prepared.Notes);
+    }
+
+    [Fact]
+    public async Task The_read_only_rows_show_a_left_out_default_as_not_sent_and_follow_a_header_of_the_requests_own()
+    {
+        var collection = await CollectionAsync(
+            ("opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: c\nrequest:\n  headers:\n    - name: X-Off\n      value: x\n      disabled: true\n"),
+            ("r.yml", Omitting("http://api.test/x", "", "User-Agent")));
+        var request = Find(collection, "r.yml");
+
+        var rows = CollectionRequestPreparer.InheritedHeaders(collection, request);
+        Assert.Equal(
+            [("Host", true, false), ("User-Agent", false, true), ("Accept", true, false), ("X-Off", false, true), ("Content-Length", true, false)],
+            rows.Select(r => (r.Name, r.Enabled, r.NotSent)));
+
+        // A User-Agent of the request's own is sent, so INU's default isn't shown at all.
+        var own = request.WithContent(CollectionRequestContent.Of(request) with { Headers = [new CollectionHeader("User-Agent", "mine", true)] });
+        Assert.Equal(["Host", "Accept", "X-Off", "Content-Length"], CollectionRequestPreparer.InheritedHeaders(collection, own).Select(r => r.Name));
+        Assert.Equal(["User-Agent"], own.OmitHeaders);
+    }
 }
