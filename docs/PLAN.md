@@ -159,7 +159,7 @@ The CLI and the GUI ship as separate executables.
 ### 4.6 Variables and environments
 
 - **Syntax:** `{{name}}` substitution in the URL, headers, query, body, and auth fields, in both the GUI and `inu run`. `inu send` takes literal values. Shell variables already cover substitution there, and adding a second templating layer to curl-style arguments would surprise people.
-- **Resolution order:** request variables, then folder, then collection, then environment, then global.
+- **Resolution order:** request variables, then folder, then environment, then collection, then global. *Amended by the maintainer (decision 125):* Bruno's order, so an environment overrides a collection's default and a collection sends the same request from INU and Bruno. Global variables are INU's own, kept in its database and shared by both front ends (decision 126).
 - **Undefined variables:** highlighted before sending, and sending warns about them.
 - **Cycles:** detected and reported, never looped.
 - **Secret variables:** stored in the OS secret store (Keychain on macOS, DPAPI on Windows). They are never written into `.bru` files. A request they resolve into is saved to history as sent, like any other (decision 51). *Amended by the maintainer (decisions 100, 101):* the MVP has no secret store. Secret values are kept in plain text in INU's database, and M10 may write them into collection files: functionality first, hardening later.
