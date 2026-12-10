@@ -48,6 +48,9 @@ internal sealed record BruPair(string Key, string Value, IReadOnlyList<string>? 
 
     public int ValueOffset { get; init; }
 
+    /// <summary>The names of the <c>@annotation</c> lines above it, in order: <c>number</c> for <c>@number</c>.</summary>
+    public IReadOnlyList<string> Annotations { get; init; } = [];
+
     /// <summary>The value as JavaScript's <c>String()</c> makes it: a list's items joined with commas.</summary>
     public string Text => List is null ? Value : string.Join(',', List);
 }
@@ -297,14 +300,17 @@ internal sealed class BruParser
         var start = _pos;
         SkipSt();
         var annotationsStart = _pos;
+        List<string>? annotations = null;
         while (true)
         {
             var save = _pos;
-            if (!TryAnnotationEntry())
+            if (!TryAnnotationEntry(out var annotation))
             {
                 _pos = save;
                 break;
             }
+
+            (annotations ??= []).Add(annotation);
         }
 
         SkipSt();
@@ -372,7 +378,7 @@ internal sealed class BruParser
         SkipSt();
         var (line, column) = Position(keyStart);
         var (valueLine, valueColumn) = Position(valueStart);
-        pair = new BruPair(key, value, list, keyStart, end, line, column, valueLine, valueColumn) { Start = annotationsStart, ValueOffset = valueStart };
+        pair = new BruPair(key, value, list, keyStart, end, line, column, valueLine, valueColumn) { Start = annotationsStart, ValueOffset = valueStart, Annotations = annotations ?? [] };
         return true;
     }
 
@@ -566,10 +572,11 @@ internal sealed class BruParser
 
     /// <summary>
     /// <c>annotationentry = st* annotation ~":" st* nl</c>, an <c>@name(arg)</c> line above a pair
-    /// (Bruno keeps it as the pair's description; INU only needs to step over it).
+    /// (Bruno keeps it as the pair's description, or a variable's type, decision 123).
     /// </summary>
-    private bool TryAnnotationEntry()
+    private bool TryAnnotationEntry(out string name)
     {
+        name = "";
         SkipSt();
         if (AtEnd || Current != '@')
         {
@@ -588,6 +595,8 @@ internal sealed class BruParser
         {
             return false;
         }
+
+        name = _s[nameStart.._pos];
 
         // annotationargs?: "(" annotationargscontents ")", the first alternative that matches taken.
         var save = _pos;

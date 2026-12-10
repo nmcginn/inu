@@ -86,6 +86,12 @@ internal sealed class SendArguments
 
     public bool Help { get; set; }
 
+    /// <summary>Whether <c>-m</c> was given, <c>-m 0</c> (no limit) included.</summary>
+    public bool MaxTimeGiven { get; set; }
+
+    /// <summary>The command these are for, as messages name it.</summary>
+    public string Command { get; init; } = "inu send";
+
     /// <summary>
     /// Sorts argv the way curl does: options and the URL in any order, short switches bundled
     /// (<c>-fL</c>), a short option's value attached or separate (<c>-XPOST</c>, <c>-X POST</c>), a
@@ -95,9 +101,22 @@ internal sealed class SendArguments
     public static bool TryParse(
         IReadOnlyList<string> args,
         [NotNullWhen(true)] out SendArguments? parsed,
+        [NotNullWhen(false)] out string? error) =>
+        TryParse(args, forRun: false, out parsed, out error);
+
+    /// <summary>
+    /// As <see cref="TryParse(IReadOnlyList{string}, out SendArguments?, out string?)"/>, for <c>inu run</c>
+    /// when <paramref name="forRun"/> is set: the one argument that isn't an option is the request
+    /// file (in <see cref="Url"/>), and messages say so.
+    /// </summary>
+    public static bool TryParse(
+        IReadOnlyList<string> args,
+        bool forRun,
+        [NotNullWhen(true)] out SendArguments? parsed,
         [NotNullWhen(false)] out string? error)
     {
-        var result = new SendArguments();
+        ArgumentNullException.ThrowIfNull(args);
+        var result = new SendArguments { Command = forRun ? "inu run" : "inu send" };
         parsed = null;
 
         for (var i = 0; i < args.Count; i++)
@@ -196,7 +215,9 @@ internal sealed class SendArguments
                     return false;
                 }
 
-                error = $"inu send takes one URL, but got two: '{result.Url}' and '{arg}'. Quote an argument that contains spaces, or send them one at a time.";
+                error = forRun
+                    ? $"inu run sends one request file, but got two: '{result.Url}' and '{arg}'. Quote a path that contains spaces, or run them one at a time."
+                    : $"inu send takes one URL, but got two: '{result.Url}' and '{arg}'. Quote an argument that contains spaces, or send them one at a time.";
                 return false;
             }
 
@@ -212,7 +233,9 @@ internal sealed class SendArguments
 
         if (result.Url is null)
         {
-            error = "inu send needs a URL, for example: inu send https://api.example.com/health";
+            error = forRun
+                ? "inu run needs a request file from a Bruno collection, for example: inu run api/users/get-user.yml --env local"
+                : "inu send needs a URL, for example: inu send https://api.example.com/health";
             return false;
         }
 
@@ -259,7 +282,7 @@ internal sealed class SendArguments
             case SendOption.Output:
                 if (OutputPath is not null)
                 {
-                    error = $"{spelled} was given twice ('{OutputPath}' and '{value}'). inu send writes one body; keep one.";
+                    error = $"{spelled} was given twice ('{OutputPath}' and '{value}'). {Command} writes one body; keep one.";
                     return false;
                 }
 
@@ -317,6 +340,7 @@ internal sealed class SendArguments
         }
 
         TimeoutMs = seconds == 0 ? null : (int)Math.Max(1, Math.Ceiling(seconds * 1000));
+        MaxTimeGiven = true;
         error = null;
         return true;
     }

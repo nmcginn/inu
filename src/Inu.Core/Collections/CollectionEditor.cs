@@ -429,6 +429,7 @@ public static class CollectionEditor
             && after.Auth == before.Auth
             && after.HasScripts == before.HasScripts
             && after.HasVariables == before.HasVariables
+            && after.Variables.SequenceEqual(before.Variables)
             && after.HasAssertions == before.HasAssertions
             && after.Docs == before.Docs
             && after.File.UnknownBlocks.Select(Unknown).SequenceEqual(before.File.UnknownBlocks.Select(Unknown));

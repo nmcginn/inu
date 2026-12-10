@@ -130,6 +130,9 @@ public sealed class CollectionSnapshot
 public sealed record CollectionDefaults(IReadOnlyList<CollectionHeader> Headers, CollectionAuth? Auth, bool HasScripts, bool HasVariables)
 {
     public static CollectionDefaults None { get; } = new([], null, false, false);
+
+    /// <summary>The pre-request variables set at this level, in file order, disabled ones included (decision 123).</summary>
+    public IReadOnlyList<CollectionVariable> Variables { get; init; } = [];
 }
 
 /// <summary>A folder or request in a collection's tree.</summary>
@@ -232,6 +235,9 @@ public sealed class CollectionRequest : CollectionItem
     /// <summary>Request variables or post-response actions.</summary>
     public bool HasVariables { get; init; }
 
+    /// <summary>The request's own pre-request variables, in file order, disabled ones included (decision 123).</summary>
+    public IReadOnlyList<CollectionVariable> Variables { get; init; } = [];
+
     public bool HasAssertions { get; init; }
 
     public string? Docs { get; init; }
@@ -262,6 +268,7 @@ public sealed class CollectionRequest : CollectionItem
             OmitHeaders = OmitHeaders,
             HasScripts = HasScripts,
             HasVariables = HasVariables,
+            Variables = Variables,
             HasAssertions = HasAssertions,
             Docs = Docs,
             File = File,
@@ -289,6 +296,7 @@ public sealed class CollectionRequest : CollectionItem
         OmitHeaders = OmitHeaders,
         HasScripts = HasScripts,
         HasVariables = HasVariables,
+        Variables = Variables,
         HasAssertions = HasAssertions,
         Docs = Docs,
         File = File,
@@ -340,6 +348,29 @@ public sealed class CollectionFile
 public sealed record UnknownBlock(string KeyPath, int Line, string Text);
 
 public sealed record CollectionHeader(string Name, string Value, bool Enabled);
+
+/// <summary>
+/// What a variable's value is to Bruno: text, or one of the types a file can give it (YAML's
+/// <c>value: {type, data}</c>, a <c>.bru</c> file's <c>@number</c> annotation), which Bruno turns into
+/// a JavaScript number, boolean, or object before it fills a <c>{{name}}</c> in (decision 123).
+/// </summary>
+public enum VariableType
+{
+    /// <summary>Bruno's <c>string</c>: the value as written.</summary>
+    Text,
+    Number,
+    Boolean,
+
+    /// <summary>Bruno's <c>object</c>: JSON, an object or array once parsed.</summary>
+    Json,
+}
+
+/// <summary>
+/// A variable as a collection, folder, request, or environment file sets it: its name, its value as
+/// written (the data of a typed value), and whether it's on.
+/// </summary>
+/// <param name="Secret">An environment's secret, whose value Bruno keeps outside the file.</param>
+public sealed record CollectionVariable(string Name, string Value, bool Enabled, VariableType Type = VariableType.Text, bool Secret = false);
 
 public enum CollectionParamKind
 {

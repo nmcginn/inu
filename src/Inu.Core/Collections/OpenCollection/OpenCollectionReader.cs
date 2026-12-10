@@ -42,6 +42,50 @@ internal sealed class OpenCollectionReader
     public static (CollectionSettings? Collection, CollectionFileError? Error) ReadCollection(string path, string text) =>
         Read(path, text, (reader, root) => reader.CollectionFile(root));
 
+    /// <summary>An environment file under <c>environments/</c>, as filestore's <c>parseEnvironment</c> reads it (decision 123).</summary>
+    public static (CollectionEnvironment? Environment, CollectionFileError? Error) ReadEnvironment(string path, string text) =>
+        Read(path, text, (reader, root) => reader.Environment(root));
+
+    private CollectionEnvironment Environment(YamlMapping root)
+    {
+        // validatedEnvironmentExtendsFrom: a name, or a list of names, each trimmed and one a file
+        // could have; anything else is no parent at all.
+        string? extends = null;
+        IReadOnlyList<string>? extendsList = null;
+        switch (root["extends"])
+        {
+            case YamlScalar { IsNull: false } single when single.IsString:
+                extends = CollectionEnvironments.ValidName(single.Value);
+                break;
+            case YamlSequence { Items.Count: > 0 } list:
+                var names = list.Items.Select(i => i is YamlScalar { IsNull: false } item && item.IsString ? CollectionEnvironments.ValidName(item.Value) : null).ToList();
+                extendsList = names.All(n => n is not null) ? [.. names.Select(n => n!)] : null;
+                break;
+        }
+
+        string? secretsType = null;
+        var secretNames = new List<string>();
+        if (root["externalSecrets"] is YamlMapping external && external["type"] is YamlScalar { IsNull: false } typeScalar)
+        {
+            secretsType = typeScalar.AsBrunoString();
+            if (external["variables"] is YamlSequence secrets)
+            {
+                secretNames.AddRange(secrets.Items.OfType<YamlMapping>().Select(m => m["name"] is YamlScalar { IsNull: false } n ? n.AsBrunoString() ?? "" : "").Where(n => n.Length > 0));
+            }
+        }
+
+        return new CollectionEnvironment(
+            System.IO.Path.GetFileNameWithoutExtension(_path),
+            _path,
+            Variables(root["variables"], "variables"))
+        {
+            Extends = extends,
+            ExtendsList = extendsList,
+            ExternalSecretsType = secretsType,
+            ExternalSecretNames = secretNames,
+        };
+    }
+
     private static (T? Value, CollectionFileError? Error) Read<T>(string path, string text, Func<OpenCollectionReader, YamlMapping, T> read)
         where T : class
     {
@@ -141,6 +185,7 @@ internal sealed class OpenCollectionReader
             OmitHeaders = sendable ? OmitHeaders(settings) : [],
             HasScripts = NonEmpty(runtime?["scripts"]),
             HasVariables = NonEmpty(runtime?["variables"]) || NonEmpty(runtime?["actions"]),
+            Variables = Variables(runtime?["variables"], "runtime.variables"),
             HasAssertions = NonEmpty(runtime?["assertions"]),
             Docs = root["docs"] is YamlScalar { IsNull: false } docs ? docs.AsBrunoString() : null,
             File = File(),
@@ -189,8 +234,56 @@ internal sealed class OpenCollectionReader
             Headers(request["headers"], at + "headers"),
             auth,
             NonEmpty(request["scripts"]),
-            NonEmpty(request["variables"]) || NonEmpty(request["actions"]));
+            NonEmpty(request["variables"]) || NonEmpty(request["actions"]))
+        {
+            Variables = Variables(request["variables"], at + "variables"),
+        };
     }
+
+    /// <summary>
+    /// Pre-request variables as filestore's <c>toBrunoVariables</c> reads them: a name, and a value
+    /// that is text or a typed <c>{type, data}</c> (decision 123). Also an environment's variables,
+    /// whose <c>secret: true</c> items have no value Bruno reads.
+    /// </summary>
+    internal static List<CollectionVariable> Variables(YamlNode? node, string at)
+    {
+        var variables = new List<CollectionVariable>();
+        foreach (var entry in Entries(node, at, "a variable, with name: and value:"))
+        {
+            var name = OptionalString(entry, "name") ?? "";
+            var enabled = !IsTrue(entry["disabled"]);
+            if (IsTrue(entry["secret"]))
+            {
+                // toBrunoEnvironmentVariables: a secret's value is never read from the file.
+                variables.Add(new CollectionVariable(name, "", enabled, TypeOf(OptionalString(entry, "type")), Secret: true));
+                continue;
+            }
+
+            switch (entry["value"])
+            {
+                case YamlMapping typed when typed["type"] is not null && typed["data"] is not null:
+                    var data = typed["data"] is YamlScalar scalar ? scalar.AsBrunoString() ?? "" : throw new SchemaException(typed["data"]!, $"{at}: a typed value's data should be a single value.");
+                    variables.Add(new CollectionVariable(name, data, enabled, TypeOf(OptionalString(typed, "type"))));
+                    break;
+                case null or YamlScalar:
+                    variables.Add(new CollectionVariable(name, OptionalString(entry, "value") ?? "", enabled));
+                    break;
+                case var other:
+                    throw new SchemaException(other, $"{at}: a variable's value should be a single value, or a typed value with type: and data:.");
+            }
+        }
+
+        return variables;
+    }
+
+    /// <summary>A type Bruno knows; anything else is text, as <c>isBrunoVariableDataType</c> leaves it.</summary>
+    internal static VariableType TypeOf(string? type) => type switch
+    {
+        "number" => VariableType.Number,
+        "boolean" => VariableType.Boolean,
+        "object" => VariableType.Json,
+        _ => VariableType.Text,
+    };
 
     private static List<CollectionHeader> Headers(YamlNode? node, string at)
     {

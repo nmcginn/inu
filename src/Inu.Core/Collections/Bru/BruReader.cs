@@ -40,6 +40,7 @@ internal static partial class BruReader
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
         var settings = new Dictionary<string, object>(StringComparer.Ordinal);
         var hasVariables = false;
+        var variables = new List<CollectionVariable>();
         var hasAssertions = false;
         var hasScripts = false;
         foreach (var block in document.Blocks)
@@ -106,6 +107,11 @@ internal static partial class BruReader
                     break;
                 case "vars:pre-request" or "vars:post-response":
                     hasVariables |= block.Pairs.Count > 0;
+                    if (block.Name == "vars:pre-request")
+                    {
+                        variables.AddRange(block.Pairs.Select(Variable));
+                    }
+
                     break;
                 case "assert":
                     hasAssertions |= block.Pairs.Count > 0;
@@ -183,6 +189,7 @@ internal static partial class BruReader
             OmitHeaders = sendable && settings.GetValueOrDefault("omitHeaders") is List<string> omit ? omit : [],
             HasScripts = hasScripts,
             HasVariables = hasVariables,
+            Variables = variables,
             HasAssertions = hasAssertions,
             Docs = texts.TryGetValue("docs", out var docs) ? docs : null,
             File = new CollectionFile { Path = path, Source = text, UnknownBlocks = [.. unknown.OrderBy(u => u.Line)] },
@@ -231,6 +238,7 @@ internal static partial class BruReader
         CollectionAuth? auth = null;
         var hasScripts = false;
         var hasVariables = false;
+        var variables = new List<CollectionVariable>();
         foreach (var block in document.Blocks)
         {
             switch (block.Name)
@@ -255,6 +263,11 @@ internal static partial class BruReader
                     break;
                 case "vars:pre-request" or "vars:post-response":
                     hasVariables |= block.Pairs.Count > 0;
+                    if (block.Name == "vars:pre-request")
+                    {
+                        variables.AddRange(block.Pairs.Select(Variable));
+                    }
+
                     break;
                 case "script:pre-request" or "script:post-response" or "tests":
                     hasScripts |= block.Text.Length > 0;
@@ -266,7 +279,7 @@ internal static partial class BruReader
         }
 
         var file = new CollectionFile { Path = path, Source = text, UnknownBlocks = [.. unknown.OrderBy(u => u.Line)] };
-        return ((new CollectionDefaults(headers, auth, hasScripts, hasVariables), meta, file), null);
+        return ((new CollectionDefaults(headers, auth, hasScripts, hasVariables) { Variables = variables }, meta, file), null);
     }
 
     /// <summary>
@@ -347,6 +360,39 @@ internal static partial class BruReader
     }
 
     /// <summary>A name with a leading <c>~</c> is a disabled row, as Bruno's <c>mapPairListToKeyValPairs</c> reads it.</summary>
+    /// <summary>
+    /// A <c>vars:pre-request</c> pair as bruToJson's <c>varsreq</c> reads it: <c>~</c> turns it off,
+    /// then an <c>@</c> marks it local (a name Bruno doesn't persist, filled in all the same), and the
+    /// last <c>@string</c>, <c>@number</c>, <c>@boolean</c>, or <c>@object</c> above it is its type (decision 123).
+    /// </summary>
+    internal static CollectionVariable Variable(BruPair pair)
+    {
+        var (name, enabled) = Enabled(pair.Key);
+        if (name.StartsWith('@'))
+        {
+            name = name[1..];
+        }
+
+        return new CollectionVariable(name, pair.Text, enabled, TypeOf(pair.Annotations));
+    }
+
+    /// <summary><c>extractTypedAnnotations</c>: the last annotation naming a type Bruno knows.</summary>
+    internal static VariableType TypeOf(IReadOnlyList<string> annotations)
+    {
+        for (var i = annotations.Count - 1; i >= 0; i--)
+        {
+            switch (annotations[i])
+            {
+                case "string": return VariableType.Text;
+                case "number": return VariableType.Number;
+                case "boolean": return VariableType.Boolean;
+                case "object": return VariableType.Json;
+            }
+        }
+
+        return VariableType.Text;
+    }
+
     private static (string Name, bool Enabled) Enabled(string key) =>
         key.StartsWith('~') ? (key[1..], false) : (key, true);
 
