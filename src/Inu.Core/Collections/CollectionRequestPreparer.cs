@@ -623,8 +623,8 @@ public static class CollectionRequestPreparer
         if (undefined.Count > 0)
         {
             var where = sources.Environment is { } environment
-                ? $"the request, its folders, the collection, or the environment '{environment.Name}'"
-                : "the request, its folders, or the collection, and no environment is chosen";
+                ? $"the request, its folders, the environment '{environment.Name}', the collection, or INU's global variables"
+                : "the request, its folders, the collection, or INU's global variables, and no environment is chosen";
             notes.Add($"{References(undefined)} {(undefined.Count == 1 ? "isn't" : "aren't")} set in {where}, so {(undefined.Count == 1 ? "it's" : "they're")} sent as written.");
         }
 
@@ -647,7 +647,7 @@ public static class CollectionRequestPreparer
         if (resolver.EmptySecrets.Count > 0)
         {
             var one = resolver.EmptySecrets.Count == 1;
-            notes.Add($"{References(resolver.EmptySecrets)} {(one ? "is a secret" : "are secrets")} of the environment '{sources.Environment?.Name}', whose {(one ? "value Bruno keeps" : "values Bruno keeps")} outside the file, so {(one ? "it's" : "they're")} sent empty, as Bruno's CLI sends {(one ? "it" : "them")}.");
+            notes.Add($"{References(resolver.EmptySecrets)} {(one ? "is a secret" : "are secrets")} of the environment '{sources.Environment?.Name}' with no value in INU (Bruno keeps secrets' values outside the file), so {(one ? "it's" : "they're")} sent empty. Give {(one ? "it a value" : "them values")} under Variables in INU's window.");
         }
 
         if (sources.Environment is { } chosen)

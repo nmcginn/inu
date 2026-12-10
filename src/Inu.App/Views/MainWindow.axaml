@@ -116,6 +116,8 @@
     <DockPanel Grid.Column="2" Margin="0,8,8,8">
       <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
         <Button Content="New tab" Command="{Binding NewTabCommand}" ToolTip.Tip="New request tab (Ctrl+T)" />
+        <Button x:Name="VariablesButton" Content="Variables" Command="{Binding OpenVariablesCommand}"
+                ToolTip.Tip="INU's global variables, and the secrets of the selected collection tab's environment" />
         <Button x:Name="SettingsButton" Content="Settings">
           <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
@@ -220,6 +222,17 @@
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:SaveToCollectionViewModel">
           <views:SaveToCollectionView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Panel>
+
+  <!-- Variables over the window (decision 127). -->
+  <Panel x:Name="VariablesOverlay" Classes="scrim" IsVisible="{Binding IsVariablesOpen}">
+    <ContentControl Content="{Binding Variables}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:VariablesViewModel">
+          <views:VariablesView />
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>

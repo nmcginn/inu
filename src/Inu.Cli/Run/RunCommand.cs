@@ -1,3 +1,4 @@
+using Inu.Cli.History;
 using Inu.Cli.Send;
 using Inu.Core.Collections;
 using Inu.Core.Http;
@@ -100,12 +101,15 @@ internal static class RunCommand
         }
 
         CollectionRunResult prepared;
+        string? storedWarning;
         try
         {
+            // The same global variables and secrets' values the window fills in (decisions 126, 127).
+            (var stored, storedWarning) = await CliHistory.ReadVariablesAsync(host, cancellationToken).ConfigureAwait(false);
             prepared = await CollectionRun.PrepareAsync(
                 Path.GetFullPath(parsed.Url!, host.WorkingDirectory),
                 environment,
-                new VariableSources { Overrides = overrides, ProcessEnvironment = host.GetEnvironmentVariable },
+                new VariableSources { Overrides = overrides, ProcessEnvironment = host.GetEnvironmentVariable, Stored = stored },
                 host.FileSystem,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -120,6 +124,11 @@ internal static class RunCommand
             return ExitCodes.UsageError;
         }
 
+        if (storedWarning is not null)
+        {
+            Text.Warning(host, storedWarning);
+        }
+
         // Sending warns about everything filled in differently from Bruno, or not at all (PLAN §4.6).
         foreach (var note in request.Notes)
         {
@@ -128,7 +137,7 @@ internal static class RunCommand
 
         if (request.EmptySecrets.Count > 0)
         {
-            Text.Warning(host, $"to send a secret's value, give it for this run: --env-var {request.EmptySecrets[0]}=<value>.");
+            Text.Warning(host, $"or give it for this run with --env-var {request.EmptySecrets[0]}=<value>.");
         }
 
         if (request.UndefinedVariables.Any(v => !v.StartsWith("process.env.", StringComparison.Ordinal)) && environment is null && prepared.Environments.Count > 0)
@@ -169,20 +178,25 @@ internal static class RunCommand
         Sends one request from a Bruno collection, a .yml or .bru file, as INU's
         collection tab sends it, with its {{variables}} filled in as Bruno fills them:
         the request's own, then its folders', then the environment's, then the
-        collection's. {{process.env.NAME}} comes from the collection's .env file,
-        then the environment inu runs in. Prints the response body to stdout, saves
-        the request to history as sent, and exits as 'inu send' does.
+        collection's, then INU's global variables. {{process.env.NAME}} comes from
+        the collection's .env file, then the environment inu runs in. Prints the
+        response body to stdout, saves the request to history as sent, and exits as
+        'inu send' does.
+
+        An environment's secrets, whose values Bruno keeps outside the file, take the
+        values typed for them under Variables in INU's window, as do INU's global
+        variables, which are set there too.
 
         Anything sent differently from Bruno is said on stderr: a variable nothing
         sets (sent as written), variables that refer to each other in a loop, auth
-        and scripts INU doesn't apply yet, and an environment's secrets, whose values
-        Bruno keeps outside the file (sent empty, as Bruno's CLI sends them).
+        and scripts INU doesn't apply yet, and a secret with no value (sent empty).
 
         Variables:
               --env <name>             The collection's environment, from its environments/
-                                       folder. Without it, no environment is used.
-              --env-var <name=value>   Set a variable for this run, over the environment's.
-                                       Repeat it for more. Use it for secrets.
+                                       folder. Without it, no environment is used; the
+                                       one chosen in INU's window isn't.
+              --env-var <name=value>   Set a variable for this run, over the environment's
+                                       and the value kept in INU. Repeat it for more.
 
         Options, as for 'inu send':
           -i, --include                Print each status line and the response headers to stderr.

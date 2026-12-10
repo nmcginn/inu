@@ -16,6 +16,14 @@ public sealed record BodyKindOption(CollectionBodyKind Kind, string Label)
     public override string ToString() => Label;
 }
 
+/// <summary>One choice in a collection tab's environment list: one of the collection's environments, or none.</summary>
+public sealed record EnvironmentChoice(string? Name, string Label)
+{
+    public static EnvironmentChoice None { get; } = new(null, "No environment");
+
+    public override string ToString() => Label;
+}
+
 /// <summary>A parameter row of a collection tab: a query parameter, in step with the URL, or a path parameter's value.</summary>
 public sealed partial class ParamRowViewModel : ObservableObject
 {
@@ -73,6 +81,107 @@ public sealed partial class RequestTabViewModel
     private bool _syncingParams;
 
     private bool _dirtyCheckPosted;
+
+    /// <summary>Set while the environment list is being shown, so showing the chosen one doesn't choose it again.</summary>
+    private bool _showingEnvironments;
+
+    /// <summary>
+    /// The collection's environments, and "No environment" (decision 127). The one chosen applies to
+    /// every tab of the collection, and is kept with INU's settings.
+    /// </summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<EnvironmentChoice> Environments { get; private set; } = [EnvironmentChoice.None];
+
+    [ObservableProperty]
+    public partial EnvironmentChoice? SelectedEnvironment { get; set; }
+
+    partial void OnSelectedEnvironmentChanged(EnvironmentChoice? value)
+    {
+        // A list being replaced clears the selection on its way; only a choice counts.
+        if (!_showingEnvironments && value is not null && IsCollectionRequest)
+        {
+            _host.ChooseEnvironment(this, value.Name);
+        }
+    }
+
+    /// <summary>Lists the collection's environments again, off the UI thread: when the tab opens, its collection is read again, or its list drops down.</summary>
+    public async Task RefreshEnvironmentsAsync()
+    {
+        if (_collection is not { } collection)
+        {
+            return;
+        }
+
+        var (names, chosen) = await _host.EnvironmentsAsync(collection).ConfigureAwait(true);
+        if (_collection is { } now && string.Equals(now.Directory, collection.Directory, StringComparison.Ordinal))
+        {
+            ShowEnvironments(names, chosen);
+        }
+    }
+
+    /// <summary>
+    /// Shows <paramref name="names"/> and selects <paramref name="chosen"/>. An environment chosen
+    /// earlier whose file has gone stays in the list, marked, so the tab says what it's set to.
+    /// </summary>
+    internal void ShowEnvironments(IReadOnlyList<string> names, string? chosen)
+    {
+        List<EnvironmentChoice> choices = [EnvironmentChoice.None, .. names.Select(n => new EnvironmentChoice(n, n))];
+        if (chosen is not null && !names.Contains(chosen, StringComparer.Ordinal))
+        {
+            choices.Add(new EnvironmentChoice(chosen, $"{chosen} (not found)"));
+        }
+
+        _showingEnvironments = true;
+        try
+        {
+            if (!choices.SequenceEqual(Environments))
+            {
+                Environments = choices;
+            }
+
+            SelectedEnvironment = choices.First(c => c.Name == chosen);
+        }
+        finally
+        {
+            _showingEnvironments = false;
+        }
+    }
+
+    /// <summary>
+    /// The notes say what the request, as the tab edits it, is filled in with now: after another
+    /// environment is chosen, or the Variables panel saved. What the file sends is taken again too,
+    /// so a later change outside INU is compared with what it sends with these variables, not the
+    /// ones before. Preparing runs off the UI thread.
+    /// </summary>
+    internal async Task RefreshNotesAsync()
+    {
+        if (_collection is not { } collection || FileRequest is not { } request || !TryBuildContent(out var content, out _))
+        {
+            return;
+        }
+
+        var edited = await _host.PrepareAsync(collection, request.WithContent(content), CancellationToken.None).ConfigureAwait(true);
+        var file = await _host.PrepareAsync(collection, request, CancellationToken.None).ConfigureAwait(true);
+        if (!ReferenceEquals(_collection, collection) || !ReferenceEquals(FileRequest, request))
+        {
+            // The tab took the file again meanwhile, and that prepared what it needs.
+            return;
+        }
+
+        if (edited.Request is { } prepared)
+        {
+            Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
+        }
+
+        if (file.Request is { } opened)
+        {
+            OpenedFrom = opened;
+        }
+    }
+
+    /// <summary>The tab's "Variables…": INU's global variables, and the secrets of the environment chosen for its collection.</summary>
+    [RelayCommand]
+    private void OpenVariables() => _host.OpenVariables(this);
 
     /// <summary>
     /// The request as its file held it when the tab opened, was last saved, or last took in a change
@@ -274,6 +383,7 @@ public sealed partial class RequestTabViewModel
         OnPropertyChanged(nameof(ShowsBodyKinds));
         OnPropertyChanged(nameof(BodyKinds));
         CollectionTaken();
+        UiWork.Start(RefreshEnvironmentsAsync);
     }
 
     private void OnCollectionTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -535,6 +645,7 @@ public sealed partial class RequestTabViewModel
         SaveError = null;
         CollectionTaken();
         FollowEdits();
+        UiWork.Start(RefreshEnvironmentsAsync);
     }
 
     private void TakeNameAndNotes(CollectionRequest request, PreparedRequest prepared)

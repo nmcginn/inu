@@ -195,10 +195,10 @@ public sealed class VariableTests
         Assert.Equal("[{{inner}}]", Header(withoutEnvironment, "X-Nested"));
         Assert.Equal(["missing", " off ", "disabled", "inner"], withoutEnvironment.UndefinedVariables);
         Assert.Equal(
-            ["{{missing}}, {{ off }}, {{disabled}}, and {{inner}} aren't set in the request, its folders, or the collection, and no environment is chosen, so they're sent as written."],
+            ["{{missing}}, {{ off }}, {{disabled}}, and {{inner}} aren't set in the request, its folders, the collection, or INU's global variables, and no environment is chosen, so they're sent as written."],
             withoutEnvironment.Notes);
         Assert.Equal(
-            ["{{missing}}, {{ off }}, {{disabled}}, and {{inner}} aren't set in the request, its folders, the collection, or the environment 'local', so they're sent as written."],
+            ["{{missing}}, {{ off }}, {{disabled}}, and {{inner}} aren't set in the request, its folders, the environment 'local', the collection, or INU's global variables, so they're sent as written."],
             withEnvironment.Notes);
     }
 
@@ -229,7 +229,7 @@ public sealed class VariableTests
 
         Assert.Equal("Bearer ", Header(empty, "Authorization"));
         Assert.Equal(["token"], empty.EmptySecrets);
-        Assert.Equal(["{{token}} is a secret of the environment 'prod', whose value Bruno keeps outside the file, so it's sent empty, as Bruno's CLI sends it."], empty.Notes);
+        Assert.Equal(["{{token}} is a secret of the environment 'prod' with no value in INU (Bruno keeps secrets' values outside the file), so it's sent empty. Give it a value under Variables in INU's window."], empty.Notes);
         Assert.Equal("Bearer s3cr3t", Header(given, "Authorization"));
         Assert.Empty(given.EmptySecrets);
         Assert.Empty(given.Notes);
@@ -494,5 +494,102 @@ public sealed class VariableTests
         Assert.Equal("http://localhost:8080/users?notify=true", fromYaml.Url);
         Assert.True(fromYaml.SendsSameAs(fromBru));
         Assert.Empty(fromYaml.UndefinedVariables);
+    }
+
+    private static StoredVariables Globals(params CollectionVariable[] globals) => new() { Globals = globals };
+
+    [Theory]
+    // Decisions 125 and 126: INU's global variables are the lowest scope, below the collection.
+    [InlineData(true, true, "environment")]
+    [InlineData(true, false, "collection")]
+    [InlineData(false, true, "environment")]
+    [InlineData(false, false, "global")]
+    public async Task A_global_variable_is_filled_in_below_the_collection_and_the_environment_and_above_nothing(bool inCollection, bool inEnvironment, string expected)
+    {
+        var collection = await CollectionAsync(
+            ("opencollection.yml", Root + (inCollection ? "request:\n" + Vars("  ", ("who", "collection")) : "")),
+            ("environments/local.yml", inEnvironment ? Env(("who", "environment")) : Env()),
+            ("r.yml", Request("http://h.test/{{who}}/{{only}}/{{off}}")));
+        var sources = new VariableSources
+        {
+            Stored = Globals(new CollectionVariable("who", "global", true), new CollectionVariable("only", "g-only", true), new CollectionVariable("off", "never", false)),
+        };
+
+        var prepared = await PrepareAsync(collection, "r.yml", "local", sources);
+
+        Assert.Equal($"http://h.test/{expected}/g-only/{{{{off}}}}", prepared.Url);
+        Assert.Equal(["off"], prepared.UndefinedVariables);
+    }
+
+    [Fact]
+    public async Task A_global_variable_can_refer_to_a_collection_s_and_a_later_global_of_the_same_name_wins()
+    {
+        var collection = await CollectionAsync(
+            ("opencollection.yml", Root + "request:\n" + Vars("  ", ("host", "h.test"))),
+            ("r.yml", Request("{{base}}/{{v}}")));
+        var sources = new VariableSources { Stored = Globals(new CollectionVariable("base", "http://{{host}}", true), new CollectionVariable("v", "first", true), new CollectionVariable("v", "second", true)) };
+
+        Assert.Equal("http://h.test/second", (await PrepareAsync(collection, "r.yml", sources: sources)).Url);
+    }
+
+    [Fact]
+    public async Task An_environment_s_secret_takes_the_value_typed_in_INU_for_that_collection_and_environment_and_a_value_given_for_the_run_replaces_it()
+    {
+        var collection = await CollectionAsync(
+            ("opencollection.yml", Root),
+            ("environments/prod.yml", "name: prod\nvariables:\n  - name: user\n    value: ada\n  - secret: true\n    name: token\n"),
+            ("environments/staging.yml", "name: staging\nvariables:\n  - secret: true\n    name: token\n"),
+            ("r.yml", Request("http://h.test/{{user}}", "  headers:\n    - name: Authorization\n      value: \"Bearer {{token}}\"\n")));
+        var stored = StoredVariables.None
+            .WithSecrets(collection.Directory + Path.DirectorySeparatorChar, "prod", [new("token", "typed-in-inu"), new("user", "not a secret, not used")])
+            .WithSecrets("/another/collection", "staging", [new("token", "other collection's")]);
+
+        var typed = await PrepareAsync(collection, "r.yml", "prod", new VariableSources { Stored = stored });
+        var overridden = await PrepareAsync(collection, "r.yml", "prod", new VariableSources { Stored = stored, Overrides = [new("token", "for-this-run")] });
+        var otherEnvironment = await PrepareAsync(collection, "r.yml", "staging", new VariableSources { Stored = stored });
+
+        Assert.Equal("Bearer typed-in-inu", Header(typed, "Authorization"));
+        // Only a secret takes a value kept in INU: the file's plain variables are the file's.
+        Assert.Equal("http://h.test/ada", typed.Url);
+        Assert.Empty(typed.EmptySecrets);
+        Assert.Empty(typed.Notes);
+        Assert.Equal("Bearer for-this-run", Header(overridden, "Authorization"));
+        Assert.Equal("Bearer ", Header(otherEnvironment, "Authorization"));
+        Assert.Equal(["token"], otherEnvironment.EmptySecrets);
+    }
+
+    [Fact]
+    public async Task A_secret_global_with_no_value_is_sent_empty_without_being_called_an_environment_s_secret()
+    {
+        var collection = await CollectionAsync(("opencollection.yml", Root), ("r.yml", Request("http://h.test/x?k={{apiKey}}")));
+
+        var prepared = await PrepareAsync(collection, "r.yml", sources: new VariableSources { Stored = Globals(new CollectionVariable("apiKey", "", true, Secret: true)) });
+
+        Assert.Equal("http://h.test/x?k=", prepared.Url);
+        Assert.Empty(prepared.EmptySecrets);
+        Assert.Empty(prepared.Notes);
+    }
+
+    [Fact]
+    public void Secrets_values_are_found_by_the_collection_s_folder_as_written_or_failing_that_by_the_one_that_matches_it_ignoring_case()
+    {
+        var stored = StoredVariables.None
+            .WithSecrets("/work/API", "local", [new("token", "upper")])
+            .WithSecrets("/work/api", "local", [new("token", "lower")])
+            .WithSecrets("/work/Other/", "local", [new("token", "other")]);
+
+        Assert.Equal("upper", stored.SecretsFor("/work/API", "local")["token"]);
+        Assert.Equal("lower", stored.SecretsFor("/work/api", "local")["token"]);
+        // Two that match ignoring case: neither is guessed at.
+        Assert.Empty(stored.SecretsFor("/work/Api", "local"));
+        Assert.Equal("other", stored.SecretsFor("/work/other", "local")["token"]);
+        Assert.Empty(stored.SecretsFor("/work/API", "Local"));
+
+        // Saving replaces only what was kept for exactly that folder; saving none removes the entry.
+        var replaced = stored.WithSecrets("/work/Other/", "local", [new("token", "again"), new("blank", "")]);
+        Assert.Equal(3, replaced.Secrets.Count);
+        Assert.Equal(new Dictionary<string, string> { ["token"] = "again" }, replaced.SecretsFor("/work/other", "local"));
+        Assert.Equal("lower", replaced.WithSecrets("/work/API", "local", [new("token", "")]).SecretsFor("/work/api", "local")["token"]);
+        Assert.Equal(2, replaced.WithSecrets("/work/API", "local", [new("token", "")]).Secrets.Count);
     }
 }

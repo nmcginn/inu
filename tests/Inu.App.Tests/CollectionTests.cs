@@ -161,7 +161,7 @@ public sealed class CollectionTests(ServerFixture fixture)
         Assert.Equal(Encoding.UTF8.GetString(direct.Response!.Body.ReadAll().Span), sent);
         Assert.StartsWith("GET /echo/folder/7?q={{missing}} HTTP/1.1\r\n", sent, StringComparison.Ordinal);
         Assert.Contains("\r\nX-Id: 7\r\n", sent, StringComparison.Ordinal);
-        Assert.Contains("{{missing}} isn't set in the request, its folders, or the collection", tab.Notes, StringComparison.Ordinal);
+        Assert.Contains("{{missing}} isn't set in the request, its folders, the collection, or INU's global variables", tab.Notes, StringComparison.Ordinal);
 
         // The tab still shows the request as its file holds it, references and all (decision 105).
         Assert.Equal("{{base}}/{{who}}/{{id}}?q={{missing}}", tab.Url);

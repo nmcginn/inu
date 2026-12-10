@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Inu.Core.Collections;
 using Inu.Core.Http;
 using Inu.Core.Settings;
 
@@ -116,6 +117,15 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
     /// <summary>The collection folders open when INU last saved them (decision 84).</summary>
     public IReadOnlyList<string> OpenCollections { get; private set; } = [];
 
+    /// <summary>The environment chosen for each collection, by its folder (decision 127).</summary>
+    public IReadOnlyDictionary<string, string> ChosenEnvironments { get; private set; } = new Dictionary<string, string>();
+
+    /// <summary>INU's global variables and secrets' values (decisions 126, 127); read at each send.</summary>
+    public StoredVariables Variables { get; private set; } = StoredVariables.None;
+
+    /// <summary>The environment chosen for the collection at <paramref name="directory"/>, or <c>null</c> for none.</summary>
+    public string? EnvironmentFor(string directory) => ChosenEnvironments.TryGetValue(directory, out var name) ? name : null;
+
     /// <summary>The task of the latest save, for tests.</summary>
     internal Task Saving { get; private set; } = Task.CompletedTask;
 
@@ -147,6 +157,8 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
             Proxy = loaded.Settings.Proxy;
             ProxyMode = loaded.Settings.ProxyMode;
             Theme = loaded.Settings.Theme;
+            ChosenEnvironments = loaded.Settings.ChosenEnvironments;
+            Variables = loaded.Settings.Variables;
         }
         finally
         {
@@ -198,6 +210,42 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
         }
     }
 
+    /// <summary>Chooses <paramref name="environment"/> for the collection at <paramref name="directory"/> (<c>null</c> for none), and saves it.</summary>
+    public void ChooseEnvironment(string directory, string? environment)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        if (EnvironmentFor(directory) == environment)
+        {
+            return;
+        }
+
+        var chosen = new Dictionary<string, string>(ChosenEnvironments, StringComparer.Ordinal);
+        if (environment is null)
+        {
+            chosen.Remove(directory);
+        }
+        else
+        {
+            chosen[directory] = environment;
+        }
+
+        ChosenEnvironments = chosen;
+        SaveChange();
+    }
+
+    /// <summary>Takes the global variables and secrets' values the Variables panel saved, and saves them.</summary>
+    public void SaveVariables(StoredVariables variables)
+    {
+        ArgumentNullException.ThrowIfNull(variables);
+        if (variables.Equals(Variables))
+        {
+            return;
+        }
+
+        Variables = variables;
+        SaveChange();
+    }
+
     private void SaveChange()
     {
         if (_loading || store is null)
@@ -215,6 +263,8 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
         ProxyMode = ProxyMode,
         Proxy = Proxy,
         Theme = Theme,
+        ChosenEnvironments = ChosenEnvironments,
+        Variables = Variables,
     };
 
     private async Task SaveAsync(AppSettings settings)

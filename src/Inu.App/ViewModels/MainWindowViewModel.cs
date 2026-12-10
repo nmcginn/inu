@@ -93,8 +93,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public bool IsRequestFileOpen => RequestFile is not null;
 
+    /// <summary>The Variables panel, while it's open over the window (decision 127).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsVariablesOpen), nameof(IsPanelOpen))]
+    public partial VariablesViewModel? Variables { get; private set; }
+
+    public bool IsVariablesOpen => Variables is not null;
+
     /// <summary>A panel over the window has the keyboard, so the window's shortcuts are off.</summary>
-    public bool IsPanelOpen => SaveToCollection is not null || RequestFile is not null;
+    public bool IsPanelOpen => SaveToCollection is not null || RequestFile is not null || Variables is not null;
 
     /// <summary>Raised when <c>inu open</c> hands this window an id: the window comes to the front.</summary>
     public event EventHandler? ActivationRequested;
@@ -109,6 +116,103 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     public ISaveFilePicker? SaveFiles => _services.SaveFiles;
 
     public Core.Storage.IFileSystem CollectionFiles => _services.CollectionFiles;
+
+    public Task<PrepareResult> PrepareAsync(CollectionTree collection, CollectionRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(request);
+        var files = _services.CollectionFiles;
+        var chosen = Settings.EnvironmentFor(collection.Directory);
+        var sources = new VariableSources { Stored = Settings.Variables, ProcessEnvironment = _services.Environment };
+        return Task.Run(
+            async () =>
+            {
+                string? problem = null;
+                if (chosen is not null)
+                {
+                    var (loaded, error) = await CollectionEnvironments.LoadAsync(collection, chosen, files, cancellationToken).ConfigureAwait(false);
+                    if (loaded is null)
+                    {
+                        problem = $"The environment '{chosen}' chosen for {collection.Name} can't be used, so the request is filled in without one. {error}";
+                    }
+                    else
+                    {
+                        sources = sources with { Environment = loaded };
+                    }
+                }
+
+                var result = await CollectionRequestPreparer.PrepareAsync(collection, request, files, sources, cancellationToken).ConfigureAwait(false);
+                return problem is not null && result.Request is { } prepared
+                    ? result with { Request = prepared with { Notes = [problem, .. prepared.Notes] } }
+                    : result;
+            },
+            CancellationToken.None);
+    }
+
+    public async Task<(IReadOnlyList<string> Names, string? Chosen)> EnvironmentsAsync(CollectionTree collection)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        var files = _services.CollectionFiles;
+        var names = await Task.Run(() => CollectionEnvironments.Names(collection, files)).ConfigureAwait(true);
+        return (names, Settings.EnvironmentFor(collection.Directory));
+    }
+
+    /// <summary>
+    /// A collection tab chose an environment: it's kept with the settings, and every tab of the
+    /// collection shows it and says what its request is filled in with now.
+    /// </summary>
+    public void ChooseEnvironment(RequestTabViewModel tab, string? environment)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        if (tab.Collection is not { } collection)
+        {
+            return;
+        }
+
+        Settings.ChooseEnvironment(collection.Directory, environment);
+        foreach (var other in Tabs.Where(t => t.Collection is { } c && string.Equals(c.Directory, collection.Directory, StringComparison.Ordinal)).ToList())
+        {
+            if (other != tab)
+            {
+                UiWork.Start(other.RefreshEnvironmentsAsync);
+            }
+
+            UiWork.Start(other.RefreshNotesAsync);
+        }
+    }
+
+    /// <summary>
+    /// "Variables": INU's global variables, and, from a collection tab (or with one selected), the
+    /// secrets of the environment chosen for its collection, over the window.
+    /// </summary>
+    [RelayCommand]
+    public void OpenVariables(RequestTabViewModel? tab)
+    {
+        if (IsPanelOpen)
+        {
+            return;
+        }
+
+        tab ??= SelectedTab;
+        var collection = tab?.Collection;
+        var environment = collection is null ? null : Settings.EnvironmentFor(collection.Directory);
+        var panel = new VariablesViewModel(
+            Settings.Variables,
+            collection,
+            environment,
+            _services.CollectionFiles,
+            saved =>
+            {
+                Settings.SaveVariables(saved);
+                foreach (var open in Tabs.Where(t => t.IsCollectionRequest).ToList())
+                {
+                    UiWork.Start(open.RefreshNotesAsync);
+                }
+            },
+            closed => Variables = Variables == closed ? null : Variables);
+        Variables = panel;
+        UiWork.Start(panel.LoadAsync);
+    }
 
     /// <summary>
     /// Loads settings, starts watching history, and starts listening for <c>inu open</c>. Called
@@ -311,8 +415,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             return;
         }
 
-        var files = _services.CollectionFiles;
-        var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(change.Collection, request, files, CancellationToken.None)).ConfigureAwait(true);
+        var prepared = await PrepareAsync(change.Collection, request, CancellationToken.None).ConfigureAwait(true);
         if (prepared.Request is not { } now)
         {
             return;
@@ -363,7 +466,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
         if (collection.FindItem(path) is CollectionRequest saved)
         {
-            var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(collection, saved, files, CancellationToken.None)).ConfigureAwait(true);
+            var prepared = await PrepareAsync(collection, saved, CancellationToken.None).ConfigureAwait(true);
             if (prepared.Request is { } now && Tabs.Contains(tab) && tab.CollectionPath == path)
             {
                 tab.TakeFile(collection, saved, now);
@@ -404,8 +507,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         var request = (CollectionRequest)collection.FindItem(path)!;
-        var files = _services.CollectionFiles;
-        var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(collection, request, files, CancellationToken.None)).ConfigureAwait(true);
+        var prepared = await PrepareAsync(collection, request, CancellationToken.None).ConfigureAwait(true);
         if (!Tabs.Contains(tab) || tab.CollectionPath != path)
         {
             return;
@@ -678,8 +780,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             return;
         }
 
-        var files = _services.CollectionFiles;
-        var prepared = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(collection, request, files, CancellationToken.None)).ConfigureAwait(true);
+        var prepared = await PrepareAsync(collection, request, CancellationToken.None).ConfigureAwait(true);
         if (prepared.Request is null)
         {
             OpenError = prepared.Error;
@@ -704,6 +805,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     {
         SaveToCollection?.CloseCommand.Execute(null);
         RequestFile?.CloseCommand.Execute(null);
+        Variables?.CloseCommand.Execute(null);
         foreach (var tab in Tabs.Where(t => t.SendCancelCommand.CanExecute(null)))
         {
             tab.SendCancelCommand.Execute(null);

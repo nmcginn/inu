@@ -3,6 +3,7 @@ using System.Text.Json;
 using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
+using Inu.Core.Settings;
 using Inu.Core.Storage;
 using Inu.Testing;
 
@@ -79,13 +80,16 @@ public sealed class RunCommandTests(ServerFixture fixture)
     }
 
     /// <summary>What the GUI's collection tab sends for the same file and environment: Core's preparation, sent by the engine.</summary>
-    private static async Task<byte[]> PreparedAsync(string root, string file, string environment, params KeyValuePair<string, string>[] overrides)
+    private static Task<byte[]> PreparedAsync(string root, string file, string environment, params KeyValuePair<string, string>[] overrides) =>
+        PreparedAsync(root, file, environment, StoredVariables.None, overrides);
+
+    private static async Task<byte[]> PreparedAsync(string root, string file, string environment, StoredVariables stored, params KeyValuePair<string, string>[] overrides)
     {
         var collection = (await CollectionFormats.OpenAsync(root, new PhysicalFileSystem(), Token)).Collection!;
         var (loaded, _) = await CollectionEnvironments.LoadAsync(collection, environment, new PhysicalFileSystem(), Token);
         // GetFullPath turns the '/' in "users/create.yml" into Windows' '\', as the tree's paths have it.
         var request = (CollectionRequest)collection.FindItem(Path.GetFullPath(Path.Join(root, file)))!;
-        var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, request, new PhysicalFileSystem(), new VariableSources { Environment = loaded, Overrides = overrides }, Token)).Request!;
+        var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, request, new PhysicalFileSystem(), new VariableSources { Environment = loaded, Overrides = overrides, Stored = stored }, Token)).Request!;
         var engine = new RequestEngine(FakeHostResolver.Loopback(), TimeProvider.System);
         using var result = await engine.SendAsync(prepared.ToRequestSpec(), prepared.Options, Token);
         return result.Response!.Body.ToArray();
@@ -129,6 +133,98 @@ public sealed class RunCommandTests(ServerFixture fixture)
         Assert.DoesNotContain("s3cr3t-value", listed.Stdout, StringComparison.Ordinal);
     }
 
+    /// <summary>What the window's Variables panel keeps for <paramref name="root"/>'s collection, as it keeps it (decision 127).</summary>
+    private static StoredVariables Stored(string root) => new StoredVariables
+    {
+        Globals =
+        [
+            new CollectionVariable("client", "global, below the collection's", true),
+            new CollectionVariable("name", "global, below the request's", true),
+            new CollectionVariable("region", "eu-west-1", true),
+            new CollectionVariable("apiKey", "g1obal-k3y", true, Secret: true),
+        ],
+    }.WithSecrets(root, "local", [new("token", "typed-in-INU")]);
+
+    private static async Task<string> HistoryWithAsync(AppSettings settings)
+    {
+        var history = TempDirectory.CreateEmpty();
+        Assert.Null(await new SettingsStore(new HistoryStoreOptions { Directory = history }).SaveAsync(settings, Token));
+        return history;
+    }
+
+    [Fact]
+    public async Task Global_variables_and_secrets_values_kept_in_INU_are_filled_in_exactly_as_the_window_fills_them_in()
+    {
+        var root = NewCollection();
+        await File.WriteAllTextAsync(
+            Path.Join(root, "users", "keyed.yml"),
+            "info:\n  name: Keyed\n  type: http\nhttp:\n  method: GET\n  url: \"{{api}}/{{region}}\"\n  headers:\n    - name: X-Api-Key\n      value: \"{{apiKey}}\"\n    - name: Authorization\n      value: \"Bearer {{token}}\"\n",
+            Token);
+        // The window chose 'local' for the collection; inu run takes its environment from --env alone.
+        var history = await HistoryWithAsync(new AppSettings { Variables = Stored(root), ChosenEnvironments = new Dictionary<string, string> { [root] = "local" } });
+        var cli = Cli.Piped with { WorkingDirectory = root, HistoryDirectory = history };
+
+        var create = await cli.RunAsync("run", "users/create.yml", "--env", "local");
+        var keyed = await cli.RunAsync("run", "users/keyed.yml", "--env", "local");
+        var noEnvironment = await cli.RunAsync("run", "users/keyed.yml");
+
+        Assert.True(create.ExitCode == 0, create.ToString());
+        Assert.Equal("", create.Stderr);
+        Assert.Contains("\r\nX-Client: inu-tests\r\nAuthorization: Bearer typed-in-INU\r\n", create.Stdout, StringComparison.Ordinal);
+        Assert.Equal(await PreparedAsync(root, "users/create.yml", "local", Stored(root)), create.StdoutBytes);
+        Assert.Equal("", keyed.Stderr);
+        Assert.StartsWith("GET /echo/eu-west-1 HTTP/1.1\r\n", keyed.Stdout, StringComparison.Ordinal);
+        Assert.Contains("\r\nX-Api-Key: g1obal-k3y\r\nAuthorization: Bearer typed-in-INU\r\n", keyed.Stdout, StringComparison.Ordinal);
+        Assert.Equal(await PreparedAsync(root, "users/keyed.yml", "local", Stored(root)), keyed.StdoutBytes);
+        // Without --env, {{api}} has no base URL: the window's choice isn't inu run's.
+        Assert.NotEqual(0, noEnvironment.ExitCode);
+        Assert.Contains("{{baseUrl}}", noEnvironment.Stderr, StringComparison.Ordinal);
+
+        // History keeps them as sent (decision 51), and stderr never showed them.
+        var store = new HistoryStore(new HistoryStoreOptions { Directory = history });
+        var listed = await store.ListAsync(new HistoryFilter(), Token);
+        var latest = (await store.GetAsync(listed.Entries.First(e => e.Url.EndsWith("/eu-west-1", StringComparison.Ordinal)).Id, Token)).Entry!;
+        Assert.Contains(new HttpHeader("X-Api-Key", "g1obal-k3y"), latest.Request.Headers);
+        Assert.Contains(new HttpHeader("Authorization", "Bearer typed-in-INU"), latest.Request.Headers);
+        Assert.DoesNotContain("typed-in-INU", create.Stderr + keyed.Stderr + noEnvironment.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("g1obal-k3y", create.Stderr + keyed.Stderr + noEnvironment.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_value_given_with_env_var_replaces_the_secret_s_value_kept_in_INU()
+    {
+        var root = NewCollection();
+        var history = await HistoryWithAsync(new AppSettings { Variables = Stored(root) });
+
+        var run = await (Cli.Piped with { WorkingDirectory = root, HistoryDirectory = history }).RunAsync("run", "users/create.yml", "--env", "local", "--env-var", "token=for-this-run");
+
+        Assert.Equal("", run.Stderr);
+        Assert.Contains("\r\nAuthorization: Bearer for-this-run\r\n", run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Variables_INU_can_t_read_are_said_once_and_the_request_still_goes_without_them()
+    {
+        var root = NewCollection();
+        var history = await HistoryWithAsync(new AppSettings { Variables = Stored(root) });
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Join(history, HistoryLocation.DatabaseFileName)};Pooling=False"))
+        {
+            await connection.OpenAsync(Token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE settings SET value = '{oops' WHERE name = 'globalVariables'";
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
+        }
+
+        var run = await (Cli.Piped with { WorkingDirectory = root, HistoryDirectory = history }).RunAsync("run", "users/create.yml", "--env", "local");
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.Equal(
+            $"inu: warning: INU's database, '{Path.Join(history, HistoryLocation.DatabaseFileName)}', has a setting it can't read (globalVariables), so that one is at the default. Changing a setting will replace it. The request is filled in without INU's global variables or secrets' values that couldn't be read.\n",
+            run.Stderr);
+        // The secrets' values could be read, and are used.
+        Assert.Contains("\r\nAuthorization: Bearer typed-in-INU\r\n", run.Stdout, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_secret_with_no_value_is_sent_empty_with_a_warning_that_says_how_to_give_one()
     {
@@ -139,8 +235,8 @@ public sealed class RunCommandTests(ServerFixture fixture)
         Assert.Equal(0, run.ExitCode);
         Assert.Contains("\r\nAuthorization: Bearer \r\n", run.Stdout, StringComparison.Ordinal);
         Assert.Equal(
-            "inu: warning: {{token}} is a secret of the environment 'local', whose value Bruno keeps outside the file, so it's sent empty, as Bruno's CLI sends it.\n"
-            + "inu: warning: to send a secret's value, give it for this run: --env-var token=<value>.\n",
+            "inu: warning: {{token}} is a secret of the environment 'local' with no value in INU (Bruno keeps secrets' values outside the file), so it's sent empty. Give it a value under Variables in INU's window.\n"
+            + "inu: warning: or give it for this run with --env-var token=<value>.\n",
             run.Stderr);
     }
 
@@ -156,12 +252,12 @@ public sealed class RunCommandTests(ServerFixture fixture)
         Assert.Equal(0, run.ExitCode);
         Assert.StartsWith("GET /echo/{{missing}} HTTP/1.1\r\n", run.Stdout, StringComparison.Ordinal);
         Assert.Equal(
-            "inu: warning: {{missing}} isn't set in the request, its folders, or the collection, and no environment is chosen, so it's sent as written.\n"
+            "inu: warning: {{missing}} isn't set in the request, its folders, the collection, or INU's global variables, and no environment is chosen, so it's sent as written.\n"
             + "inu: warning: the collection's environments are 'local' and 'prod': choose one with --env <name>.\n",
             run.Stderr);
         Assert.Equal(0, withEnvironment.ExitCode);
         Assert.StartsWith("GET /echo/{{missing}} HTTP/1.1\r\n", withEnvironment.Stdout, StringComparison.Ordinal);
-        Assert.Equal("inu: warning: {{missing}} isn't set in the request, its folders, the collection, or the environment 'local', so it's sent as written.\n", withEnvironment.Stderr);
+        Assert.Equal("inu: warning: {{missing}} isn't set in the request, its folders, the environment 'local', the collection, or INU's global variables, so it's sent as written.\n", withEnvironment.Stderr);
     }
 
     [Fact]

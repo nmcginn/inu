@@ -38,8 +38,21 @@
 
     <StackPanel Grid.Row="1">
       <!-- Where a collection request came from, and what Bruno would do that INU doesn't (decision 83). -->
-      <TextBlock x:Name="RequestSource" Text="{Binding Source}" IsVisible="{Binding HasSource}"
-                 FontSize="12" Opacity="0.65" Margin="2,4,0,0" TextTrimming="CharacterEllipsis" />
+      <DockPanel Margin="0,4,0,0">
+        <!-- Decision 127: the collection's environment, the same for each of its tabs, and its secrets' values. -->
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsCollectionRequest}">
+          <TextBlock Text="Environment" VerticalAlignment="Center" FontSize="12" Opacity="0.75" />
+          <ComboBox x:Name="EnvironmentBox" MinWidth="150" FontSize="12"
+                    ItemsSource="{Binding Environments}" SelectedItem="{Binding SelectedEnvironment}"
+                    DropDownOpened="OnEnvironmentsOpened"
+                    AutomationProperties.Name="Environment"
+                    ToolTip.Tip="The environment this collection's requests are filled in with, in every tab of it. inu run takes --env instead." />
+          <Button x:Name="TabVariablesButton" Content="Variables…" FontSize="12" Command="{Binding OpenVariablesCommand}"
+                  ToolTip.Tip="INU's global variables, and the values of this environment's secrets" />
+        </StackPanel>
+        <TextBlock x:Name="RequestSource" Text="{Binding Source}" IsVisible="{Binding HasSource}"
+                   FontSize="12" Opacity="0.65" Margin="2,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      </DockPanel>
       <Border Classes="warning" IsVisible="{Binding HasNotes}">
         <TextBlock x:Name="RequestNotes" Classes="notice" Text="{Binding Notes}" />
       </Border>
