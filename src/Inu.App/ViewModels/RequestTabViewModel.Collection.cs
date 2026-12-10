@@ -578,7 +578,19 @@ public sealed partial class RequestTabViewModel
     /// <summary>The request as the tab edits it, as its file would hold it, or why it can't be.</summary>
     internal bool TryBuildContent(out CollectionRequestContent content, out string? error)
     {
-        content = null!;
+        var draft = CaptureContent(out error);
+        content = draft?.Build()!;
+        return draft is not null;
+    }
+
+    /// <summary>
+    /// What the tab shows, taken on the UI thread without copying the body: the editors' documents
+    /// as snapshots, which share their text with the document, and a kept body's bytes, which are
+    /// never changed. <see cref="ContentDraft.Build"/> then reads them on any thread, so a large
+    /// body's text is made off the UI thread. <c>null</c>, with why, when the tab can't be built.
+    /// </summary>
+    private ContentDraft? CaptureContent(out string? error)
+    {
         var request = FileRequest ?? throw new InvalidOperationException("Only a collection tab has a file to build for.");
         int? timeoutMs = null;
         if (TimeoutSeconds is { } seconds)
@@ -586,50 +598,106 @@ public sealed partial class RequestTabViewModel
             if (seconds < 0 || seconds > int.MaxValue / 1000)
             {
                 error = "The timeout has to be a positive number of seconds, or empty for none.";
-                return false;
+                return null;
             }
 
             timeoutMs = seconds == 0 ? null : (int)Math.Ceiling(seconds * 1000);
         }
 
         var kind = SelectedBodyKind?.Kind ?? CollectionBodyKind.None;
-        var body = kind switch
-        {
-            CollectionBodyKind.Json or CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql =>
-                new CollectionBody(kind) { Data = KeptBody is { } kept ? Encoding.UTF8.GetString(kept.Bytes.Span) : Body.Text },
-            CollectionBodyKind.FormUrlEncoded => new CollectionBody(kind)
-            {
-                Fields = [.. FormFields.Where(f => f.Name.Length > 0 || f.Value.Length > 0).Select(f => new CollectionFormField(f.Name, f.Value, f.IsEnabled))],
-            },
-            CollectionBodyKind.GraphQL when GraphQLQuery.TextLength == 0 && GraphQLVariables.TextLength == 0 && request.Body.Kind == CollectionBodyKind.None => CollectionBody.None,
-            CollectionBodyKind.GraphQL => new CollectionBody(kind) { GraphQLQuery = GraphQLQuery.Text, GraphQLVariables = GraphQLVariables.Text },
-            CollectionBodyKind.File or CollectionBodyKind.MultipartForm => request.Body,
-            _ => CollectionBody.None,
-        };
-
-        content = Shape() with
-        {
-            Body = body,
-            Settings = request.Settings with { FollowRedirects = FollowRedirects, TimeoutMs = timeoutMs },
-        };
         error = null;
-        return true;
+        return new ContentDraft(
+            request,
+            Shape(),
+            kind,
+            kind is CollectionBodyKind.Json or CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql && KeptBody is null ? Body.CreateSnapshot() : null,
+            KeptBody?.Bytes,
+            kind == CollectionBodyKind.FormUrlEncoded
+                ? [.. FormFields.Where(f => f.Name.Length > 0 || f.Value.Length > 0).Select(f => new CollectionFormField(f.Name, f.Value, f.IsEnabled))]
+                : [],
+            kind == CollectionBodyKind.GraphQL ? GraphQLQuery.CreateSnapshot() : null,
+            kind == CollectionBodyKind.GraphQL ? GraphQLVariables.CreateSnapshot() : null,
+            request.Settings with { FollowRedirects = FollowRedirects, TimeoutMs = timeoutMs });
+    }
+
+    /// <summary>The tab's request as <see cref="CaptureContent"/> took it, built into what its file would hold on whichever thread calls <see cref="Build"/>.</summary>
+    private sealed record ContentDraft(
+        CollectionRequest Request,
+        CollectionRequestContent Shape,
+        CollectionBodyKind Kind,
+        ITextSource? Text,
+        ReadOnlyMemory<byte>? KeptBytes,
+        IReadOnlyList<CollectionFormField> Fields,
+        ITextSource? GraphQLQuery,
+        ITextSource? GraphQLVariables,
+        CollectionRequestSettings Settings)
+    {
+        public CollectionRequestContent Build()
+        {
+            var body = Kind switch
+            {
+                CollectionBodyKind.Json or CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql =>
+                    new CollectionBody(Kind) { Data = KeptBytes is { } kept ? Encoding.UTF8.GetString(kept.Span) : Text!.Text },
+                CollectionBodyKind.FormUrlEncoded => new CollectionBody(Kind) { Fields = [.. Fields] },
+                CollectionBodyKind.GraphQL when GraphQLQuery!.TextLength == 0 && GraphQLVariables!.TextLength == 0 && Request.Body.Kind == CollectionBodyKind.None => CollectionBody.None,
+                CollectionBodyKind.GraphQL => new CollectionBody(Kind) { GraphQLQuery = GraphQLQuery.Text, GraphQLVariables = GraphQLVariables!.Text },
+                CollectionBodyKind.File or CollectionBodyKind.MultipartForm => Request.Body,
+                _ => CollectionBody.None,
+            };
+            return Shape with { Body = body, Settings = Settings };
+        }
+
+        /// <summary>Whether Save would write anything: the request built and saved differs from the file's.</summary>
+        public bool DiffersFromFile() => CollectionEditor.AsSaved(Request, Build()) != CollectionRequestContent.Of(Request);
+    }
+
+    /// <summary>
+    /// Whether closing this tab loses edits its file doesn't have (decision 124): what the unsaved
+    /// dot shows, worked out afresh off the UI thread, since comparing reads the whole body and the
+    /// dot may not have caught up with the last keystroke. A tab that can't be built (a timeout
+    /// that isn't a number of seconds) counts as edited, as the dot counts it. History and new tabs
+    /// have no file, so nothing to lose here.
+    /// </summary>
+    internal async Task<bool> HasUnsavedEditsAsync()
+    {
+        if (FileRequest is null)
+        {
+            return false;
+        }
+
+        var draft = CaptureContent(out _);
+        return draft is null || await Task.Run(draft.DiffersFromFile).ConfigureAwait(true);
     }
 
     /// <summary>Ctrl+S on a collection tab: its edits into its file, through Core's one-file change (decision 105).</summary>
     [RelayCommand(CanExecute = nameof(CanSave))]
-    private async Task SaveAsync()
+    private async Task SaveAsync() => await SaveEditsAsync().ConfigureAwait(true);
+
+    /// <summary>
+    /// Writes the tab's edits into its file, building them off the UI thread, and says whether the
+    /// file now has them. Why not is in <see cref="SaveError"/>, and a file changed outside INU
+    /// meanwhile shows decision 96's notice; the tab keeps its edits either way.
+    /// </summary>
+    internal async Task<bool> SaveEditsAsync()
     {
-        if (!TryBuildContent(out var content, out var error))
+        if (IsSaving)
+        {
+            return false;
+        }
+
+        var draft = CaptureContent(out var error);
+        if (draft is null)
         {
             SaveError = error;
-            return;
+            return false;
         }
 
         IsSaving = true;
         try
         {
+            var content = await Task.Run(draft.Build).ConfigureAwait(true);
             SaveError = await _host.SaveRequestFileAsync(this, content).ConfigureAwait(true);
+            return SaveError is null;
         }
         finally
         {

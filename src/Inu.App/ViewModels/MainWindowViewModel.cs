@@ -100,8 +100,27 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public bool IsVariablesOpen => Variables is not null;
 
+    /// <summary>"Save your edits?", while closing a tab or quitting asks it over the window (decision 124).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsUnsavedEditsOpen), nameof(IsPanelOpen))]
+    public partial UnsavedEditsViewModel? UnsavedEdits { get; private set; }
+
+    public bool IsUnsavedEditsOpen => UnsavedEdits is not null;
+
     /// <summary>A panel over the window has the keyboard, so the window's shortcuts are off.</summary>
-    public bool IsPanelOpen => SaveToCollection is not null || RequestFile is not null || Variables is not null;
+    public bool IsPanelOpen => SaveToCollection is not null || RequestFile is not null || Variables is not null || UnsavedEdits is not null;
+
+    /// <summary>
+    /// The person chose to quit, after saving or not saving whatever needed asking about: the window
+    /// closes, and INU shuts down, without asking again.
+    /// </summary>
+    public bool QuitConfirmed { get; private set; }
+
+    /// <summary>Set while quitting is being asked about, so a second Cmd+Q or click on the window's close button doesn't ask twice.</summary>
+    private bool _askingToQuit;
+
+    /// <summary>Tabs whose closing is being asked about, so a second Ctrl+W or click doesn't ask twice.</summary>
+    private readonly HashSet<RequestTabViewModel> _closing = [];
 
     /// <summary>Raised when <c>inu open</c> hands this window an id: the window comes to the front.</summary>
     public event EventHandler? ActivationRequested;
@@ -630,15 +649,63 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         SelectedTab = tab;
     }
 
-    [RelayCommand]
-    private void CloseTab(RequestTabViewModel? tab)
+    /// <summary>
+    /// Closes a tab: its button, a middle click on it, or Ctrl+W (Cmd+W) for the one selected. A
+    /// collection tab with edits its file doesn't have asks first (decision 124), the check run off
+    /// the UI thread: Save writes them and closes it, Don't save closes it, Cancel leaves it. A save
+    /// that's refused (the file changed outside INU) keeps the tab open, its edits and the notice
+    /// saying why in it. History and new tabs close at once, as before.
+    /// </summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task CloseTabAsync(RequestTabViewModel? tab)
     {
         tab ??= SelectedTab;
-        if (tab is null)
+        if (tab is null || !tab.IsCollectionRequest)
+        {
+            if (tab is not null)
+            {
+                CloseNow(tab);
+            }
+
+            return;
+        }
+
+        if (!_closing.Add(tab))
         {
             return;
         }
 
+        try
+        {
+            if (await tab.HasUnsavedEditsAsync().ConfigureAwait(true))
+            {
+                if (!Tabs.Contains(tab) || IsPanelOpen)
+                {
+                    // Gone meanwhile, or quitting (or another panel) is asking: that one decides.
+                    return;
+                }
+
+                SelectedTab = tab;
+                var choice = await AskAsync([tab], quitting: false).ConfigureAwait(true);
+                if (choice == UnsavedEditsChoice.Cancel || (choice == UnsavedEditsChoice.Save && (await SaveEachAsync([tab]).ConfigureAwait(true)).Count > 0))
+                {
+                    return;
+                }
+            }
+
+            if (Tabs.Contains(tab))
+            {
+                CloseNow(tab);
+            }
+        }
+        finally
+        {
+            _closing.Remove(tab);
+        }
+    }
+
+    private void CloseNow(RequestTabViewModel tab)
+    {
         if (tab.SendCancelCommand.CanExecute(null))
         {
             tab.SendCancelCommand.Execute(null);
@@ -653,6 +720,116 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
 
         SelectedTab = Tabs[Math.Clamp(index, 0, Tabs.Count - 1)];
+    }
+
+    /// <summary>
+    /// Whether closing the window can go ahead at once: no collection tab is open, so nothing can
+    /// have edits to ask about. Otherwise the window waits for <see cref="ConfirmQuitAsync"/>.
+    /// </summary>
+    public bool CanQuitWithoutAsking => QuitConfirmed || !Tabs.Any(t => t.IsCollectionRequest);
+
+    /// <summary>
+    /// Closing the window, Cmd+Q on macOS, or the system asking INU to quit (decision 124): with
+    /// collection tabs whose files don't have their edits, asks once, listing them. Save all writes
+    /// each; one refused leaves INU open with that tab selected and saying why. Don't save quits
+    /// without writing, and Cancel doesn't quit. Returns whether INU should quit; once it has said
+    /// yes it says yes at once, so the window's close and the shutdown after it don't ask twice.
+    /// </summary>
+    public async Task<bool> ConfirmQuitAsync()
+    {
+        if (QuitConfirmed)
+        {
+            return true;
+        }
+
+        if (_askingToQuit)
+        {
+            return false;
+        }
+
+        _askingToQuit = true;
+        try
+        {
+            var edited = new List<RequestTabViewModel>();
+            foreach (var tab in Tabs.Where(t => t.IsCollectionRequest).ToList())
+            {
+                if (await tab.HasUnsavedEditsAsync().ConfigureAwait(true))
+                {
+                    edited.Add(tab);
+                }
+            }
+
+            edited.RemoveAll(t => !Tabs.Contains(t));
+            if (edited.Count > 0)
+            {
+                // Quitting is asked over whatever else was open: a tab's own question gives way, and
+                // the other panels close as they would have when INU quit without asking.
+                UnsavedEdits?.Abandon();
+                UnsavedEdits = null;
+                SaveToCollection?.CloseCommand.Execute(null);
+                RequestFile?.CloseCommand.Execute(null);
+                Variables?.CloseCommand.Execute(null);
+
+                var choice = await AskAsync(edited, quitting: true).ConfigureAwait(true);
+                if (choice == UnsavedEditsChoice.Cancel)
+                {
+                    return false;
+                }
+
+                if (choice == UnsavedEditsChoice.Save && await SaveEachAsync(edited).ConfigureAwait(true) is [var refused, ..])
+                {
+                    SelectedTab = refused;
+                    return false;
+                }
+            }
+
+            QuitConfirmed = true;
+            return true;
+        }
+        finally
+        {
+            _askingToQuit = false;
+        }
+    }
+
+    /// <summary>Shows the panel over the window and waits for the choice. Save keeps it open, saying so, until the caller is done.</summary>
+    private async Task<UnsavedEditsChoice> AskAsync(IReadOnlyList<RequestTabViewModel> tabs, bool quitting)
+    {
+        var panel = new UnsavedEditsViewModel(tabs, quitting);
+        UnsavedEdits = panel;
+        var choice = await panel.Choice.ConfigureAwait(true);
+        if (choice != UnsavedEditsChoice.Save && UnsavedEdits == panel)
+        {
+            UnsavedEdits = null;
+        }
+
+        panel.IsSaving = choice == UnsavedEditsChoice.Save;
+        return choice;
+    }
+
+    /// <summary>
+    /// Saves each tab's edits into its file, one after another, and closes the panel. Returns the
+    /// tabs whose save was refused: each keeps its edits, and says why.
+    /// </summary>
+    private async Task<IReadOnlyList<RequestTabViewModel>> SaveEachAsync(IReadOnlyList<RequestTabViewModel> tabs)
+    {
+        var refused = new List<RequestTabViewModel>();
+        try
+        {
+            foreach (var tab in tabs)
+            {
+                if (Tabs.Contains(tab) && !await tab.SaveEditsAsync().ConfigureAwait(true))
+                {
+                    refused.Add(tab);
+                }
+            }
+        }
+        finally
+        {
+            UnsavedEdits = null;
+        }
+
+        return refused;
     }
 
     /// <summary>Ctrl+Enter, or Cmd+Enter on macOS: sends the selected tab, or cancels it while it's sending.</summary>
@@ -803,6 +980,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public async ValueTask DisposeAsync()
     {
+        UnsavedEdits?.Abandon();
         SaveToCollection?.CloseCommand.Execute(null);
         RequestFile?.CloseCommand.Execute(null);
         Variables?.CloseCommand.Execute(null);

@@ -175,6 +175,8 @@ src/
                             #   status pill, methods) over the palette (decision 119); AvaloniaEdit's styles, the light
                             #   grid-cell templates (decision 62), and AvaloniaEdit's TextArea template without its
                             #   Document.Text watermark (decision 68)
+    ShutdownAfterCleanup.cs #   quitting: asks the window first (unsaved collection edits, decision 129), then holds the
+                            #   exit until the window's cleanup is done (decision 115)
     Themes/Palette.axaml    #   every colour INU sets itself, by role, in a Light and a Dark dictionary (decision 119)
     AppServices.cs          #   everything outside the window: engine and its temporary folder, clock, history directory,
                             #   settings, save dialog, the environment the proxy variables are read from (decision 98);
@@ -187,14 +189,16 @@ src/
                               # date when its files change outside INU, and reloading one on request (decision 96);
                               # a collection tab's Save, with the collection read again after it (decision 117); every
                               # collection request prepared with its chosen environment, INU's stored variables, and
-                              # the process's environment, and the environment chosen for every tab of a collection (127)
+                              # the process's environment, and the environment chosen for every tab of a collection (127);
+                              # closing a tab and quitting, asking first about a collection tab's unsaved edits (129)
       RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59);
                               # bodies too large to edit kept as bytes, pastes included (decision 68); the notice
                               # when a collection tab's file changes (decision 96)
       RequestTabViewModel.Collection.cs # a collection tab (decisions 105, 117): the request as its file holds it, its
                               # own headers as rows and the rest read-only, parameters in step with the URL, the body
                               # by type, unsaved edits, Save; sends prepared off the UI thread (decision 83); the
-                              # collection's environment list, listed off the UI thread, and notes that follow it (127)
+                              # collection's environment list, listed off the UI thread, and notes that follow it (127);
+                              # whether closing it loses edits, and its Save's content, built off the UI thread (129)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
@@ -210,14 +214,17 @@ src/
       RequestFileViewModel.cs # New request, Rename, and Move in the collections sidebar (decision 95), through Core's
                               # CollectionEditor off the UI thread; the collection read again either way, the request
                               # revealed, and the window told, so a new request opens and open tabs follow a move
+      UnsavedEditsViewModel.cs # "Save your edits?" (decision 129): Save (Save all), Don't save, or Cancel, closing a
+                              # collection tab with unsaved edits or quitting with any
       VariablesViewModel.cs   # the Variables panel (decision 127): INU's global variables, and the chosen environment's
                               # secrets (read off the UI thread) with the values typed in INU; nothing kept until Save
       SettingsViewModel.cs    # the settings flyout over SettingsStore: the theme as three choices (decision 119), the
                               # proxy as three choices and an address (decisions 98, 110), and the message when an
                               # earlier settings.json moved in
     Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
-                            #   Save to collection, request file, and Variables panels over it, SaveToCollectionView,
-                            #   RequestFileView, and VariablesView; the collections list's menu and F2), RequestTabView (and its paste
+                            #   Save to collection, request file, Variables, and unsaved-edits panels over it,
+                            #   SaveToCollectionView, RequestFileView, VariablesView, and UnsavedEditsView; the collections
+                            #   list's menu and F2; a middle click closing a tab; closing the window asking first), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;
                             #   ReferenceMarks, the references nothing sets marked in a collection tab's text boxes (a

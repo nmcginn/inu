@@ -193,8 +193,8 @@
               <!-- Decision 105: a collection tab with edits its file doesn't have yet. -->
               <TextBlock Text="●" VerticalAlignment="Center" FontSize="10" Opacity="0.7"
                          IsVisible="{Binding HasUnsavedChanges}" ToolTip.Tip="Not saved to its file (Ctrl+S saves)" />
-              <Button Content="×" Padding="4,0" FontSize="12" VerticalAlignment="Center"
-                      ToolTip.Tip="Close tab (Ctrl+W)"
+              <Button x:Name="CloseTabButton" Content="×" Padding="4,0" FontSize="12" VerticalAlignment="Center"
+                      ToolTip.Tip="Close tab (Ctrl+W, or a middle click)"
                       Command="{Binding $parent[TabStrip].((vm:MainWindowViewModel)DataContext).CloseTabCommand}"
                       CommandParameter="{Binding}" />
             </StackPanel>
@@ -244,6 +244,18 @@
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:RequestFileViewModel">
           <views:RequestFileView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Panel>
+
+  <!-- "Save your edits?" when closing a collection tab or quitting (decision 124); last, so it's
+       over any other panel quitting found open. -->
+  <Panel x:Name="UnsavedEditsOverlay" Classes="scrim" IsVisible="{Binding IsUnsavedEditsOpen}">
+    <ContentControl Content="{Binding UnsavedEdits}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:UnsavedEditsViewModel">
+          <views:UnsavedEditsView />
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>

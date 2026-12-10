@@ -1068,6 +1068,121 @@ public sealed class UiStallTests(ServerFixture fixture)
         return tab;
     }
 
+    /// <summary>
+    /// M27 (decision 124): closing a collection tab with edits asks first, and whether it has any is
+    /// worked out off the UI thread, since comparing reads the whole body; so is building what Save
+    /// writes. A body just under the editable limit, edited, then closed and cancelled, closed and
+    /// saved, edited and closed without saving, and edited again and quit with Save all.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Closing_and_quitting_with_an_edited_2_MB_body_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var large = await WriteLargeBodyCollectionAsync(lines: 33_000);
+        var warm = await WriteLargeBodyCollectionAsync(lines: 500);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warmed = await CollectionWindowAsync())
+        {
+            await CloseStepsAsync(warmed, warm, probe: null);
+        }
+
+        await using var shown = await CollectionWindowAsync();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var text = await CloseStepsAsync(shown, large, probe);
+        probe.Dispose();
+
+        Assert.InRange(Encoding.UTF8.GetByteCount(text), 1_800_000, 2 * RequestTabViewModel.EditableBodyLimitBytes);
+        Assert.Contains("\"quit\": 3", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"not saved\"", text, StringComparison.Ordinal);
+        Report("closing and quitting with an edited 2 MB body", probe);
+        Assert.True(probe.Samples > 20, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>A collection with one request whose JSON body has <paramref name="lines"/> lines.</summary>
+    private static async Task<string> WriteLargeBodyCollectionAsync(int lines)
+    {
+        var directory = NewDirectory();
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "opencollection.yml"), "opencollection: 1.0.0\n\ninfo:\n  name: Large\n", Token);
+        const string indent = "      ";
+        var body = new StringBuilder(indent + "{\n");
+        for (var i = 0; i < lines; i++)
+        {
+            body.Append(CultureInfo.InvariantCulture, $"{indent}  \"key{i:00000}\": \"a value of some length, as a real body has\",\n");
+        }
+
+        body.Append(indent + "  \"end\": true\n" + indent + "}\n");
+        var request = $"info:\n  name: Large body\n  type: http\n  seq: 1\n\nhttp:\n  method: POST\n  url: http://h.test/items\n  body:\n    type: json\n    data: |-\n{body}";
+        await File.WriteAllTextAsync(Path.Combine(directory, "large.yml"), request, Token);
+        return directory;
+    }
+
+    /// <summary>Opens the request, edits its body, and closes it, asked each way; then edits it again and quits. Returns the file's text.</summary>
+    private static async Task<string> CloseStepsAsync(CollectionWindow shown, string directory, DispatcherStallProbe? probe)
+    {
+        var (vm, window) = shown;
+        var command = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers == KeyModifiers.Meta ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        await vm.Collections.OpenAsync(directory, save: false);
+        await SettleAsync();
+        var row = vm.Collections.Rows.Single(r => r.Name == "Large body");
+        probe?.Mark("open the request");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(row);
+        await SettleAsync();
+        Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<TabItem>().Single(t => t.Name == "BodyTab" && t.IsEffectivelyVisible).IsSelected = true;
+        await SettleAsync();
+        var tab = vm.SelectedTab!;
+        Assert.True(tab.HasEditableBody);
+
+        probe?.Mark("edit the body");
+        tab.Body.Insert(2, "  \"saved\": 1,\n");
+        await SettleAsync();
+        probe?.Mark("Ctrl+W, and Escape");
+        window.KeyPressQwerty(PhysicalKey.W, command);
+        await WaitUntilAsync(() => vm.UnsavedEdits is not null, because: "closing to ask");
+        await SettleAsync();
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        await WaitUntilAsync(() => vm.UnsavedEdits is null, because: "Escape to cancel");
+        await SettleAsync();
+
+        probe?.Mark("Ctrl+W, and Save");
+        window.KeyPressQwerty(PhysicalKey.W, command);
+        await WaitUntilAsync(() => vm.UnsavedEdits is not null, because: "closing to ask");
+        await SettleAsync();
+        vm.UnsavedEdits!.SaveCommand.Execute(null);
+        await WaitUntilAsync(() => !vm.Tabs.Contains(tab), because: "Save to close the tab");
+        await SettleAsync();
+
+        probe?.Mark("open it again, edit, Ctrl+W, and Don't save");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(row);
+        await SettleAsync();
+        tab = vm.SelectedTab!;
+        tab.Body.Insert(2, "  \"not saved\": 2,\n");
+        await SettleAsync();
+        window.KeyPressQwerty(PhysicalKey.W, command);
+        await WaitUntilAsync(() => vm.UnsavedEdits is not null, because: "closing to ask");
+        await SettleAsync();
+        vm.UnsavedEdits!.DontSaveCommand.Execute(null);
+        await WaitUntilAsync(() => !vm.Tabs.Contains(tab), because: "Don't save to close the tab");
+        await SettleAsync();
+
+        probe?.Mark("open it again, edit, quit, and Save all");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(row);
+        await SettleAsync();
+        tab = vm.SelectedTab!;
+        tab.Body.Insert(2, "  \"quit\": 3,\n");
+        await SettleAsync();
+        var quitting = vm.ConfirmQuitAsync();
+        await WaitUntilAsync(() => vm.UnsavedEdits is not null, because: "quitting to ask");
+        await SettleAsync();
+        vm.UnsavedEdits!.SaveCommand.Execute(null);
+        Assert.True(await quitting);
+        await SettleAsync();
+        probe?.Mark("done");
+        return await File.ReadAllTextAsync(tab.CollectionPath!, Token);
+    }
+
     private static async Task PasteAsync(string text, DispatcherStallProbe? probe)
     {
         await using var vm = new MainWindowViewModel(Services());

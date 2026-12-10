@@ -198,7 +198,8 @@ public sealed class CollectionTabSaveTests(ServerFixture fixture)
         Assert.Contains("\r\nX-Team: payments\r\nContent-Type: application/json\r\nX-Trace: on\r\nX-Added: yes\r\n", sent, StringComparison.Ordinal);
 
         // Opened again from the file, it is the same request.
-        vm.CloseTabCommand.Execute(tab);
+        await vm.CloseTabCommand.ExecuteAsync(tab);
+        Assert.DoesNotContain(tab, vm.Tabs);
         var reopened = await OpenAsync(vm, "Update user");
         Assert.Equal(tab.Url, reopened.Url);
         Assert.Equal(tab.Body.Text, reopened.Body.Text);

@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             x:Class="Inu.App.Views.UnsavedEditsView"
+             x:DataType="vm:UnsavedEditsViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CancelCommand}" />
+    <KeyBinding Gesture="Enter" Command="{Binding SaveCommand}" />
+  </UserControl.KeyBindings>
+  <!-- Decision 124: closing a collection tab with unsaved edits, or quitting with any, asks first,
+       drawn as "Save to collection" is (decision 94). Tab stays inside it; Enter saves, Escape cancels. -->
+  <Border x:Name="UnsavedEditsPanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="16"
+          HorizontalAlignment="Center" VerticalAlignment="Top"
+          CornerRadius="6" BorderThickness="1"
+          Background="{DynamicResource FlyoutPresenterBackground}"
+          BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
+          KeyboardNavigation.TabNavigation="Cycle">
+    <StackPanel Spacing="6">
+      <TextBlock x:Name="UnsavedEditsHeading" Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <TextBlock x:Name="UnsavedEditsMessage" Text="{Binding Message}" TextWrapping="Wrap" />
+      <ItemsControl x:Name="UnsavedEditsTabs" ItemsSource="{Binding Tabs}" IsVisible="{Binding IsQuitting}" Margin="0,4,0,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:UnsavedTab">
+            <StackPanel Margin="0,2">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Where}" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+        <TextBlock Text="Saving…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding IsSaving}" />
+        <Button x:Name="UnsavedEditsCancel" Content="Cancel" Command="{Binding CancelCommand}" ToolTip.Tip="Keep everything open, as it is (Esc)" />
+        <Button x:Name="UnsavedEditsDontSave" Content="Don't save" Command="{Binding DontSaveCommand}" ToolTip.Tip="{Binding DontSaveHint}" />
+        <Button x:Name="UnsavedEditsSave" Content="{Binding SaveLabel}" Classes="accent" MinWidth="80" HorizontalContentAlignment="Center"
+                Command="{Binding SaveCommand}" ToolTip.Tip="{Binding SaveHint}" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>
