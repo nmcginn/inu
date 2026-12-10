@@ -47,6 +47,23 @@ public interface ISendHost
     IFileSystem CollectionFiles { get; }
 
     /// <summary>
+    /// <paramref name="request"/> prepared to send, off the UI thread, with its collection's chosen
+    /// environment, INU's global variables and secrets' values, and the environment INU runs in
+    /// for <c>{{process.env.NAME}}</c> (decision 127): what <c>inu run</c> sends for the same file
+    /// and environment.
+    /// </summary>
+    Task<PrepareResult> PrepareAsync(CollectionTree collection, CollectionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>The collection's environments, listed off the UI thread, and the one chosen for it.</summary>
+    Task<(IReadOnlyList<string> Names, string? Chosen)> EnvironmentsAsync(CollectionTree collection);
+
+    /// <summary>A collection tab chose <paramref name="environment"/> (<c>null</c> for none) for its collection: every tab of it follows.</summary>
+    void ChooseEnvironment(RequestTabViewModel tab, string? environment);
+
+    /// <summary>Opens the Variables panel, with the secrets of the environment chosen for <paramref name="tab"/>'s collection when it has one.</summary>
+    void OpenVariables(RequestTabViewModel? tab);
+
+    /// <summary>
     /// Saves a collection tab's edits into its request's file (decision 105), reads the collection
     /// again, and brings the tab up to date with what was written. Returns why it wasn't saved, or <c>null</c>.
     /// </summary>
@@ -581,11 +598,10 @@ public sealed partial class RequestTabViewModel : ObservableObject
             return (null, null, error);
         }
 
-        var (collection, edited, files) = (_collection, FileRequest.WithContent(content), _host.CollectionFiles);
         PrepareResult result;
         try
         {
-            result = await Task.Run(() => CollectionRequestPreparer.PrepareAsync(collection, edited, files, cancellationToken), CancellationToken.None).ConfigureAwait(true);
+            result = await _host.PrepareAsync(_collection, FileRequest.WithContent(content), cancellationToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

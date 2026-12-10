@@ -62,7 +62,8 @@ src/
                             #   a folder's files listed with their size and last-write time (FileStamp, decision 96)
     Settings/               #   SettingsStore: a `settings` table in the history database, one JSON value per row
                             #   (decisions 100, 109): keep-full-bodies, open collections, the proxy mode and address,
-                            #   the GUI's theme (ThemePreference: system, light, dark; decision 119);
+                            #   the GUI's theme (ThemePreference: system, light, dark; decision 119); each collection's
+                            #   chosen environment, INU's global variables, and secrets' values (decision 127);
                             #   an earlier INU's settings.json moved in once by the GUI, read where it is by the CLI
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
@@ -94,9 +95,12 @@ src/
                             #     read-only above the request's own (decision 117); omitHeaders leaving out
                             #     INU's defaults (decision 120)
       VariableResolver.cs   #     {{variables}} filled in as Bruno's interpolate fills them: request, folders, environment,
-                            #     collection; nested, typed, object paths, process.env; what can't be (undefined,
-                            #     loops, generated values, empty secrets) left as written and listed (decision 123);
-                            #     VariableSources, the environment, --env-var, and the process's environment
+                            #     collection, INU's globals; nested, typed, object paths, process.env; what can't be
+                            #     (undefined, loops, generated values, empty secrets) left as written and listed
+                            #     (decisions 123, 127); VariableSources, the environment, --env-var, INU's stored
+                            #     variables, and the process's environment
+      StoredVariables.cs    #     INU's own: global variables, and secrets' values by collection folder and environment
+                            #     (decisions 126, 127), kept in the settings table, read by both front ends
       CollectionEnvironments.cs  # environments/: listing, and loading one as Bruno's CLI does, extends followed (123)
       DotEnv.cs             #     a collection's .env, as dotenv 16 reads it, for {{process.env.NAME}} (decision 123)
       CollectionRun.cs      #     `inu run` in Core: the collection above a file, its environment, the request prepared (123)
@@ -153,7 +157,8 @@ src/
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
       ResultJson.cs         #     --json-result, with sensitive header values redacted
       JsonPrettyPrinter.cs  #     Core's JsonFormatter with jq's ANSI colours, for a terminal
-    History/                #   `inu history` (decision 53), and how the commands open the store (CliHistory; a send's store honours the keep-full-bodies setting, decision 97)
+    History/                #   `inu history` (decision 53), and how the commands open the store (CliHistory; a send's store honours the
+                            #   keep-full-bodies setting, decision 97; `inu run` reads INU's stored variables, decision 127)
     Open/                   #   `inu open` (decision 81): OpenCommand checks the entry and hands it over; GuiLaunch
                             #     builds each platform's launch command (decision 26) and runs it
     Save/                   #   `inu save` (decision 92): SaveCommand, arguments and output over Core's CollectionSaver
@@ -178,13 +183,16 @@ src/
       MainWindowViewModel.cs  # tabs, opening history entries (from the sidebar, --open, or the inu open listener it
                               # starts), saving each send (the tabs' ISendHost); bringing a collection's tabs up to
                               # date when its files change outside INU, and reloading one on request (decision 96);
-                              # a collection tab's Save, with the collection read again after it (decision 117)
+                              # a collection tab's Save, with the collection read again after it (decision 117); every
+                              # collection request prepared with its chosen environment, INU's stored variables, and
+                              # the process's environment, and the environment chosen for every tab of a collection (127)
       RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59);
                               # bodies too large to edit kept as bytes, pastes included (decision 68); the notice
                               # when a collection tab's file changes (decision 96)
       RequestTabViewModel.Collection.cs # a collection tab (decisions 105, 117): the request as its file holds it, its
                               # own headers as rows and the rest read-only, parameters in step with the URL, the body
-                              # by type, unsaved edits, Save; sends prepared off the UI thread (decision 83)
+                              # by type, unsaved edits, Save; sends prepared off the UI thread (decision 83); the
+                              # collection's environment list, listed off the UI thread, and notes that follow it (127)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
@@ -200,12 +208,14 @@ src/
       RequestFileViewModel.cs # New request, Rename, and Move in the collections sidebar (decision 95), through Core's
                               # CollectionEditor off the UI thread; the collection read again either way, the request
                               # revealed, and the window told, so a new request opens and open tabs follow a move
+      VariablesViewModel.cs   # the Variables panel (decision 127): INU's global variables, and the chosen environment's
+                              # secrets (read off the UI thread) with the values typed in INU; nothing kept until Save
       SettingsViewModel.cs    # the settings flyout over SettingsStore: the theme as three choices (decision 119), the
                               # proxy as three choices and an address (decisions 98, 110), and the message when an
                               # earlier settings.json moved in
     Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
-                            #   Save to collection and request file panels over it, SaveToCollectionView and
-                            #   RequestFileView; the collections list's menu and F2), RequestTabView (and its paste
+                            #   Save to collection, request file, and Variables panels over it, SaveToCollectionView,
+                            #   RequestFileView, and VariablesView; the collections list's menu and F2), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;
                             #   Tint, a method's or status's colour from the palette, following the theme, and

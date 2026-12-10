@@ -1,0 +1,86 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             x:Class="Inu.App.Views.VariablesView"
+             x:DataType="vm:VariablesViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+  </UserControl.KeyBindings>
+  <!-- Variables (decision 127): INU's global variables, and the chosen environment's secrets' values,
+       kept in INU's database as typed. Drawn and driven as "Save to collection" is (decision 94):
+       Tab stays inside it while it's open, Enter saves, Escape cancels. -->
+  <Border x:Name="VariablesPanel" Width="640" MaxWidth="640" Margin="16,56,16,16" Padding="16"
+          HorizontalAlignment="Center" VerticalAlignment="Top"
+          CornerRadius="6" BorderThickness="1"
+          Background="{DynamicResource FlyoutPresenterBackground}"
+          BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
+          KeyboardNavigation.TabNavigation="Cycle">
+    <StackPanel Spacing="6">
+      <DockPanel>
+        <CheckBox x:Name="ShowValues" DockPanel.Dock="Right" IsChecked="{Binding ShowValues}" Content="Show values"
+                  ToolTip.Tip="Show secrets' values as typed, instead of as dots" />
+        <TextBlock Text="Variables" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+      </DockPanel>
+
+      <!-- The chosen environment's secrets: the file names them, INU keeps their values. -->
+      <TextBlock x:Name="SecretsHeading" Classes="section" Margin="0,4,0,0" Text="{Binding SecretsHeading}" IsVisible="{Binding HasSecrets}" />
+      <ItemsControl x:Name="SecretRows" ItemsSource="{Binding Secrets}" IsVisible="{Binding HasSecrets}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:VariableRowViewModel">
+            <Grid ColumnDefinitions="2*,3*" ColumnSpacing="6" Margin="0,2">
+              <TextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value"
+                       PasswordChar="●" RevealPassword="{Binding Reveals}" FontFamily="{StaticResource MonoFont}"
+                       AutomationProperties.Name="{Binding Name}">
+                <TextBox.KeyBindings>
+                  <KeyBinding Gesture="Enter" Command="{Binding $parent[UserControl].((vm:VariablesViewModel)DataContext).SaveCommand}" />
+                </TextBox.KeyBindings>
+              </TextBox>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock x:Name="SecretsHint" Classes="notice" FontSize="12" Opacity="0.75" Text="{Binding SecretsHint}" IsVisible="{Binding HasSecretsHint}" />
+
+      <!-- INU's own global variables (decision 126): below a collection's, in every collection. -->
+      <TextBlock Classes="section" Margin="0,8,0,0" Text="Global variables" />
+      <ItemsControl x:Name="GlobalRows" ItemsSource="{Binding Globals}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:VariableRowViewModel">
+            <Grid ColumnDefinitions="Auto,2*,3*,Auto,Auto" ColumnSpacing="6" Margin="0,2">
+              <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Fill this variable in" MinWidth="0" />
+              <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}">
+                <TextBox.KeyBindings>
+                  <KeyBinding Gesture="Enter" Command="{Binding $parent[UserControl].((vm:VariablesViewModel)DataContext).SaveCommand}" />
+                </TextBox.KeyBindings>
+              </TextBox>
+              <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value"
+                       PasswordChar="●" RevealPassword="{Binding Reveals}" FontFamily="{StaticResource MonoFont}">
+                <TextBox.KeyBindings>
+                  <KeyBinding Gesture="Enter" Command="{Binding $parent[UserControl].((vm:VariablesViewModel)DataContext).SaveCommand}" />
+                </TextBox.KeyBindings>
+              </TextBox>
+              <CheckBox Grid.Column="3" IsChecked="{Binding IsSecret}" Content="Secret" MinWidth="0"
+                        ToolTip.Tip="Show its value as dots. It's kept as typed either way." />
+              <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this variable"
+                      Command="{Binding $parent[UserControl].((vm:VariablesViewModel)DataContext).RemoveGlobalCommand}"
+                      CommandParameter="{Binding}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button x:Name="AddGlobal" Content="Add variable" Command="{Binding AddGlobalCommand}" />
+      <TextBlock Classes="notice" FontSize="12" Opacity="0.75"
+                 Text="Filled in, in every collection, below the collection's own variables: a request's, folder's, environment's, or collection's variable of the same name wins. inu run fills them in too. Kept in INU's database as typed." />
+
+      <Border Classes="error" IsVisible="{Binding HasError}">
+        <TextBlock x:Name="VariablesError" Classes="notice" Text="{Binding Error}" />
+      </Border>
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+        <Button x:Name="VariablesCancel" Content="Cancel" Command="{Binding CloseCommand}" ToolTip.Tip="Close without changing anything (Esc)" />
+        <Button x:Name="VariablesSave" Content="Save" Classes="accent" MinWidth="80" HorizontalContentAlignment="Center"
+                Command="{Binding SaveCommand}" ToolTip.Tip="Keep these variables (Enter)" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

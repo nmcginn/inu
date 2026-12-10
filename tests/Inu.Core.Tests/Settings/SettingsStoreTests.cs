@@ -1,4 +1,5 @@
 using System.Text;
+using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Settings;
@@ -193,6 +194,49 @@ public sealed class SettingsStoreTests
         Assert.Equal(settings, (await Settings(directory).LoadAsync(Token)).Settings);
     }
 
+    /// <summary>Global variables and secrets' values as the Variables panel saves them, awkward text included.</summary>
+    private static readonly StoredVariables Variables = new StoredVariables
+    {
+        Globals =
+        [
+            new CollectionVariable("host", "http://[::1]:8080", true),
+            new CollectionVariable("犬", "柴 \"quoted\" {{nested}}", true),
+            new CollectionVariable("off", "", false),
+            new CollectionVariable("apiKey", "k3y</script>", true, Secret: true),
+        ],
+    }.WithSecrets("/work/a", "local", [new("token", "s3cr3t"), new("empty", "")]).WithSecrets("/work/a", "prod", [new("token", "p")]);
+
+    [Fact]
+    public async Task Global_variables_secrets_values_and_chosen_environments_are_kept_exactly_as_typed()
+    {
+        var directory = NewDirectory();
+        var saved = new AppSettings
+        {
+            ChosenEnvironments = new Dictionary<string, string> { ["/work/a"] = "local", ["C:\\Work\\B"] = "prod" },
+            Variables = Variables,
+        };
+
+        Assert.Null(await Settings(directory).SaveAsync(saved, Token));
+        var loaded = await Settings(directory).LoadAsync(Token);
+        var read = await Settings(directory).ReadAsync(Token);
+
+        Assert.Null(loaded.Error);
+        Assert.Equal(saved, loaded.Settings);
+        Assert.Equal(saved, read.Settings);
+        Assert.Equal(["host", "犬", "off", "apiKey"], loaded.Settings.Variables.Globals.Select(g => g.Name));
+        Assert.True(loaded.Settings.Variables.Globals[3].Secret);
+        Assert.False(loaded.Settings.Variables.Globals[2].Enabled);
+        // An empty value isn't kept: the secret goes empty either way, and nothing is stored for it.
+        Assert.Equal(new Dictionary<string, string> { ["token"] = "s3cr3t" }, loaded.Settings.Variables.SecretsFor("/work/a", "local"));
+        Assert.Equal("p", loaded.Settings.Variables.SecretsFor("/work/a", "prod")["token"]);
+
+        // One row each, beside the others, so a newer INU's settings and these never overwrite each other.
+        var rows = await RowsAsync(directory);
+        Assert.Contains("globalVariables", rows.Keys);
+        Assert.Contains("environmentSecrets", rows.Keys);
+        Assert.Equal("{\"/work/a\":\"local\",\"C:\\\\Work\\\\B\":\"prod\"}", rows["chosenEnvironments"]);
+    }
+
     public static TheoryData<string, string> DamagedRows() => new()
     {
         { "keepFullHistoryBodies", "\"yes\"" },
@@ -207,6 +251,13 @@ public sealed class SettingsStoreTests
         { "theme", "\"sepia\"" },
         { "theme", "\"Dark\"" },
         { "theme", "true" },
+        { "chosenEnvironments", "[\"local\"]" },
+        { "chosenEnvironments", "{\"/work/a\": 1}" },
+        { "globalVariables", "{\"name\": \"a\"}" },
+        { "globalVariables", "[{\"name\": \"a\", \"value\": \"1\", \"enabled\": true}]" },
+        { "globalVariables", "[{\"name\": \"a\", \"value\": 1, \"enabled\": true, \"secret\": false}]" },
+        { "environmentSecrets", "[{\"collection\": \"/work/a\", \"environment\": \"local\"}]" },
+        { "environmentSecrets", "[{\"collection\": \"/work/a\", \"environment\": \"local\", \"values\": {\"token\": null}}]" },
     };
 
     [Theory]
@@ -214,7 +265,16 @@ public sealed class SettingsStoreTests
     public async Task A_setting_that_cant_be_read_is_its_default_named_in_one_message_and_the_rest_still_apply(string name, string value)
     {
         var directory = NewDirectory();
-        var saved = new AppSettings { KeepFullHistoryBodies = true, OpenCollections = ["/work/a"], ProxyMode = ProxyMode.Never, Proxy = "http://p.test:1", Theme = ThemePreference.Dark };
+        var saved = new AppSettings
+        {
+            KeepFullHistoryBodies = true,
+            OpenCollections = ["/work/a"],
+            ProxyMode = ProxyMode.Never,
+            Proxy = "http://p.test:1",
+            Theme = ThemePreference.Dark,
+            ChosenEnvironments = new Dictionary<string, string> { ["/work/a"] = "local" },
+            Variables = Variables,
+        };
         Assert.Null(await Settings(directory).SaveAsync(saved, Token));
         await SetRowAsync(directory, name, value);
 
@@ -226,6 +286,9 @@ public sealed class SettingsStoreTests
             "openCollections" => saved with { OpenCollections = [] },
             "proxyMode" => saved with { ProxyMode = ProxyMode.Environment },
             "theme" => saved with { Theme = ThemePreference.System },
+            "chosenEnvironments" => saved with { ChosenEnvironments = new Dictionary<string, string>() },
+            "globalVariables" => saved with { Variables = saved.Variables with { Globals = [] } },
+            "environmentSecrets" => saved with { Variables = saved.Variables with { Secrets = [] } },
             _ => saved with { Proxy = "" },
         };
         Assert.Equal(expected, loaded.Settings);

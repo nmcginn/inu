@@ -23,6 +23,15 @@ public sealed partial class RequestTabView : UserControl
         BodyEditor.TextArea.TextView.AddHandler(DragDrop.DropEvent, OnBodyDrop, RoutingStrategies.Bubble);
     }
 
+    /// <summary>The environment list drops down: an environment file added or removed since is listed, or not.</summary>
+    private void OnEnvironmentsOpened(object? sender, EventArgs e)
+    {
+        if (DataContext is RequestTabViewModel tab)
+        {
+            UiWork.Start(tab.RefreshEnvironmentsAsync);
+        }
+    }
+
     /// <summary>Text dropped on the body editor goes the same way as a paste.</summary>
     private void OnBodyDrop(object? sender, DragEventArgs e)
     {

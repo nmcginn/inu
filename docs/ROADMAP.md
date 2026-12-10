@@ -12,9 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M9, M10 in Core and the CLI (decision 123), M14, M15, M17 to M25, and light and dark themes (decision 119) are merged. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M26 (environments in the desktop app, with the global scope), then M27 (asking before a collection tab with unsaved edits closes).
-- Open PRs waiting on review: none.
+- Current: M0 to M10, M14, M15, M17 to M25, and light and dark themes (decision 119) are merged; M26 (environments in the desktop app, decision 127) is in review. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M27 (asking before a collection tab with unsaved edits closes), then M28 (highlighting undefined variables, split from M26), then M11 (auth).
+- Open PRs waiting on review: M26, environments in the desktop app.
+- For the maintainer, from M26 (in review): secrets' values and global variables are kept in INU's database as typed (decisions 100, 126), keyed by the collection's folder as INU opened it; `inu run` finds them from a folder spelled in another case only when exactly one entry matches it (decision 127). Worth a look: the Environment list and Variables… on a collection tab, and the Variables button beside Settings.
 - For the maintainer, from M10 (merged): like decisions 118 and 121, Bruno's rules were read from its published source, not seen running; `bru-orders-api` and `orders-api` with `--env local` is the quickest look (`inu run fixtures/bruno/orders-api/users/get-user.yml --env local -v` against anything on port 8080).
 - For the maintainer, from M25 (merged): `omitHeaders` is written as filestore 0.15.0 and `jsonToBru` write it, read from their source, not seen running. `fixtures/bruno/saved/No defaults.yml` and `No Accept.yml`, and their `.bru` twins in `bru-saved/`, are the check: open and save them in Bruno and `git diff` should be empty; sent to a server that echoes its headers, Bruno should send neither User-Agent nor Accept for `No defaults`.
 - For the maintainer, from M23 (merged): INU's `.bru` writer follows `@usebruno/lang` 0.42.0's `jsonToBru` source; the session couldn't run Bruno. `fixtures/bruno/bru-saved/` is the check: open it in Bruno, save each request, and `git diff` should be empty (fixtures/bruno/README.md). Worth a look while there: a request created in INU's sidebar, and one edited and saved in an INU tab, opened in Bruno. The one choice made without Bruno's word is the settings a new `.bru` request gets (`encodeUrl`, `timeout`, `followRedirects`, `maxRedirects`, as `bru-orders-api` has them).
@@ -25,7 +26,7 @@ Update this at the end of every session.
 - For the maintainer, from M9's bodies under `data/` (merged): `fixtures/bruno/saved/` has two requests whose bodies are under `data/`. Opening `saved/` in Bruno is the check decision 107 asked for: whether they send their files, and how Bruno shows `data/`, which holds no requests (Bruno's CLI treats it as an empty folder).
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- Answered by the maintainer: closing a collection tab with unsaved edits asks first (decision 124, task M27); variable scopes stay in Bruno's order, PLAN §4.6 amended (decision 125); global variables are INU's own, in its database (decision 126, built in M26). No questions are open.
+- Answered by the maintainer: closing a collection tab with unsaved edits asks first (decision 124, task M27); variable scopes stay in Bruno's order, PLAN §4.6 amended (decision 125); global variables are INU's own, in its database (decision 126, built in M26, decision 127). No questions are open.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run on `master` has `inu-win-x64`; for macOS, `make package RID=osx-arm64` on a Mac (`RID=osx-x64` on an Intel one; decision 116). The README says how to open them unsigned.
 - Reported, not chased (decision 102): the idle GUI was over the 120 MB budget on Apple silicon's runner (122.8 to 126.2 MB, 125.4 MB on its last run, on macOS 26, against 70 to 85 MB on Intel macOS and 80 MB on Windows). CI no longer measures Apple silicon (decision 113); `make footprint` on the maintainer's Mac does, against `bench/footprint/osx-arm64.json`. Linux under Xvfb isn't held to it (decision 103).
 - For the maintainer, not blocking: the UI-stall tests run on every platform and are reported, not gated (decision 93), at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). A stall over the bar is a warning on the run: worth reading, because work moved onto the UI thread shows there first.
@@ -41,20 +42,14 @@ None right now.
 
 ## Open
 
-### M26: Environments in the desktop app
+### M28: Highlight undefined variables before sending
 
-- [ ] **Choose an environment for a collection in the window, see what isn't set before sending, and keep secret values in INU.**
-  *Needs:* M10 (Core and the CLI, decision 123).
-  - An environment switcher per open collection (its `environments/`, and "No environment"), kept with the other settings, applied to every tab of that collection. A collection tab already sends its request's, folders', and collection's variables filled in (decision 123); this adds the environment, and `{{process.env.NAME}}` from the environment INU was started in, after the collection's `.env`, as `inu run` reads it.
+- [ ] **A collection tab marks each `{{reference}}` nothing sets, in the URL, header rows, and body, as the tab is edited.**
+  *Needs:* M26's environments in the window (decision 127), so what's undefined is worked out with the chosen environment and INU's global variables. Split from M26: the tab's notes already name every undefined reference before sending (decision 127); this marks them where they're written, which is the editors' rendering, a surface M26 didn't touch.
   - Highlighting of undefined variables in the URL, header rows, and body before sending (PLAN §4.6), worked out off the UI thread as the tab is edited.
-  - Secret variables' values typed in INU, kept in INU's database as typed (decision 100), used by the tab and by `inu run`, which today sends a secret without a value empty and says to give it with `--env-var`.
-  - The global scope, below the collection (decision 125): INU's own global variables, kept in INU's database beside the other settings (decision 100), edited in the window and read by `inu run`, secrets kept as typed. *Decided (decision 126).*
 
   *Acceptance:*
-  - `inu run` and the GUI send identical requests for the same file and environment, on the echo fixture, byte for byte, secrets included.
   - The highlighting marks exactly the references `VariableResolver` reports as undefined, for each of the request's fields, and a stall test holds it under the 50 ms bar on a large body.
-  - A global variable set in the window is filled in by a collection tab and by `inu run` alike, below the collection's value and above nothing, and both send the same bytes for it.
-  - History keeps the requests secret values resolve into as sent (decision 51). *Decided (decisions 100, 101):* there is no OS secret store in the MVP; secret values are kept in plain text in INU's database, and may appear in written collection files.
 
 ### M27: Ask before closing a collection tab with unsaved edits
 
@@ -85,7 +80,7 @@ None right now.
 ### M12: GraphQL (GUI)
 
 - [ ] **Write GraphQL with schema-aware completion and validation.**
-  *Needs:* M10 and M26 (the introspection cache is keyed by environment), plus the AOT check on `HotChocolate.Language`. If that check fails, record the alternative in DECISIONS before building. The query editor needs GraphQL highlighting, which AvaloniaEdit doesn't ship: choose between `AvaloniaEdit.TextMate` (about 7 MB and 10 MB of idle memory, decision 57) and a small hand-written definition, and record why.
+  *Needs:* M10 and M26 (the introspection cache is keyed by environment; M26 in review), plus the AOT check on `HotChocolate.Language`. If that check fails, record the alternative in DECISIONS before building. The query editor needs GraphQL highlighting, which AvaloniaEdit doesn't ship: choose between `AvaloniaEdit.TextMate` (about 7 MB and 10 MB of idle memory, decision 57) and a small hand-written definition, and record why.
 
   *Acceptance:*
   - Against the in-process Hot Chocolate fixture, completion suggestions are asserted at fixed cursor positions: root fields, nested fields, arguments, enum values, and fragment spreads.
@@ -106,6 +101,7 @@ None right now.
 
 ## Done
 
+- M26 Environments in the desktop app: a collection's environment chosen in its tabs (or none), the same for each tab of it and kept in INU's settings by folder; a collection tab prepared as `inu run` prepares the file with `--env`, byte for byte, `process.env` from `.env` then the environment INU runs in; the Variables panel for INU's global variables (below the collection) and the chosen environment's secrets' values, kept in INU's database as typed and read by `inu run` too (`--env-var` over them); the notes following the choice. Highlighting the undefined references in the editors is M28 (126, 127).
 - M10 Variables and `inu run`, in Core and the CLI: `{{variables}}` filled in as Bruno's CLI fills them (request, folders, environment, collection; nested, typed, object paths, `process.env` from `.env` and the environment), what can't be (undefined, loops, generated values, empty secrets) sent as written and said; environments in both formats with `extends`; `inu run <file> --env <name> --env-var <name=value>` with `inu send`'s output, exit codes, and history; collection tabs sending the same. The desktop app's environments are M26 (123).
 - M25 Saving an entry sent without INU's defaults: `inu save` and "Save to collection" name User-Agent and Accept in Bruno's `omitHeaders` when the entry went without them, written as filestore writes it in YAML and `jsonToBru` in `.bru`, so the saved request sends what was sent with nothing to say; `fixtures/bruno/saved` and `bru-saved` gain the cases (122).
 - M23 Bruno `.bru` collections (write): a new request file as `jsonToBru` writes it (`BruWriter`); create, rename, move, a tab's Save, `inu save`, and "Save to collection" into `.bru`, each changing one file in its own text, rows aligned, blocks added in Bruno's order (`BruEdits`); what a `.bru` file can't hold refused by name, or a text body Bruno can't keep saved under `data/` (`BruLimits`); every `.bru` fixture round-trips through each edit; `fixtures/bruno/bru-saved` (121).

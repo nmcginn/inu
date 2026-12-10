@@ -218,7 +218,7 @@ public sealed class CollectionRequestPreparerTests(ServerFixture fixture)
 
         Assert.Equal(
             [
-                "{{baseUrl}} isn't set in the request, its folders, or the collection, and no environment is chosen, so it's sent as written.",
+                "{{baseUrl}} isn't set in the request, its folders, the collection, or INU's global variables, and no environment is chosen, so it's sent as written.",
                 "Bruno would add its Bearer token auth, set on the folder 'Users'. INU doesn't apply collection auth yet, so it's sent without it; add an Authorization header to send it.",
                 "Its scripts, tests, and assertions don't run: INU doesn't run Bruno's scripts.",
             ],

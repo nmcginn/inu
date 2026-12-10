@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Storage;
@@ -39,15 +40,31 @@ public sealed record AppSettings
     /// <summary>Whether the GUI follows the operating system's light or dark look, or always uses one.</summary>
     public ThemePreference Theme { get; init; } = ThemePreference.System;
 
+    /// <summary>
+    /// The environment chosen for each collection in the GUI, by the collection's folder (decision
+    /// 127); a collection with none chosen isn't in it. <c>inu run</c> takes its environment from
+    /// <c>--env</c> instead, as Bruno's CLI does.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ChosenEnvironments { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// INU's global variables and the values typed for environments' secrets (decisions 126, 127),
+    /// kept as typed (decision 100), and read by <c>inu run</c> too.
+    /// </summary>
+    public StoredVariables Variables { get; init; } = StoredVariables.None;
+
     public bool Equals(AppSettings? other) =>
         other is not null
         && KeepFullHistoryBodies == other.KeepFullHistoryBodies
         && OpenCollections.SequenceEqual(other.OpenCollections, StringComparer.Ordinal)
         && ProxyMode == other.ProxyMode
         && string.Equals(Proxy, other.Proxy, StringComparison.Ordinal)
-        && Theme == other.Theme;
+        && Theme == other.Theme
+        && ChosenEnvironments.Count == other.ChosenEnvironments.Count
+        && ChosenEnvironments.All(c => other.ChosenEnvironments.TryGetValue(c.Key, out var name) && string.Equals(c.Value, name, StringComparison.Ordinal))
+        && Variables.Equals(other.Variables);
 
-    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy, Theme);
+    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy, Theme, ChosenEnvironments.Count, Variables);
 }
 
 /// <summary>
@@ -74,9 +91,12 @@ public static class SettingNames
     public const string ProxyMode = "proxyMode";
     public const string Proxy = "proxy";
     public const string Theme = "theme";
+    public const string ChosenEnvironments = "chosenEnvironments";
+    public const string GlobalVariables = "globalVariables";
+    public const string EnvironmentSecrets = "environmentSecrets";
 
     /// <summary>Every setting this version knows.</summary>
-    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy, Theme];
+    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy, Theme, ChosenEnvironments, GlobalVariables, EnvironmentSecrets];
 }
 
 /// <summary>
@@ -106,6 +126,9 @@ public sealed class SettingsStore
     private const string ProxyModeName = SettingNames.ProxyMode;
     private const string ProxyName = SettingNames.Proxy;
     private const string ThemeName = SettingNames.Theme;
+    private const string ChosenEnvironmentsName = SettingNames.ChosenEnvironments;
+    private const string GlobalVariablesName = SettingNames.GlobalVariables;
+    private const string EnvironmentSecretsName = SettingNames.EnvironmentSecrets;
 
     private const string CreateTable =
         "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) WITHOUT ROWID;";
@@ -397,7 +420,7 @@ public sealed class SettingsStore
         var unreadable = new List<string>();
         foreach (var (name, json) in rows)
         {
-            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName or ThemeName))
+            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName or ThemeName or ChosenEnvironmentsName or GlobalVariablesName or EnvironmentSecretsName))
             {
                 // A newer INU's setting: kept, untouched.
                 continue;
@@ -456,9 +479,76 @@ public sealed class SettingsStore
             case ThemeName when value.ValueKind == JsonValueKind.String && ParseTheme(value.GetString()!) is { } theme:
                 applied = settings with { Theme = theme };
                 return true;
+            case ChosenEnvironmentsName when value.ValueKind == JsonValueKind.Object && value.EnumerateObject().All(p => p.Value.ValueKind == JsonValueKind.String):
+                applied = settings with
+                {
+                    ChosenEnvironments = value.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!, StringComparer.Ordinal),
+                };
+                return true;
+            case GlobalVariablesName when ParseGlobals(value) is { } globals:
+                applied = settings with { Variables = settings.Variables with { Globals = globals } };
+                return true;
+            case EnvironmentSecretsName when ParseSecrets(value) is { } secrets:
+                applied = settings with { Variables = settings.Variables with { Secrets = secrets } };
+                return true;
             default:
                 return false;
         }
+    }
+
+    /// <summary><c>[{"name", "value", "enabled", "secret"}]</c>, every field there and of its type; <c>null</c> otherwise.</summary>
+    private static List<CollectionVariable>? ParseGlobals(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var globals = new List<CollectionVariable>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object
+                || !item.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String
+                || !item.TryGetProperty("value", out var text) || text.ValueKind != JsonValueKind.String
+                || !item.TryGetProperty("enabled", out var enabled) || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                || !item.TryGetProperty("secret", out var secret) || secret.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return null;
+            }
+
+            globals.Add(new CollectionVariable(name.GetString()!, text.GetString()!, enabled.GetBoolean(), Secret: secret.GetBoolean()));
+        }
+
+        return globals;
+    }
+
+    /// <summary><c>[{"collection", "environment", "values": {name: value}}]</c>, every field there and of its type; <c>null</c> otherwise.</summary>
+    private static List<EnvironmentSecrets>? ParseSecrets(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var secrets = new List<EnvironmentSecrets>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object
+                || !item.TryGetProperty("collection", out var collection) || collection.ValueKind != JsonValueKind.String
+                || !item.TryGetProperty("environment", out var environment) || environment.ValueKind != JsonValueKind.String
+                || !item.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Object
+                || !values.EnumerateObject().All(p => p.Value.ValueKind == JsonValueKind.String))
+            {
+                return null;
+            }
+
+            secrets.Add(new EnvironmentSecrets(
+                collection.GetString()!,
+                environment.GetString()!,
+                values.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!, StringComparer.Ordinal)));
+        }
+
+        return secrets;
     }
 
     private static ProxyMode? ParseMode(string value) => value switch
@@ -508,6 +598,51 @@ public sealed class SettingsStore
         (ProxyModeName, Json(w => w.WriteStringValue(ModeName(settings.ProxyMode)))),
         (ProxyName, Json(w => w.WriteStringValue(settings.Proxy))),
         (ThemeName, Json(w => w.WriteStringValue(ThemeValue(settings.Theme)))),
+        (ChosenEnvironmentsName, Json(w =>
+        {
+            w.WriteStartObject();
+            foreach (var (collection, environment) in settings.ChosenEnvironments.OrderBy(c => c.Key, StringComparer.Ordinal))
+            {
+                w.WriteString(collection, environment);
+            }
+
+            w.WriteEndObject();
+        })),
+        (GlobalVariablesName, Json(w =>
+        {
+            w.WriteStartArray();
+            foreach (var variable in settings.Variables.Globals)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", variable.Name);
+                w.WriteString("value", variable.Value);
+                w.WriteBoolean("enabled", variable.Enabled);
+                w.WriteBoolean("secret", variable.Secret);
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        })),
+        (EnvironmentSecretsName, Json(w =>
+        {
+            w.WriteStartArray();
+            foreach (var secrets in settings.Variables.Secrets)
+            {
+                w.WriteStartObject();
+                w.WriteString("collection", secrets.Collection);
+                w.WriteString("environment", secrets.Environment);
+                w.WriteStartObject("values");
+                foreach (var (name, value) in secrets.Values.OrderBy(v => v.Key, StringComparer.Ordinal))
+                {
+                    w.WriteString(name, value);
+                }
+
+                w.WriteEndObject();
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        })),
     ];
 
     private static string Json(Action<Utf8JsonWriter> write)

@@ -8,8 +8,9 @@ namespace Inu.Core.Collections;
 
 /// <summary>
 /// What a collection request's <c>{{variables}}</c> may come from besides its own files (decision 123):
-/// an environment, values given for one run (<c>inu run --env-var</c>), and the process's environment
-/// for <c>{{process.env.NAME}}</c>. Never read from the process by Core itself.
+/// an environment, values given for one run (<c>inu run --env-var</c>), INU's own global variables
+/// and secrets' values (decision 127), and the process's environment for <c>{{process.env.NAME}}</c>.
+/// Never read from the process or the database by Core itself.
 /// </summary>
 public sealed record VariableSources
 {
@@ -23,14 +24,21 @@ public sealed record VariableSources
 
     /// <summary>The environment the front end runs in, for <c>{{process.env.NAME}}</c>; <c>null</c> for none.</summary>
     public Func<string, string?>? ProcessEnvironment { get; init; }
+
+    /// <summary>
+    /// INU's global variables, the scope below the collection's, and the values typed in INU for the
+    /// environment's secrets (decisions 126, 127), as the settings hold them.
+    /// </summary>
+    public StoredVariables Stored { get; init; } = StoredVariables.None;
 }
 
 /// <summary>
 /// Fills in <c>{{name}}</c> as Bruno's <c>interpolate</c> does (<c>@usebruno/common</c> 0.28.0, with
 /// <c>@usebruno/cli</c> 4.4.0's scopes), and remembers what it couldn't (decision 123):
 /// <list type="bullet">
-/// <item>Scopes, lowest first: the collection, the environment (and <c>--env-var</c>), each folder
-/// from the top down, then the request. A later one replaces an earlier one's name.</item>
+/// <item>Scopes, lowest first: INU's global variables (decision 126), the collection, the environment
+/// (its secrets with the values typed in INU, then <c>--env-var</c>), each folder from the top down,
+/// then the request. A later one replaces an earlier one's name.</item>
 /// <item>A reference is <c>{{</c>, then anything but <c>}</c>, then <c>}}</c>, matched exactly, spaces and all.
 /// A name that isn't set at any scope may be a path into an <c>object</c> variable (<c>{{user.id}}</c>),
 /// or <c>process.env.NAME</c>.</item>
@@ -67,10 +75,15 @@ public sealed class VariableResolver
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(dotEnv);
         var resolver = new VariableResolver(dotEnv, sources.ProcessEnvironment);
+        resolver.Set(sources.Stored.Globals, Scope.Global);
         resolver.Set(collection.Defaults.Variables, Scope.Collection);
         if (sources.Environment is { } environment)
         {
-            resolver.Set(environment.Variables, Scope.Environment);
+            // A secret's value is kept outside the file, by Bruno and by INU (decision 127).
+            var typed = sources.Stored.SecretsFor(collection.Directory, environment.Name);
+            resolver.Set(
+                environment.Variables.Select(v => v.Secret && typed.TryGetValue(v.Name, out var value) ? v with { Value = value } : v),
+                Scope.Environment);
         }
 
         foreach (var (name, value) in sources.Overrides)
@@ -107,7 +120,7 @@ public sealed class VariableResolver
     /// <summary>Bruno's generated values met (<c>$randomUUID</c>), which INU leaves as written.</summary>
     public IReadOnlyList<string> Generated => _generated;
 
-    /// <summary>The environment's secrets that were used, whose values Bruno keeps outside the file, so they're empty here.</summary>
+    /// <summary>The environment's secrets that were used with no value, because none was typed in INU or given for the run.</summary>
     public IReadOnlyList<string> EmptySecrets => _emptySecrets;
 
     /// <summary><paramref name="text"/> with every reference that can be filled in, filled in.</summary>
@@ -198,7 +211,7 @@ public sealed class VariableResolver
     {
         if (_variables.TryGetValue(placeholder, out var entry))
         {
-            if (entry.Variable.Secret && entry.Variable.Value.Length == 0)
+            if (entry.Scope == Scope.Environment && entry.Variable.Secret && entry.Variable.Value.Length == 0)
             {
                 Add(_emptySecrets, placeholder);
             }
@@ -330,6 +343,7 @@ public sealed class VariableResolver
 
     private enum Scope
     {
+        Global,
         Collection,
         Environment,
         Folder,

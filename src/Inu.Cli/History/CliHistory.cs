@@ -1,3 +1,4 @@
+using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Settings;
 
@@ -58,6 +59,29 @@ internal static class CliHistory
         return settings.Settings.KeepFullHistoryBodies
             ? (new HistoryStore(options with { KeepFullBodies = true }), null)
             : (store, null);
+    }
+
+    /// <summary>
+    /// INU's global variables and the secrets' values typed in its window (decisions 126, 127), for
+    /// <c>inu run</c>, read from the history database (or, before the GUI has moved it in, an earlier
+    /// INU's <c>settings.json</c>, which holds none); never written. Nothing when there's no history
+    /// directory or no database yet. A warning line when either can't be read, and the request is
+    /// filled in without them.
+    /// </summary>
+    public static async Task<(StoredVariables Variables, string? Warning)> ReadVariablesAsync(CliHost host, CancellationToken cancellationToken)
+    {
+        if (host.HistoryDirectory is not { } directory)
+        {
+            return (StoredVariables.None, null);
+        }
+
+        var settings = await new SettingsStore(Options(directory, host)).ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (settings.Error is { } error && (settings.Unread.Contains(SettingNames.GlobalVariables) || settings.Unread.Contains(SettingNames.EnvironmentSecrets)))
+        {
+            return (settings.Settings.Variables, $"{error} The request is filled in without INU's global variables or secrets' values that couldn't be read.");
+        }
+
+        return (settings.Settings.Variables, null);
     }
 
     /// <summary><c>INU_NO_HISTORY</c> set to anything but empty or <c>0</c> turns saving off, for scripts and CI (PLAN §4.3).</summary>
