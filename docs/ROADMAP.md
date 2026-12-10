@@ -12,10 +12,11 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M9, M14, M15, M17 to M22, M24, and light and dark themes (decision 119) are merged. In review: M23, writing `.bru` collections (decision 121). CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M25 (saving an entry sent without INU's defaults with `omitHeaders`, found in M24), then M10 (variables and `inu run`).
-- Open PRs waiting on review: M23, writing `.bru` collections (decision 121).
-- For the maintainer, from M23: INU's `.bru` writer follows `@usebruno/lang` 0.42.0's `jsonToBru` source; the session couldn't run Bruno. `fixtures/bruno/bru-saved/` is the check: open it in Bruno, save each request, and `git diff` should be empty (fixtures/bruno/README.md). Worth a look while there: a request created in INU's sidebar, and one edited and saved in an INU tab, opened in Bruno. The one choice made without Bruno's word is the settings a new `.bru` request gets (`encodeUrl`, `timeout`, `followRedirects`, `maxRedirects`, as `bru-orders-api` has them).
+- Current: M0 to M9, M14, M15, M17 to M24, and light and dark themes (decision 119) are merged. In review: M25, saving an entry sent without INU's defaults with `omitHeaders` (decision 122). CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M10 (variables and `inu run`).
+- Open PRs waiting on review: M25, saving an entry sent without INU's defaults (decision 122).
+- For the maintainer, from M25: `omitHeaders` is written as filestore 0.15.0 and `jsonToBru` write it, read from their source, not seen running. `fixtures/bruno/saved/No defaults.yml` and `No Accept.yml`, and their `.bru` twins in `bru-saved/`, are the check: open and save them in Bruno and `git diff` should be empty; sent to a server that echoes its headers, Bruno should send neither User-Agent nor Accept for `No defaults`.
+- For the maintainer, from M23 (merged): INU's `.bru` writer follows `@usebruno/lang` 0.42.0's `jsonToBru` source; the session couldn't run Bruno. `fixtures/bruno/bru-saved/` is the check: open it in Bruno, save each request, and `git diff` should be empty (fixtures/bruno/README.md). Worth a look while there: a request created in INU's sidebar, and one edited and saved in an INU tab, opened in Bruno. The one choice made without Bruno's word is the settings a new `.bru` request gets (`encodeUrl`, `timeout`, `followRedirects`, `maxRedirects`, as `bru-orders-api` has them).
 - For the maintainer, from M24 (merged): Bruno's `omitHeaders` was read from `@usebruno/common` 0.28.0's source, not seen running. A request in Bruno that leaves out User-Agent and Accept, sent to a server that echoes its headers, is the check; INU's tab for the same file should show both struck through.
 - For the maintainer, from the themes: whether the title bar follows the chosen theme on Windows and macOS (Avalonia sets it from the window's theme; the headless tests can't see it), and how the palette and the shiba accent look on your screens. `ThemeTests` keeps frames of both themes under `INU_TEST_FRAMES`.
 - For the maintainer, from M15: `fixtures/bruno/bru-orders-api` is `orders-api` as Bruno writes `.bru`, written by hand from Bruno's serializer source because the session couldn't run Bruno's packages. Opening it in Bruno and saving each request should change nothing on disk (as decision 86 did for YAML); any diff is Bruno's truth.
@@ -42,15 +43,6 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 ---
 
 ## Open
-
-### M25: Saving an entry sent without INU's defaults
-
-- [ ] **`inu save` and "Save to collection" write `settings.omitHeaders` for an entry sent without `User-Agent` or `Accept`, so the saved request sends what was sent.**
-  *Needs:* M24. Found in M24 (decision 120): `CollectionSaver` still says "It sends User-Agent, which INU adds to every collection request; the request sent went without it" (decision 92), which `omitHeaders` now lets a file avoid. It is the promotion writer's surface (decisions 91, 92), which M24 doesn't touch, and it changes what Bruno sends from the saved file too.
-
-  *Acceptance:*
-  - An entry sent without `User-Agent`, `Accept`, or both is saved with `omitHeaders` naming them, written as filestore 0.15.0 writes it in YAML and as `jsonToBru` writes it in `.bru` (decision 121), and prepares to exactly the headers sent, with no note about them.
-  - An entry sent with them writes no `omitHeaders`; `fixtures/bruno/saved/` gains the case, and its round trip holds.
 
 ### M10: Variables, environments, and `inu run`
 
@@ -101,6 +93,7 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 ## Done
 
+- M25 Saving an entry sent without INU's defaults: `inu save` and "Save to collection" name User-Agent and Accept in Bruno's `omitHeaders` when the entry went without them, written as filestore writes it in YAML and `jsonToBru` in `.bru`, so the saved request sends what was sent with nothing to say; `fixtures/bruno/saved` and `bru-saved` gain the cases (122).
 - M23 Bruno `.bru` collections (write): a new request file as `jsonToBru` writes it (`BruWriter`); create, rename, move, a tab's Save, `inu save`, and "Save to collection" into `.bru`, each changing one file in its own text, rows aligned, blocks added in Bruno's order (`BruEdits`); what a `.bru` file can't hold refused by name, or a text body Bruno can't keep saved under `data/` (`BruLimits`); every `.bru` fixture round-trips through each edit; `fixtures/bruno/bru-saved` (121).
 - M24 Bruno's `omitHeaders`: read from both formats as Bruno reads them (YAML's string items, `.bru`'s lists and their merges); INU's User-Agent and Accept left out as unticked rows with a note naming the setting, a header the request sets kept, Host and the body's Content-Type kept as Bruno keeps them, Content-Length kept with a note; struck through among a collection tab's read-only rows; Save leaves the setting as written (120).
 - Themes, at the maintainer's request: light and dark, following the system by default or always one, chosen under Settings → Appearance and kept with the other settings, applied at once and before the window first shows; a palette of INU's own (warm surfaces, the shiba's orange as the accent, methods and statuses in their colours, a status pill, JSON in each theme's colours, banners and selection that read in both), Fluent's compact density, and every text colour held to WCAG AA by a test (119).

@@ -53,8 +53,24 @@ public static class OpenCollectionWriter
         yaml.Append("  followRedirects: ").Append(request.FollowRedirects ? "true" : "false").Append('\n');
         Number(yaml, 1, "maxRedirects", request.MaxRedirects >= 0 ? request.MaxRedirects : CollectionRequestPreparer.BrunoMaxRedirects);
         yaml.Append("  forwardAuthorizationHeader: true\n");
+
+        // filestore's normalizeOmitHeaders: names trimmed, empty ones dropped, and no key for none.
+        var omit = OmitHeaderNames(request.OmitHeaders);
+        if (omit.Count > 0)
+        {
+            yaml.Append("  omitHeaders:\n");
+            foreach (var name in omit)
+            {
+                yaml.Append("    - ").Append(YamlScalarWriter.Write(name, "      ")).Append('\n');
+            }
+        }
+
         return yaml.ToString();
     }
+
+    /// <summary>The names of a request's <c>omitHeaders</c> as Bruno writes them: trimmed, and the empty ones left out.</summary>
+    internal static List<string> OmitHeaderNames(IEnumerable<string> names) =>
+        [.. names.Select(n => n.Trim()).Where(n => n.Length > 0)];
 
     /// <summary>
     /// A top-level key, after a blank line unless the line before is already blank, as

@@ -1,0 +1,26 @@
+meta {
+  name: No defaults
+  type: http
+  seq: 14
+}
+
+get {
+  url: http://localhost:8080/health
+  body: none
+  auth: none
+}
+
+headers {
+  X-Probe: 1
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+  omitHeaders: [
+    User-Agent
+    Accept
+  ]
+}

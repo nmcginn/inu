@@ -38,6 +38,12 @@ public sealed record NewHttpRequest
     public int MaxRedirects { get; init; }
 
     /// <summary>
+    /// Bruno's <c>settings.omitHeaders</c> (decision 120): the defaults the request goes without,
+    /// for a history entry that was sent without them (decision 122). Written only when it names one.
+    /// </summary>
+    public IReadOnlyList<string> OmitHeaders { get; init; } = [];
+
+    /// <summary>
     /// <c>auth: inherit</c>, as Bruno makes a new request: it uses whatever auth its folder or the
     /// collection sets. Otherwise none, which Bruno leaves out of the file.
     /// </summary>

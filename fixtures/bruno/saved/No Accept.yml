@@ -1,0 +1,20 @@
+info:
+  name: No Accept
+  type: http
+  seq: 15
+
+http:
+  method: POST
+  url: http://localhost:8080/events
+  body:
+    type: json
+    data: '{"ok":true}'
+
+settings:
+  encodeUrl: false
+  timeout: 1000
+  followRedirects: false
+  maxRedirects: 50
+  forwardAuthorizationHeader: true
+  omitHeaders:
+    - Accept

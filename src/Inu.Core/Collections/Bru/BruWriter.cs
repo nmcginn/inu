@@ -58,6 +58,21 @@ public static class BruWriter
         bru.Append("  timeout: ").Append(Math.Max(request.TimeoutMs, 0).ToString(CultureInfo.InvariantCulture)).Append('\n');
         bru.Append("  followRedirects: ").Append(request.FollowRedirects ? "true" : "false").Append('\n');
         bru.Append("  maxRedirects: ").Append((request.MaxRedirects >= 0 ? request.MaxRedirects : CollectionRequestPreparer.BrunoMaxRedirects).ToString(CultureInfo.InvariantCulture)).Append('\n');
+
+        // jsonToBru writes omitHeaders after every other setting, as a list of trimmed names, one a
+        // line, and leaves it out when none is left.
+        var omit = OpenCollection.OpenCollectionWriter.OmitHeaderNames(request.OmitHeaders);
+        if (omit.Count > 0)
+        {
+            bru.Append("  omitHeaders: [\n");
+            foreach (var name in omit)
+            {
+                bru.Append("    ").Append(name).Append('\n');
+            }
+
+            bru.Append("  ]\n");
+        }
+
         bru.Append("}\n\n");
 
         // stripLastLine: the second of the last block's two line breaks goes.
