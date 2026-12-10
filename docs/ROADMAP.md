@@ -12,10 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M9, M14, M15, M17 to M25, and light and dark themes (decision 119) are merged. In review: M10 in Core and the CLI, `{{variables}}` filled in as Bruno's CLI fills them, environments, and `inu run` (decision 123). CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M26 (environments in the desktop app).
-- Open PRs waiting on review: M10, variables and `inu run` (decision 123).
-- For the maintainer, from M10: variable scopes are built in Bruno's order (request, folder, environment, collection), not PLAN §4.6's (Q2), and there are no global variables yet (Q3). Like decisions 118 and 121, Bruno's rules were read from its published source, not seen running; `bru-orders-api` and `orders-api` with `--env local` is the quickest look (`inu run fixtures/bruno/orders-api/users/get-user.yml --env local -v` against anything on port 8080).
+- Current: M0 to M9, M10 in Core and the CLI (decision 123), M14, M15, M17 to M25, and light and dark themes (decision 119) are merged. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M26 (environments in the desktop app, with the global scope), then M27 (asking before a collection tab with unsaved edits closes).
+- Open PRs waiting on review: none.
+- For the maintainer, from M10 (merged): like decisions 118 and 121, Bruno's rules were read from its published source, not seen running; `bru-orders-api` and `orders-api` with `--env local` is the quickest look (`inu run fixtures/bruno/orders-api/users/get-user.yml --env local -v` against anything on port 8080).
 - For the maintainer, from M25 (merged): `omitHeaders` is written as filestore 0.15.0 and `jsonToBru` write it, read from their source, not seen running. `fixtures/bruno/saved/No defaults.yml` and `No Accept.yml`, and their `.bru` twins in `bru-saved/`, are the check: open and save them in Bruno and `git diff` should be empty; sent to a server that echoes its headers, Bruno should send neither User-Agent nor Accept for `No defaults`.
 - For the maintainer, from M23 (merged): INU's `.bru` writer follows `@usebruno/lang` 0.42.0's `jsonToBru` source; the session couldn't run Bruno. `fixtures/bruno/bru-saved/` is the check: open it in Bruno, save each request, and `git diff` should be empty (fixtures/bruno/README.md). Worth a look while there: a request created in INU's sidebar, and one edited and saved in an INU tab, opened in Bruno. The one choice made without Bruno's word is the settings a new `.bru` request gets (`encodeUrl`, `timeout`, `followRedirects`, `maxRedirects`, as `bru-orders-api` has them).
 - For the maintainer, from M24 (merged): Bruno's `omitHeaders` was read from `@usebruno/common` 0.28.0's source, not seen running. A request in Bruno that leaves out User-Agent and Accept, sent to a server that echoes its headers, is the check; INU's tab for the same file should show both struck through.
@@ -25,7 +25,7 @@ Update this at the end of every session.
 - For the maintainer, from M9's bodies under `data/` (merged): `fixtures/bruno/saved/` has two requests whose bodies are under `data/`. Opening `saved/` in Bruno is the check decision 107 asked for: whether they send their files, and how Bruno shows `data/`, which holds no requests (Bruno's CLI treats it as an empty folder).
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- Three questions are open: Q1, whether closing a collection tab with unsaved edits asks first; Q2, the order of variable scopes (built as Bruno's); and Q3, where global variables come from, which blocks only M26's global scope.
+- Answered by the maintainer: closing a collection tab with unsaved edits asks first (decision 124, task M27); variable scopes stay in Bruno's order, PLAN §4.6 amended (decision 125); global variables are INU's own, in its database (decision 126, built in M26). No questions are open.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run on `master` has `inu-win-x64`; for macOS, `make package RID=osx-arm64` on a Mac (`RID=osx-x64` on an Intel one; decision 116). The README says how to open them unsigned.
 - Reported, not chased (decision 102): the idle GUI was over the 120 MB budget on Apple silicon's runner (122.8 to 126.2 MB, 125.4 MB on its last run, on macOS 26, against 70 to 85 MB on Intel macOS and 80 MB on Windows). CI no longer measures Apple silicon (decision 113); `make footprint` on the maintainer's Mac does, against `bench/footprint/osx-arm64.json`. Linux under Xvfb isn't held to it (decision 103).
 - For the maintainer, not blocking: the UI-stall tests run on every platform and are reported, not gated (decision 93), at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). A stall over the bar is a warning on the run: worth reading, because work moved onto the UI thread shows there first.
@@ -35,20 +35,7 @@ Update this at the end of every session.
 
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
 
-- **Q1. Closing a collection tab with unsaved edits** (from M9's Save, decision 117). A collection tab now marks unsaved edits with a dot, but closing it (or INU) drops them without asking, as every INU tab's edits are dropped today. Bruno asks.
-  - A: ask, in a panel over the window like "Save to collection" (Save, Don't save, Cancel), for a tab and for quitting with such tabs open.
-  - B: close without asking, as today; the dot is the only warning.
-  - C: keep unsaved collection tabs across a restart, as their own state, and never ask.
-  Recommendation: A, since a collection tab's edits are meant for a shared file and are easy to lose; history tabs stay as they are. It blocks no scheduled task; the answer becomes a small task of its own.
-- **Q2. The order of variable scopes** (from M10, decision 123). PLAN §4.6 lists "request, then folder, then collection, then environment, then global". Bruno's CLI fills variables in as request, then folder, then environment, then collection, then global: an environment overrides the collection's value. With PLAN's order, a collection that sets `baseUrl: http://localhost:8080` as a default, which an environment overrides for staging, would send to localhost from every environment in INU and to staging in Bruno.
-  - A: Bruno's order, as built, amending PLAN §4.6.
-  - B: PLAN's order as written; INU then sends such collections differently from Bruno, and a note would say so.
-  Recommendation: A, for priority 4 (the same collection means the same request in INU and in Bruno). Built as A; B is a two-line change. It blocks nothing.
-- **Q3. Where global variables come from** (from M10, decision 123). PLAN §4.6's last scope is "global", below the collection. Bruno 4 keeps global environments in a workspace's `environments/` folder (`bru run --global-env <name> --workspace-path <dir>`); earlier Bruno kept them in its app's own storage. INU has neither a workspace nor globals today.
-  - A: INU's own global variables, kept in INU's database (decision 100), edited in the desktop app (M26), and read by `inu run`.
-  - B: Bruno's workspace global environments: `inu run --global-env <name> --workspace <dir>`, and a workspace folder chosen in the window.
-  - C: none until someone asks; "global" leaves PLAN §4.6.
-  Recommendation: A, since it serves both front ends without a workspace concept; B can follow if INU users share Bruno workspaces. It blocks only M26's global scope.
+None right now.
 
 ---
 
@@ -61,12 +48,26 @@ Questions the loop could not answer without guessing at behaviour, architecture,
   - An environment switcher per open collection (its `environments/`, and "No environment"), kept with the other settings, applied to every tab of that collection. A collection tab already sends its request's, folders', and collection's variables filled in (decision 123); this adds the environment, and `{{process.env.NAME}}` from the environment INU was started in, after the collection's `.env`, as `inu run` reads it.
   - Highlighting of undefined variables in the URL, header rows, and body before sending (PLAN §4.6), worked out off the UI thread as the tab is edited.
   - Secret variables' values typed in INU, kept in INU's database as typed (decision 100), used by the tab and by `inu run`, which today sends a secret without a value empty and says to give it with `--env-var`.
-  - The global scope, once Q3 is answered.
+  - The global scope, below the collection (decision 125): INU's own global variables, kept in INU's database beside the other settings (decision 100), edited in the window and read by `inu run`, secrets kept as typed. *Decided (decision 126).*
 
   *Acceptance:*
   - `inu run` and the GUI send identical requests for the same file and environment, on the echo fixture, byte for byte, secrets included.
   - The highlighting marks exactly the references `VariableResolver` reports as undefined, for each of the request's fields, and a stall test holds it under the 50 ms bar on a large body.
+  - A global variable set in the window is filled in by a collection tab and by `inu run` alike, below the collection's value and above nothing, and both send the same bytes for it.
   - History keeps the requests secret values resolve into as sent (decision 51). *Decided (decisions 100, 101):* there is no OS secret store in the MVP; secret values are kept in plain text in INU's database, and may appear in written collection files.
+
+### M27: Ask before closing a collection tab with unsaved edits
+
+- [ ] **Closing a collection tab that shows the unsaved dot, or quitting INU with any open, asks first.**
+  *Needs:* M9 (decision 117). *Decided (decision 124):* Bruno asks, and so does INU; history tabs close as they do today.
+  - A panel over the window, drawn as "Save to collection" is (decision 94's layout and keyboard rules): **Save**, **Don't save**, **Cancel**. Enter saves, Escape cancels, the window's shortcuts are off while it is open.
+  - Closing the window, Cmd+Q on macOS, and closing a tab by its button, middle click, or Ctrl+W (Cmd+W) all ask. Quitting with several such tabs asks once, listing them, with **Save all**, **Don't save**, **Cancel**.
+  - A save that's refused (the file changed on disk, decision 117) keeps the tab open, and INU open, with decision 96's notice, never drops the edits.
+
+  *Acceptance:*
+  - Headless tests: a clean collection tab and a history tab with edits close without a panel; an edited collection tab asks, and each button does what it says (the file on disk compared byte for byte after Save, unchanged after Don't save, the tab still open after Cancel).
+  - Quitting with two edited tabs in different collections asks once; Save all writes both; a refused save leaves INU open with that tab selected.
+  - The dirty check behind the panel runs off the UI thread, and a stall test holds closing an edited tab with a large body under the 50 ms bar.
 
 ### M11: Auth
 
