@@ -1,7 +1,4 @@
 using System.Text;
-using Inu.Core.Collections.Bru;
-using Inu.Core.Collections.OpenCollection;
-using Inu.Core.Collections.Yaml;
 using Inu.Core.Storage;
 
 namespace Inu.Core.Collections;
@@ -42,11 +39,38 @@ public static class CollectionEditor
             : null;
     }
 
-    /// <summary>Why <paramref name="fileName"/> (without <c>.yml</c>) can't be a request file's name, or <c>null</c>.</summary>
-    public static string? FileNameProblem(string fileName)
+    /// <summary>
+    /// Why <paramref name="name"/> can't be a request's name in <paramref name="collection"/>'s
+    /// format, or <c>null</c>: <see cref="DisplayNameProblem"/>, and for a <c>.bru</c> collection
+    /// what its <c>meta</c> block can't keep (spaces at the ends, which Bruno trims).
+    /// </summary>
+    public static string? DisplayNameProblem(string name, CollectionTree collection)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        return DisplayNameProblem(name) ?? RequestFiles.For(collection).NameProblem(name);
+    }
+
+    /// <summary>
+    /// Why <paramref name="fileName"/> (without its extension) can't be a request file's name, or
+    /// <c>null</c>. <paramref name="extension"/> is the collection's: <c>.yml</c>, or <c>.bru</c>.
+    /// </summary>
+    public static string? FileNameProblem(string fileName, string extension = ".yml")
     {
         ArgumentNullException.ThrowIfNull(fileName);
-        return fileName.Trim().Length == 0 ? "the request needs a file name." : CollectionSaver.NameProblem(fileName);
+        return fileName.Trim().Length == 0 ? "the request needs a file name." : CollectionSaver.NameProblem(fileName, extension);
+    }
+
+    /// <summary>
+    /// <paramref name="content"/> as <paramref name="request"/>'s file would hold it once saved: a
+    /// <c>.bru</c> file keeps query parameters and path parameters in blocks of their own, so their
+    /// order between the two kinds isn't kept (decision 121). For a tab to tell whether it has
+    /// anything to save.
+    /// </summary>
+    public static CollectionRequestContent AsSaved(CollectionRequest request, CollectionRequestContent content)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(content);
+        return RequestFiles.For(request).InFileOrder(content);
     }
 
     /// <summary>
@@ -65,13 +89,9 @@ public static class CollectionEditor
         ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(fileSystem);
 
-        if (collection.ReadOnlyReason is { } readOnly)
-        {
-            return CollectionEditResult.Failed(readOnly);
-        }
-
-        fileName = TrimExtension(fileName);
-        if ((DisplayNameProblem(name) ?? FileNameProblem(fileName)) is { } problem)
+        var files = RequestFiles.For(collection);
+        fileName = TrimExtension(fileName, files);
+        if ((DisplayNameProblem(name) ?? files.NameProblem(name) ?? FileNameProblem(fileName, files.Extension)) is { } problem)
         {
             return CollectionEditResult.Failed(problem);
         }
@@ -86,13 +106,13 @@ public static class CollectionEditor
             return CollectionEditResult.Failed("the URL has a line break or another control character in it. Paste it again on one line.");
         }
 
-        var path = Path.Join(folder.Path, fileName + OpenCollectionFormat.RequestExtension);
+        var path = Path.Join(folder.Path, fileName + files.Extension);
         if (Taken(folder, path, fileSystem, except: null) is { } taken)
         {
             return CollectionEditResult.Failed(taken);
         }
 
-        var text = OpenCollectionWriter.HttpRequest(new NewHttpRequest
+        var text = files.NewRequest(new NewHttpRequest
         {
             Name = name,
             Seq = CollectionSaver.NextSeq(folder),
@@ -124,13 +144,9 @@ public static class CollectionEditor
         ArgumentNullException.ThrowIfNull(fileName);
         ArgumentNullException.ThrowIfNull(fileSystem);
 
-        if (ReadOnly(request) is { } readOnly)
-        {
-            return CollectionEditResult.Failed(readOnly);
-        }
-
-        fileName = TrimExtension(fileName);
-        if ((DisplayNameProblem(name) ?? FileNameProblem(fileName)) is { } problem)
+        var files = RequestFiles.For(request);
+        fileName = TrimExtension(fileName, files);
+        if ((DisplayNameProblem(name) ?? (name == request.Name ? null : files.NameProblem(name)) ?? FileNameProblem(fileName, files.Extension)) is { } problem)
         {
             return CollectionEditResult.Failed(problem);
         }
@@ -140,7 +156,7 @@ public static class CollectionEditor
             return CollectionEditResult.Failed($"{request.Path} isn't in a collection's folder.");
         }
 
-        var destination = Path.Join(Path.GetDirectoryName(request.Path), fileName + OpenCollectionFormat.RequestExtension);
+        var destination = Path.Join(Path.GetDirectoryName(request.Path), fileName + files.Extension);
         var newName = name == request.Name ? null : name;
         return await ChangeAsync(request, folder, destination, newName, seq: null, fileSystem, cancellationToken).ConfigureAwait(false);
     }
@@ -156,11 +172,6 @@ public static class CollectionEditor
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(fileSystem);
-
-        if ((collection.ReadOnlyReason ?? ReadOnly(request)) is { } readOnly)
-        {
-            return CollectionEditResult.Failed(readOnly);
-        }
 
         if (!ReferenceEquals(folder.PathFromRoot()[0], collection.Root) || !ReferenceEquals(request.Parent?.PathFromRoot()[0], collection.Root))
         {
@@ -190,18 +201,15 @@ public static class CollectionEditor
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(fileSystem);
 
+        var files = RequestFiles.For(request);
+        content = files.InFileOrder(content);
         var before = CollectionRequestContent.Of(request);
         if (content == before)
         {
             return new CollectionEditResult(request.Path, null);
         }
 
-        if (request.File.Document is not { } document)
-        {
-            return CollectionEditResult.Failed(ReadOnly(request)!);
-        }
-
-        if (SaveProblem(request, content) is { } problem)
+        if ((SaveProblem(request, content) ?? files.ContentProblem(content)) is { } problem)
         {
             return CollectionEditResult.Failed(problem);
         }
@@ -212,7 +220,7 @@ public static class CollectionEditor
             return CollectionEditResult.Failed(readError!);
         }
 
-        var (edited, editError) = OpenCollectionEdits.SetContent(document, request.Kind, before, content);
+        var (edited, editError) = files.SetContent(request, content);
         if (edited is null)
         {
             return CollectionEditResult.Failed($"{Path.GetFileName(request.Path)} couldn't be saved: {editError}");
@@ -232,13 +240,6 @@ public static class CollectionEditor
         return new CollectionEditResult(request.Path, null);
     }
 
-    /// <summary>
-    /// Why INU won't change <paramref name="request"/>'s file, or <c>null</c>: a format INU only
-    /// reads keeps no document to edit (decision 118).
-    /// </summary>
-    private static string? ReadOnly(CollectionRequest request) =>
-        request.File.Document is null ? BruFormat.ReadOnlyReason : null;
-
     /// <summary>Why <paramref name="content"/> can't be written as a request file holds it, or <c>null</c>.</summary>
     private static string? SaveProblem(CollectionRequest request, CollectionRequestContent content)
     {
@@ -252,12 +253,14 @@ public static class CollectionEditor
             return "the URL has a line break or another control character in it. Paste it again on one line.";
         }
 
-        if (content.Headers.FirstOrDefault(h => h.Name.Trim().Length == 0 && h.Value.Length > 0) is { } unnamed)
+        // Only rows the tab added or changed: one the file already holds (a .bru ''' value, say) is the file's to keep.
+        var edited = content.Headers.Where(h => !request.Headers.Contains(h)).ToList();
+        if (edited.FirstOrDefault(h => h.Name.Trim().Length == 0 && h.Value.Length > 0) is { } unnamed)
         {
             return $"a header has the value '{unnamed.Value}' but no name. Give it a name, or remove the row.";
         }
 
-        if (content.Headers.Any(h => h.Name.Any(char.IsControl) || h.Value.Any(c => c is '\r' or '\n')))
+        if (edited.Any(h => h.Name.Any(char.IsControl) || h.Value.Any(c => c is '\r' or '\n')))
         {
             return "a header's name or value has a line break in it, which no request can send. Put it on one line.";
         }
@@ -290,7 +293,7 @@ public static class CollectionEditor
         string? text = null;
         if (name is not null || seq is not null)
         {
-            var (edited, editError) = OpenCollectionEdits.SetInfo(request.File.Document!, name, seq);
+            var (edited, editError) = RequestFiles.For(request).SetInfo(request, name, seq);
             if (edited is null)
             {
                 return CollectionEditResult.Failed($"{source} couldn't be changed: {editError}");
@@ -401,7 +404,7 @@ public static class CollectionEditor
     /// </summary>
     private static string? ReadBackProblem(CollectionRequest before, string path, string text, string name, int? seq, CollectionRequestContent? content = null)
     {
-        var (after, error) = OpenCollectionReader.ReadRequest(path, text);
+        var (after, error) = RequestFiles.For(before).ReadRequest(path, text);
         if (after is null)
         {
             return $"it would no longer read: {error}";
@@ -428,8 +431,11 @@ public static class CollectionEditor
             && after.HasVariables == before.HasVariables
             && after.HasAssertions == before.HasAssertions
             && after.Docs == before.Docs
-            && after.File.UnknownBlocks.Select(u => (u.KeyPath, u.Text)).SequenceEqual(before.File.UnknownBlocks.Select(u => (u.KeyPath, u.Text)));
+            && after.File.UnknownBlocks.Select(Unknown).SequenceEqual(before.File.UnknownBlocks.Select(Unknown));
         return same ? null : "the request itself reads back differently";
+
+        // A .bru name's path starts with its block's, which is the method's own (get.retry, put.retry).
+        static (string, string) Unknown(UnknownBlock u) => (u.KeyPath[(u.KeyPath.IndexOf('.', StringComparison.Ordinal) + 1)..], u.Text);
     }
 
     /// <summary>
@@ -492,6 +498,6 @@ public static class CollectionEditor
         }
     }
 
-    private static string TrimExtension(string fileName) =>
-        fileName.EndsWith(OpenCollectionFormat.RequestExtension, StringComparison.OrdinalIgnoreCase) ? fileName[..^OpenCollectionFormat.RequestExtension.Length] : fileName;
+    private static string TrimExtension(string fileName, RequestFiles files) =>
+        fileName.EndsWith(files.Extension, StringComparison.OrdinalIgnoreCase) ? fileName[..^files.Extension.Length] : fileName;
 }

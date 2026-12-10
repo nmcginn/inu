@@ -27,16 +27,27 @@ internal sealed record BruDocument(string Source, IReadOnlyList<BruBlock> Blocks
 /// <summary>
 /// One block: <c>headers { … }</c>, <c>body:json { … }</c>. <see cref="Pairs"/> for a dictionary,
 /// <see cref="Text"/> (taken out two spaces, as Bruno's <c>outdentString</c> does) for text.
+/// <see cref="Offset"/> is its name's first character and <see cref="End"/> just after its closing
+/// <c>}</c>, so a block can be replaced in the file's text (M23).
 /// </summary>
-internal sealed record BruBlock(string Name, BruBlockKind Kind, int Offset, int Line, int Column, IReadOnlyList<BruPair> Pairs, string Text);
+internal sealed record BruBlock(string Name, BruBlockKind Kind, int Offset, int Line, int Column, IReadOnlyList<BruPair> Pairs, string Text)
+{
+    public int End { get; init; }
+}
 
 /// <summary>
 /// One <c>name: value</c> line (or lines, for a <c>'''</c> value): the name as Bruno reads it
 /// (quotes and escapes taken off, a <c>~</c> kept), and the value trimmed as Bruno trims it, or
-/// its items when it's a <c>[ … ]</c> list.
+/// its items when it's a <c>[ … ]</c> list. <see cref="Offset"/> is the name's first character
+/// (its <c>~</c> or quote), <see cref="Start"/> the first of any <c>@annotation</c> lines above it,
+/// <see cref="ValueOffset"/> the value's first, and <see cref="End"/> just after the value.
 /// </summary>
 internal sealed record BruPair(string Key, string Value, IReadOnlyList<string>? List, int Offset, int End, int Line, int Column, int ValueLine, int ValueColumn)
 {
+    public int Start { get; init; }
+
+    public int ValueOffset { get; init; }
+
     /// <summary>The value as JavaScript's <c>String()</c> makes it: a list's items joined with commas.</summary>
     public string Text => List is null ? Value : string.Join(',', List);
 }
@@ -274,7 +285,7 @@ internal sealed class BruParser
         }
 
         var (line, column) = Position(start);
-        return new BruBlock(name, kind, start, line, column, pairs, "");
+        return new BruBlock(name, kind, start, line, column, pairs, "") { End = _pos };
     }
 
     /// <summary>
@@ -285,6 +296,7 @@ internal sealed class BruParser
     {
         var start = _pos;
         SkipSt();
+        var annotationsStart = _pos;
         while (true)
         {
             var save = _pos;
@@ -360,7 +372,7 @@ internal sealed class BruParser
         SkipSt();
         var (line, column) = Position(keyStart);
         var (valueLine, valueColumn) = Position(valueStart);
-        pair = new BruPair(key, value, list, keyStart, end, line, column, valueLine, valueColumn);
+        pair = new BruPair(key, value, list, keyStart, end, line, column, valueLine, valueColumn) { Start = annotationsStart, ValueOffset = valueStart };
         return true;
     }
 
@@ -680,7 +692,7 @@ internal sealed class BruParser
         }
 
         var (line, column) = Position(start);
-        return new BruBlock(name, BruBlockKind.Text, start, line, column, [], Outdent(_s[textStart..textEnd]));
+        return new BruBlock(name, BruBlockKind.Text, start, line, column, [], Outdent(_s[textStart..textEnd])) { End = _pos };
     }
 
     /// <summary><c>example = "example" st* "{" nl* examplecontent tagend</c>; <c>examplecontent = (~tagend any)*</c>. INU reads none of it.</summary>
@@ -702,7 +714,7 @@ internal sealed class BruParser
         }
 
         var (line, column) = Position(start);
-        return new BruBlock(name, BruBlockKind.Example, start, line, column, [], "");
+        return new BruBlock(name, BruBlockKind.Example, start, line, column, [], "") { End = _pos };
     }
 
     private void OpenBrace(string name)

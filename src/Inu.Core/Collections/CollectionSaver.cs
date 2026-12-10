@@ -31,9 +31,10 @@ public static class CollectionSaver
         StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Saves <paramref name="entry"/>'s request as <c>&lt;name&gt;.yml</c> in <paramref name="folder"/>,
-    /// a folder of a collection (an absolute path). <paramref name="name"/> is taken exactly as typed,
-    /// a <c>.yml</c> on it taken off; it is never normalised, so a name a file system would change is
+    /// Saves <paramref name="entry"/>'s request as <c>&lt;name&gt;.yml</c> (<c>&lt;name&gt;.bru</c> in a
+    /// <c>.bru</c> collection, decision 121) in <paramref name="folder"/>, a folder of a collection
+    /// (an absolute path). <paramref name="name"/> is taken exactly as typed, a <c>.yml</c> or
+    /// <c>.bru</c> on it taken off; it is never normalised, so a name a file system would change is
     /// refused rather than saved under another name. Never replaces a file. Throws only for cancellation.
     /// </summary>
     public static async Task<CollectionSaveResult> SaveHistoryEntryAsync(HistoryEntry entry, string folder, string name, IFileSystem fileSystem, CancellationToken cancellationToken)
@@ -43,12 +44,16 @@ public static class CollectionSaver
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(fileSystem);
 
-        if (name.EndsWith(OpenCollectionFormat.RequestExtension, StringComparison.OrdinalIgnoreCase))
+        foreach (var extension in new[] { OpenCollectionFormat.RequestExtension, Bru.BruFormat.RequestExtension })
         {
-            name = name[..^OpenCollectionFormat.RequestExtension.Length];
+            if (name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            {
+                name = name[..^extension.Length];
+                break;
+            }
         }
 
-        if (NameProblem(name) is { } nameProblem)
+        if (NameProblem(name, extension: null) is { } nameProblem)
         {
             return CollectionSaveResult.Failed(nameProblem);
         }
@@ -66,9 +71,10 @@ public static class CollectionSaver
             return CollectionSaveResult.Failed(opened.Error!);
         }
 
-        if (collection.ReadOnlyReason is { } readOnly)
+        var files = RequestFiles.For(collection);
+        if ((NameProblem(name, files.Extension) ?? files.NameProblem(name)) is { } formatProblem)
         {
-            return CollectionSaveResult.Failed($"{root} is a .bru collection. {readOnly}");
+            return CollectionSaveResult.Failed(formatProblem);
         }
 
         if (FindFolder(collection.Root, directory) is not { } into)
@@ -76,18 +82,18 @@ public static class CollectionSaver
             var exists = fileSystem.ListDirectories(Path.GetDirectoryName(directory) ?? directory)
                 .Any(d => string.Equals(Path.GetFullPath(d), directory, StringComparison.OrdinalIgnoreCase));
             return CollectionSaveResult.Failed(exists
-                ? $"Bruno doesn't read requests from {directory}: it skips environments/, node_modules, .git, and the folders the collection's opencollection.yml ignores. Choose another folder."
+                ? $"Bruno doesn't read requests from {directory}: it skips environments/, node_modules, .git, and the folders the collection's {(files == RequestFiles.Bru ? Bru.BruFormat.ConfigFileName : OpenCollectionFormat.CollectionFileName)} ignores. Choose another folder."
                 : $"there's no folder {Path.GetRelativePath(root, directory)} in the collection '{collection.Name}' ({root}). Create it first (in Bruno, or as a new directory), or choose a folder that exists.");
         }
 
-        var path = Path.Join(into.Path, name + OpenCollectionFormat.RequestExtension);
+        var path = Path.Join(into.Path, name + files.Extension);
         if (fileSystem.FileExists(path))
         {
             return CollectionSaveResult.Failed($"{path} already exists, and saving never replaces a request. Choose another name.");
         }
 
         var seq = NextSeq(into);
-        var promoted = HistoryPromotion.Promote(entry, name, seq);
+        var promoted = HistoryPromotion.Promote(entry, name, seq, files.Holds);
         if (promoted.Promoted is not { } promotion)
         {
             return CollectionSaveResult.Failed(promoted.Error!);
@@ -105,13 +111,15 @@ public static class CollectionSaver
 
             data = placed;
             promotion = promotion.WithDataFilePath(placed.RelativePath);
-            notes.Add($"Its body isn't UTF-8 text, so its {body.Bytes.Length:N0} bytes are saved as {placed.RelativePath}, from the collection's root, and the request sends that file.");
+            notes.Add(body.IsText
+                ? $"Its body is text a .bru file can't keep exactly ({body.Reason}), so its {body.Bytes.Length:N0} bytes are saved as {placed.RelativePath}, from the collection's root, and the request sends that file."
+                : $"Its body isn't UTF-8 text, so its {body.Bytes.Length:N0} bytes are saved as {placed.RelativePath}, from the collection's root, and the request sends that file.");
         }
 
         CollectionRequest? saved;
         try
         {
-            var text = OpenCollectionWriter.HttpRequest(promotion.Request);
+            var text = files.NewRequest(promotion.Request);
             if (await WriteNewFileAsync(path, Encoding.UTF8.GetBytes(text), fileSystem, cancellationToken).ConfigureAwait(false) is { } writeError)
             {
                 data?.TakeBack(fileSystem);
@@ -120,7 +128,7 @@ public static class CollectionSaver
 
             // Read back what is now on disk, as opening the collection would.
             var written = Encoding.UTF8.GetString(await fileSystem.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false));
-            (saved, var readError) = OpenCollectionReader.ReadRequest(path, written);
+            (saved, var readError) = files.ReadRequest(path, written);
             if (saved is null)
             {
                 fileSystem.DeleteFile(path);
@@ -238,9 +246,11 @@ public static class CollectionSaver
 
     /// <summary>
     /// Why <paramref name="name"/> can't be a request file's name on Windows, macOS, and Linux alike,
-    /// or <c>null</c> when it can. A <c>.yml</c> on it is the caller's to take off first.
+    /// or <c>null</c> when it can. An extension on it is the caller's to take off first.
+    /// <paramref name="extension"/> is the collection's (<c>.yml</c> or <c>.bru</c>), whose folder and
+    /// collection files a request can't be called; <c>null</c> before the collection is known.
     /// </summary>
-    public static string? NameProblem(string name)
+    public static string? NameProblem(string name, string? extension = ".yml")
     {
         ArgumentNullException.ThrowIfNull(name);
         if (name.Trim().Length == 0)
@@ -263,9 +273,14 @@ public static class CollectionSaver
             return $"'{name}' is a device name on Windows and can't be a file there. Choose another name.";
         }
 
-        var file = name + OpenCollectionFormat.RequestExtension;
-        if (file.Equals(OpenCollectionFormat.FolderFileName, StringComparison.OrdinalIgnoreCase)
-            || file.Equals(OpenCollectionFormat.CollectionFileName, StringComparison.OrdinalIgnoreCase))
+        if (extension is null)
+        {
+            return null;
+        }
+
+        var file = name + extension;
+        var reserved = string.Equals(extension, Bru.BruFormat.RequestExtension, StringComparison.OrdinalIgnoreCase) ? RequestFiles.Bru.ReservedFileNames : RequestFiles.Yaml.ReservedFileNames;
+        if (reserved.Any(r => file.Equals(r, StringComparison.OrdinalIgnoreCase)))
         {
             return $"a request can't be called '{name}': Bruno reads {file} as the folder's or collection's own settings. Choose another name.";
         }
@@ -278,8 +293,9 @@ public static class CollectionSaver
     /// <paramref name="taken"/> (file names in the folder, compared ignoring case) already has: the
     /// method and the URL's last path segment, as the tab's title reads, so <c>GET
     /// https://api.test/users/42?x=1</c> is "GET 42". A name already taken gets " 2", " 3", and so on.
+    /// <paramref name="extension"/> is the collection's: <c>.yml</c>, or <c>.bru</c>.
     /// </summary>
-    public static string SuggestName(string method, string url, IEnumerable<string> taken)
+    public static string SuggestName(string method, string url, IEnumerable<string> taken, string extension = ".yml")
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(url);
@@ -298,13 +314,13 @@ public static class CollectionSaver
         };
 
         var text = FileNameFor($"{method.Trim()} {last}".Trim(), 60);
-        if (NameProblem(text) is not null)
+        if (NameProblem(text, extension) is not null)
         {
             text = "New request";
         }
 
         var candidate = text;
-        for (var n = 2; files.Contains(candidate + OpenCollectionFormat.RequestExtension); n++)
+        for (var n = 2; files.Contains(candidate + extension); n++)
         {
             candidate = $"{text} {n}";
         }

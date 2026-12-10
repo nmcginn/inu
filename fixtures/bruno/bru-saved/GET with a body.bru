@@ -1,0 +1,26 @@
+meta {
+  name: GET with a body
+  type: http
+  seq: 5
+}
+
+get {
+  url: http://[::1]:8080/search
+  body: file
+  auth: none
+}
+
+headers {
+  Content-Type: text/plain
+}
+
+body:file {
+  file: @file(data/GET with a body.txt) @contentType(text/plain)
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

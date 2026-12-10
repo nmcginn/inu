@@ -376,14 +376,17 @@ public sealed class UiStallTests(ServerFixture fixture)
     /// <summary>
     /// M9's "Save to collection" (decision 94) into the 1,500-request folder of a 2,000-request
     /// collection: the panel opening, the entry read, the file written, the collection read again,
-    /// and the new request revealed at the end of its expanded folder, all with no stall.
+    /// and the new request revealed at the end of its expanded folder, all with no stall. In YAML
+    /// and in <c>.bru</c> (M23, decision 121).
     /// </summary>
-    [AvaloniaFact]
-    public async Task Saving_a_send_into_a_2000_request_collection_and_revealing_it_never_blocks_for_50_ms()
+    [AvaloniaTheory]
+    [InlineData("yml")]
+    [InlineData("bru")]
+    public async Task Saving_a_send_into_a_2000_request_collection_and_revealing_it_never_blocks_for_50_ms(string format)
     {
         StartFromACollectedHeap();
-        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
-        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50, format);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5, format);
         await WarmUpAsync(fixture.Server.Url("/echo"));
         await using (var warmed = await CollectionWindowAsync())
         {
@@ -396,10 +399,10 @@ public sealed class UiStallTests(ServerFixture fixture)
         var saved = await SaveStepsAsync(shown, large, fixture.Server.Url("/echo?large"), probe);
         probe.Dispose();
 
-        Assert.Equal(Path.Combine(large, "bulk", "GET echo.yml"), saved);
+        Assert.Equal(Path.Combine(large, "bulk", $"GET echo.{format}"), saved);
         Assert.Equal(saved, shown.Vm.Collections.SelectedRow?.Item.Path);
         Assert.Equal(2_001, shown.Vm.Collections.Open.Single().RequestCount);
-        Report("Save to collection: 2,000-request collection, revealed in its 1,500-request folder", probe);
+        Report($"Save to collection: 2,000-request collection ({format}), revealed in its 1,500-request folder", probe);
         Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
         AssertNoStall(probe);
     }
@@ -437,14 +440,17 @@ public sealed class UiStallTests(ServerFixture fixture)
     /// <summary>
     /// M9's New request, Rename, and Move (decision 95) in a 2,000-request collection: renaming the
     /// last of the 1,500 requests in its expanded folder, moving it to another folder, and creating
-    /// one there, each with the collection read again and the request revealed, with no stall.
+    /// one there, each with the collection read again and the request revealed, with no stall. In
+    /// YAML and in <c>.bru</c> (M23, decision 121).
     /// </summary>
-    [AvaloniaFact]
-    public async Task Creating_renaming_and_moving_in_a_2000_request_collection_never_blocks_for_50_ms()
+    [AvaloniaTheory]
+    [InlineData("yml")]
+    [InlineData("bru")]
+    public async Task Creating_renaming_and_moving_in_a_2000_request_collection_never_blocks_for_50_ms(string format)
     {
         StartFromACollectedHeap();
-        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
-        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50, format);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5, format);
         await WarmUpAsync(fixture.Server.Url("/echo"));
         await using (var warmed = await CollectionWindowAsync())
         {
@@ -457,10 +463,10 @@ public sealed class UiStallTests(ServerFixture fixture)
         var created = await RequestFileStepsAsync(shown, large, probe);
         probe.Dispose();
 
-        Assert.Equal(Path.Combine(large, "folder-01", "Created.yml"), created);
-        Assert.True(File.Exists(Path.Combine(large, "folder-01", "Renamed.yml")));
+        Assert.Equal(Path.Combine(large, "folder-01", $"Created.{format}"), created);
+        Assert.True(File.Exists(Path.Combine(large, "folder-01", $"Renamed.{format}")));
         Assert.Equal(2_001, shown.Vm.Collections.Open.Single().RequestCount);
-        Report("New request, Rename, Move: 2,000-request collection, the last of a 1,500-request folder", probe);
+        Report($"New request, Rename, Move: 2,000-request collection ({format}), the last of a 1,500-request folder", probe);
         Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
         AssertNoStall(probe);
     }
@@ -469,14 +475,17 @@ public sealed class UiStallTests(ServerFixture fixture)
     /// M9's Save (decision 105) in a 2,000-request collection: opening the last of the 1,500
     /// requests in its expanded folder as its file holds it, editing its URL (the parameters table
     /// following it), a header, and its body, saving it (written, read again, and taken in by the
-    /// tab), switching its body type, and saving again, with no stall.
+    /// tab), switching its body type, and saving again, with no stall. In YAML and in <c>.bru</c>
+    /// (M23, decision 121).
     /// </summary>
-    [AvaloniaFact]
-    public async Task Editing_and_saving_a_request_of_a_2000_request_collection_never_blocks_for_50_ms()
+    [AvaloniaTheory]
+    [InlineData("yml")]
+    [InlineData("bru")]
+    public async Task Editing_and_saving_a_request_of_a_2000_request_collection_never_blocks_for_50_ms(string format)
     {
         StartFromACollectedHeap();
-        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50);
-        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5);
+        var large = await WriteCollectionAsync(bulk: 1_500, folders: 10, perFolder: 50, format);
+        var warm = await WriteCollectionAsync(bulk: 60, folders: 2, perFolder: 5, format);
         await WarmUpAsync(fixture.Server.Url("/echo"));
         await using (var warmed = await CollectionWindowAsync())
         {
@@ -489,9 +498,9 @@ public sealed class UiStallTests(ServerFixture fixture)
         var text = await EditAndSaveStepsAsync(shown, large, probe);
         probe.Dispose();
 
-        Assert.Contains("url: \"{{baseUrl}}/items/:item?expand=owner&page=2\"", text, StringComparison.Ordinal);
-        Assert.Contains("type: form-urlencoded", text, StringComparison.Ordinal);
-        Report("Edit and Save: 2,000-request collection, the last of a 1,500-request folder", probe);
+        Assert.Contains(format == "bru" ? "url: {{baseUrl}}/items/:item?expand=owner&page=2\n" : "url: \"{{baseUrl}}/items/:item?expand=owner&page=2\"", text, StringComparison.Ordinal);
+        Assert.Contains(format == "bru" ? "body: formUrlEncoded" : "type: form-urlencoded", text, StringComparison.Ordinal);
+        Report($"Edit and Save: 2,000-request collection ({format}), the last of a 1,500-request folder", probe);
         Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
         AssertNoStall(probe);
     }

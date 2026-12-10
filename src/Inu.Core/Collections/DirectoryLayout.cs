@@ -40,9 +40,6 @@ internal sealed class DirectoryLayout
 
     public required Func<string, string, (CollectionRequest? Request, CollectionFileError? Error)> ReadRequest { get; init; }
 
-    /// <summary>Why INU won't change a collection in this format, or <c>null</c>.</summary>
-    public string? ReadOnlyReason { get; init; }
-
     public Task<CollectionOpenResult> OpenAsync(string directory, IFileSystem fileSystem, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(directory);
@@ -169,7 +166,7 @@ internal sealed class DirectoryLayout
                 Name = settings.Name,
                 Directory = root,
                 FormatName = FormatName,
-                ReadOnlyReason = ReadOnlyReason,
+                RequestExtension = RequestExtension,
                 Version = settings.Version,
                 Defaults = settings.Defaults,
                 Root = folder,

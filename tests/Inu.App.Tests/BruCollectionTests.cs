@@ -1,17 +1,17 @@
 using System.Text;
 using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
 using Inu.App.ViewModels;
 using Inu.Core.Collections;
-using Inu.Core.Collections.Bru;
 using Inu.Core.Storage;
 using static Inu.App.Tests.AppTestKit;
 
 namespace Inu.App.Tests;
 
 /// <summary>
-/// M15 in the window (decision 118): a <c>.bru</c> collection opens, browses, and sends as a YAML
-/// one does; files Bruno can't read are rows with their line; a change outside INU reaches the
-/// sidebar and the tabs; and nothing in the window offers to write one of its files.
+/// M15 and M23 in the window (decisions 118, 121): a <c>.bru</c> collection opens, browses, sends,
+/// and is written as a YAML one is; files Bruno can't read are rows with their line; and a change
+/// outside INU reaches the sidebar and the tabs.
 /// </summary>
 public sealed class BruCollectionTests(ServerFixture fixture)
 {
@@ -125,54 +125,109 @@ public sealed class BruCollectionTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
-    public async Task A_bru_tab_can_be_edited_and_sent_but_not_saved_and_the_sidebar_offers_no_file_changes()
+    public async Task A_bru_tab_saves_its_edits_into_its_file_changing_only_what_was_edited_and_then_has_nothing_left_to_save()
     {
         var url = fixture.Server.Url("/echo");
         var root = await WriteCollectionAsync(url);
         await using var vm = await StartedWithAsync(root);
         var tab = await OpenAsync(vm, "Create a shiba");
-        var before = await File.ReadAllTextAsync(Path.Join(root, "api", "create.bru"), Token);
+        var file = Path.Join(root, "api", "create.bru");
+        var original = await File.ReadAllTextAsync(file, Token);
 
-        Assert.Equal(BruFormat.ReadOnlyReason, tab.SaveHint);
-        Assert.False(tab.SaveCommand.CanExecute(null));
-        tab.Url = url + "?edited=1";
-        await tab.SendAsync();
+        Assert.Equal("Save these edits to create.bru (Ctrl+S, or Cmd+S on macOS). Invalid certificates (-k) are this tab's only, and aren't saved.", tab.SaveHint);
+        Assert.True(tab.SaveCommand.CanExecute(null));
 
-        Assert.StartsWith("PUT /echo?edited=1 ", Echoed(tab), StringComparison.Ordinal);
+        // A query parameter and a path parameter, which the tab lists query first and the file keeps in a block each.
+        tab.Url = url + "/:id?edited=1";
+        tab.Params.Single(p => p.Name == "id").Value = "7";
+        Dispatcher.UIThread.RunJobs();
         Assert.True(tab.HasUnsavedChanges);
-        Assert.Contains("doesn't save .bru files", tab.UnsavedHint, StringComparison.Ordinal);
-        Assert.False(tab.SaveCommand.CanExecute(null));
-        Assert.Equal(before, await File.ReadAllTextAsync(Path.Join(root, "api", "create.bru"), Token));
+        await tab.SaveCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
 
-        var request = vm.Collections.Rows.Single(r => r.Name == "Create a shiba");
-        var folder = vm.Collections.Rows.Single(r => r.Name == "API");
-        Assert.False(vm.NewRequestCommand.CanExecute(folder));
-        Assert.False(vm.RenameRequestCommand.CanExecute(request));
-        Assert.False(vm.MoveRequestCommand.CanExecute(request));
+        Assert.Null(tab.SaveError);
+        Assert.False(tab.HasUnsavedChanges);
+        Assert.Equal(
+            original
+                .Replace($"  url: {url}\n", $"  url: {url}/:id?edited=1\n", StringComparison.Ordinal)
+                .Replace("headers {", "params:query {\n  edited: 1\n}\n\nparams:path {\n  id: 7\n}\n\nheaders {", StringComparison.Ordinal),
+            await File.ReadAllTextAsync(file, Token));
 
-        // A YAML collection open beside it still offers them.
-        await vm.Collections.OpenAsync(Path.Combine(Fixtures, "orders-api"));
-        Assert.True(vm.RenameRequestCommand.CanExecute(vm.Collections.Rows.Single(r => r.Name == "Health" && r.Collection.FormatName == "OpenCollection YAML")));
+        await tab.SendAsync();
+        Assert.StartsWith("PUT /echo/7?edited=1 ", Echoed(tab), StringComparison.Ordinal);
+
+        // What a .bru file can't hold is said, and the file stays as it was.
+        var saved = await File.ReadAllTextAsync(file, Token);
+        tab.Method = "Put";
+        Dispatcher.UIThread.RunJobs();
+        await tab.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("a .bru file keeps the method in one case: Bruno writes it in lower case and sends it in upper case, so 'Put' can't be saved as typed. Use PUT.", tab.SaveError);
+        Assert.Equal(saved, await File.ReadAllTextAsync(file, Token));
     }
 
     [AvaloniaFact]
-    public async Task Save_to_collection_offers_only_collections_INU_can_write_and_says_why_when_a_bru_one_is_opened()
+    public async Task The_sidebar_creates_renames_and_moves_bru_requests_each_as_one_bru_file()
     {
-        await using var vm = new MainWindowViewModel(Services() with { Folders = new CollectionTests.FakeFolderPicker(Path.Combine(Fixtures, "bru-orders-api")) });
-        await vm.StartAsync();
-        await vm.Collections.OpenAsync(Path.Combine(Fixtures, "orders-api"));
-        var tab = vm.SelectedTab!;
-        tab.Url = fixture.Server.Url("/echo");
+        var root = await WriteCollectionAsync(fixture.Server.Url("/echo"));
+        await using var vm = await StartedWithAsync(root);
+        var tab = await OpenAsync(vm, "Create a shiba");
+        Assert.True(vm.NewRequestCommand.CanExecute(vm.Collections.Rows.Single(r => r.Name == "API")));
+
+        vm.RenameRequestCommand.Execute(vm.Collections.Rows.Single(r => r.Name == "Create a shiba"));
+        var rename = vm.RequestFile!;
+        rename.Name = "Create a dog";
+        Assert.Equal("Saved as api/Create a dog.bru in Echo.", rename.FileHint);
+        await rename.CommitCommand.ExecuteAsync(null);
+
+        var renamed = Path.Join(root, "api", "Create a dog.bru");
+        Assert.Null(vm.RequestFile);
+        Assert.False(File.Exists(Path.Join(root, "api", "create.bru")));
+        Assert.Equal(Create(fixture.Server.Url("/echo"), "v1").Replace("name: Create a shiba", "name: Create a dog", StringComparison.Ordinal), await File.ReadAllTextAsync(renamed, Token));
+        Assert.Equal(renamed, tab.CollectionPath);
+
+        vm.MoveRequestCommand.Execute(vm.Collections.Rows.Single(r => r.Name == "Create a dog"));
+        var move = vm.RequestFile!;
+        move.SelectedFolder = move.Folders.Single(f => f.Folder.Path == root);
+        await move.CommitCommand.ExecuteAsync(null);
+
+        var moved = Path.Join(root, "Create a dog.bru");
+        Assert.True(File.Exists(moved));
+        Assert.Equal(moved, tab.CollectionPath);
+
+        vm.NewRequestCommand.Execute(vm.Collections.Rows.Single(r => r.Name == "API"));
+        var create = vm.RequestFile!;
+        create.Name = "Health";
+        create.Url = "http://localhost/health";
+        Assert.Equal("Saved as api/Health.bru in Echo.", create.FileHint);
+        await create.CommitCommand.ExecuteAsync(null);
+        Assert.StartsWith("meta {\n  name: Health\n  type: http\n  seq: 1\n}\n\nget {\n  url: http://localhost/health\n  body: none\n  auth: inherit\n}\n", await File.ReadAllTextAsync(Path.Join(root, "api", "Health.bru"), Token), StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task Save_to_collection_offers_a_bru_collection_s_folders_and_saves_a_bru_file_into_one()
+    {
+        var root = await WriteCollectionAsync(fixture.Server.Url("/echo"));
+        await using var vm = await StartedWithAsync(root);
+        var tab = vm.Tabs[0];
+        tab.Url = fixture.Server.Url("/echo?q=柴犬");
         await tab.SendAsync();
 
         await tab.SaveToCollectionCommand.ExecuteAsync(null);
         var panel = Assert.IsType<SaveToCollectionViewModel>(vm.SaveToCollection);
         await panel.Loading;
-        await panel.OpenCollectionCommand.ExecuteAsync(null);
+        panel.SelectedFolder = panel.Folders.Single(f => f.Display == "Echo › API");
+        panel.Name = "Search.bru";
+        Assert.Equal("Saved as api/Search.bru in Echo.", panel.FileHint);
+        panel.Name = "folder";
+        Assert.Equal("a request can't be called 'folder': Bruno reads folder.bru as the folder's or collection's own settings. Choose another name.", panel.NameProblem);
+        panel.Name = "Search";
+        await panel.SaveCommand.ExecuteAsync(null);
 
-        Assert.Equal(2, vm.Collections.Open.Count);
-        Assert.All(panel.Folders, f => Assert.Equal("OpenCollection YAML", f.Collection.FormatName));
-        Assert.Equal($"Orders API is a .bru collection. {BruFormat.ReadOnlyReason}", panel.Error);
+        var file = Path.Join(root, "api", "Search.bru");
+        Assert.Null(panel.Error);
+        Assert.Equal(file, panel.SavedFile);
+        Assert.StartsWith("meta {\n  name: Search\n  type: http\n  seq: 2\n}\n\nget {\n  url: " + fixture.Server.Url("/echo?q=柴犬") + "\n", await File.ReadAllTextAsync(file, Token), StringComparison.Ordinal);
+        Assert.Equal(file, vm.Collections.SelectedRow?.Item.Path);
     }
 
     [AvaloniaFact]

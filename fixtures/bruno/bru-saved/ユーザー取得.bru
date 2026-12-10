@@ -1,0 +1,24 @@
+meta {
+  name: ユーザー取得
+  type: http
+  seq: 8
+}
+
+http {
+  method: purge
+  url: http://localhost:8080/ユーザー/取得?名前=犬
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{cookie}}
+  Cookie: {{cookie2}}
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

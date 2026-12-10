@@ -165,16 +165,8 @@ public sealed partial class RequestTabViewModel
 
     public bool HasSaveError => SaveError is not null;
 
-    public string SaveHint => ReadOnlyReason
-        ?? "Save these edits to " + (CollectionPath is { } path ? Path.GetFileName(path) : "the request's file") + " (Ctrl+S, or Cmd+S on macOS). Invalid certificates (-k) are this tab's only, and aren't saved.";
-
-    /// <summary>Why this tab's file can't be saved by INU (a <c>.bru</c> collection's, decision 118); its edits are for sending.</summary>
-    public string? ReadOnlyReason => _collection?.ReadOnlyReason;
-
-    /// <summary>What the unsaved-edits dot on the tab says.</summary>
-    public string UnsavedHint => ReadOnlyReason is null
-        ? "Not saved to its file (Ctrl+S saves)"
-        : "Edited in INU, for sending: INU doesn't save .bru files yet";
+    public string SaveHint =>
+        "Save these edits to " + (CollectionPath is { } path ? Path.GetFileName(path) : "the request's file") + " (Ctrl+S, or Cmd+S on macOS). Invalid certificates (-k) are this tab's only, and aren't saved.";
 
     /// <summary>
     /// A tab holding a collection request as its file has it (decision 105), with what INU, the
@@ -436,7 +428,7 @@ public sealed partial class RequestTabViewModel
 
     /// <summary>The tab's request differs from its file's.</summary>
     private bool HasContentEdits() =>
-        FileRequest is { } request && (!TryBuildContent(out var content, out _) || content != CollectionRequestContent.Of(request));
+        FileRequest is { } request && (!TryBuildContent(out var content, out _) || CollectionEditor.AsSaved(request, content) != CollectionRequestContent.Of(request));
 
     /// <summary>The request as the tab shows it, without the body's text; for the read-only headers.</summary>
     private CollectionRequestContent Shape() => new()
@@ -517,14 +509,12 @@ public sealed partial class RequestTabViewModel
         }
     }
 
-    private bool CanSave() => IsCollectionRequest && !IsSaving && ReadOnlyReason is null;
+    private bool CanSave() => IsCollectionRequest && !IsSaving;
 
-    /// <summary>The collection the tab's file is in has been taken (opened or read again), so whether it can be saved may have changed.</summary>
+    /// <summary>The collection the tab's file is in has been taken (opened or read again), so its file's name, and whether Save can run, may have changed.</summary>
     private void CollectionTaken()
     {
-        OnPropertyChanged(nameof(ReadOnlyReason));
         OnPropertyChanged(nameof(SaveHint));
-        OnPropertyChanged(nameof(UnsavedHint));
         SaveCommand.NotifyCanExecuteChanged();
     }
 

@@ -260,10 +260,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
     }
 
-    // A .bru collection is read and sent, not written, until M23 (decision 118), so these are off for its rows.
-    private bool CanNewRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is { Collection.ReadOnlyReason: null };
+    private bool CanNewRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is not null;
 
-    private bool IsRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is { Item: CollectionRequest, Collection.ReadOnlyReason: null };
+    private bool IsRequest(CollectionRowViewModel? row) => (row ?? Collections.SelectedRow) is { Item: CollectionRequest };
 
     /// <summary>"Rename…", or F2 in the collections list: the request chosen, or the one selected.</summary>
     [RelayCommand(CanExecute = nameof(IsRequest))]

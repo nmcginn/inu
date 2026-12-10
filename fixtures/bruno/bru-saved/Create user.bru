@@ -1,0 +1,31 @@
+meta {
+  name: Create user
+  type: http
+  seq: 2
+}
+
+post {
+  url: http://localhost:8080/users?notify=true
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: {{authorization}}
+  User-Agent: inu/0.1.0
+  Accept: */*
+  x-dup: 1
+  X-DUP: 2
+  Content-Type: application/json
+}
+
+body:json {
+  {"name":"Ada","tags":["admin","ops"]}
+}
+
+settings {
+  encodeUrl: false
+  timeout: 2500
+  followRedirects: true
+  maxRedirects: 50
+}

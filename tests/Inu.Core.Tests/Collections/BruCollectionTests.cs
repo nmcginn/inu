@@ -13,7 +13,7 @@ namespace Inu.Core.Tests.Collections;
 /// M15's acceptance in Core (decision 118): every <c>.bru</c> fixture collection (pinned to
 /// <c>@usebruno/lang</c> 0.42.0, fixtures/bruno/README.md) opens as Bruno reads it, every file keeps
 /// its text exactly, a malformed file is a located error in the tree, the same collection in either
-/// format sends the same requests, changes outside INU are seen, and nothing writes a <c>.bru</c> file yet.
+/// format sends the same requests, and changes outside INU are seen. Writing them is <see cref="BruWriteTests"/> (M23).
 /// </summary>
 public sealed class BruCollectionTests(ServerFixture fixture)
 {
@@ -51,7 +51,7 @@ public sealed class BruCollectionTests(ServerFixture fixture)
         Assert.Equal(requests, collection.RequestCount);
         Assert.Equal(requests, All(collection.Root).OfType<CollectionRequest>().Count());
         Assert.Equal("Bruno .bru", collection.FormatName);
-        Assert.Equal(BruFormat.ReadOnlyReason, collection.ReadOnlyReason);
+        Assert.Equal(".bru", collection.RequestExtension);
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public sealed class BruCollectionTests(ServerFixture fixture)
             ("bruno.json", BrunoJson),
             ("r.bru", "get {\n  url: http://x\n}\n"));
         Assert.Equal(("yaml wins", "OpenCollection YAML", 0), (both.Name, both.FormatName, both.RequestCount));
-        Assert.Null(both.ReadOnlyReason);
+        Assert.Equal(".yml", both.RequestExtension);
 
         var neither = await CollectionFormats.OpenAsync(Path.Combine(Fixtures, "bru-orders-api", "users"), new PhysicalFileSystem(), Token);
         Assert.Contains("has no opencollection.yml or bruno.json", neither.Error, StringComparison.Ordinal);
@@ -415,43 +415,5 @@ public sealed class BruCollectionTests(ServerFixture fixture)
         await File.WriteAllTextAsync(Path.Combine(collection.Directory, "bruno.json"), BrunoJson.Replace("\"c\"", "\"renamed\"", StringComparison.Ordinal), Token);
         Assert.True(CollectionFormats.HasChanged(reread, files, out _));
         Assert.Equal("renamed", (await CollectionFormats.ReopenAsync(reread, files, Token)).Collection!.Name);
-    }
-
-    [Fact]
-    public async Task Creating_renaming_moving_and_saving_a_bru_request_is_refused_and_leaves_every_file_as_it_was()
-    {
-        var files = new PhysicalFileSystem();
-        var collection = await CollectionAsync(
-            ("bruno.json", BrunoJson),
-            ("one.bru", "meta {\n  name: One\n  seq: 1\n}\n\nget {\n  url: http://x/1\n}\n"),
-            ("api/folder.bru", "meta {\n  name: API\n}\n"));
-        var one = Request(collection, "one.bru");
-        var api = collection.Root.Items.OfType<CollectionFolder>().Single();
-        var before = Directory.GetFiles(collection.Directory, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllText);
-
-        var results = new[]
-        {
-            await CollectionEditor.CreateRequestAsync(collection, collection.Root, "New", "new", "GET", "http://x", files, Token),
-            await CollectionEditor.RenameRequestAsync(one, "Renamed", "renamed", files, Token),
-            await CollectionEditor.MoveRequestAsync(collection, one, api, files, Token),
-            await CollectionEditor.SaveRequestAsync(one, CollectionRequestContent.Of(one) with { Url = "http://x/edited" }, files, Token),
-        };
-
-        Assert.All(results, r => Assert.Equal(BruFormat.ReadOnlyReason, r.Error));
-        Assert.Equal(before, Directory.GetFiles(collection.Directory, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllText));
-    }
-
-    [Fact]
-    public async Task Saving_a_history_entry_into_a_bru_collection_is_refused_by_name()
-    {
-        var collection = await CollectionAsync(("bruno.json", BrunoJson), ("api/folder.bru", "meta {\n  name: API\n}\n"));
-        var store = Store(NewDirectory());
-        var entry = await store.GetAsync(await store.SaveAsync(Record()));
-
-        var result = await CollectionSaver.SaveHistoryEntryAsync(entry, Path.Combine(collection.Directory, "api"), "saved", new PhysicalFileSystem(), Token);
-
-        Assert.Equal($"{collection.Directory} is a .bru collection. {BruFormat.ReadOnlyReason}", result.Error);
-        Assert.False(File.Exists(Path.Combine(collection.Directory, "api", "saved.bru")));
-        Assert.False(File.Exists(Path.Combine(collection.Directory, "api", "saved.yml")));
     }
 }

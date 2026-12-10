@@ -161,12 +161,21 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
     partial void OnNameChanged(string value)
     {
         _nameTyped |= !_suggesting;
-        var name = TrimExtension(value);
-        NameProblem = name.Trim().Length == 0 ? null : CollectionSaver.NameProblem(name);
+        CheckName();
+    }
+
+    /// <summary>The name as typed, against the rules for a file in the chosen folder's collection, which differ a little for <c>.bru</c> (decision 121).</summary>
+    private void CheckName()
+    {
+        var name = TrimExtension(Name);
+        NameProblem = name.Trim().Length == 0
+            ? null
+            : CollectionSaver.NameProblem(name, Extension) ?? (SelectedFolder is { } folder ? CollectionEditor.DisplayNameProblem(name, folder.Collection) : null);
     }
 
     partial void OnSelectedFolderChanged(CollectionFolderChoice? value)
     {
+        CheckName();
         // A name INU suggested follows the folder, so it's never one already taken there.
         if (!_nameTyped && IsLoaded)
         {
@@ -278,10 +287,6 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
         {
             Error = error;
         }
-        else if (opened?.ReadOnlyReason is { } readOnly)
-        {
-            Error = $"{opened.Name} is a .bru collection. {readOnly}";
-        }
     }
 
     /// <summary>Cancel, Escape, or Done: stops anything under way and gives the entry back.</summary>
@@ -324,13 +329,13 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
     }
 
     /// <summary>
-    /// Every folder of every open collection INU can write (not a .bru one, decision 118), in the
+    /// Every folder of every open collection, YAML and <c>.bru</c> alike (decision 121), in the
     /// sidebar's order, keeping the one chosen.
     /// </summary>
     private void RefreshFolders(string? select)
     {
         var choices = new List<CollectionFolderChoice>();
-        foreach (var collection in _collections.Open.Where(c => c.ReadOnlyReason is null))
+        foreach (var collection in _collections.Open)
         {
             Walk(collection, collection.Root, collection.Name);
         }
@@ -365,7 +370,7 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
         _suggesting = true;
         try
         {
-            Name = CollectionSaver.SuggestName(entry.Request.Method, entry.Request.Url, taken);
+            Name = CollectionSaver.SuggestName(entry.Request.Method, entry.Request.Url, taken, Extension);
         }
         finally
         {
@@ -395,10 +400,13 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
             && options.AllowInvalidCertificates == now.Options.AllowInvalidCertificates);
     }
 
-    private static string TrimExtension(string name) =>
-        name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    /// <summary>The request files' extension in the folder chosen: <c>.yml</c>, or <c>.bru</c> in a <c>.bru</c> collection.</summary>
+    private string Extension => SelectedFolder?.Collection.RequestExtension ?? ".yml";
 
-    private static string FileName(string name) => TrimExtension(name) + ".yml";
+    private string TrimExtension(string name) =>
+        name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? name[..^Extension.Length] : name;
+
+    private string FileName(string name) => TrimExtension(name) + Extension;
 
     private static string RelativeFile(CollectionFolderChoice folder, string file) =>
         Path.GetRelativePath(folder.Collection.Directory, Path.Join(folder.Folder.Path, file)).Replace('\\', '/');
