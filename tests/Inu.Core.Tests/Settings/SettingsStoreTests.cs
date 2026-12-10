@@ -348,6 +348,39 @@ public sealed class SettingsStoreTests
         }
     }
 
+    public static TheoryData<string, string> MovedInMidway() => new()
+    {
+        // The other INU moves the file in after the database was found to have no settings and
+        // before this one looks for the file.
+        { "the GUI's load", "looked for" },
+        { "the CLI's read", "looked for" },
+
+        // The CLI's read found the file, and it is moved in and deleted before it is read.
+        { "the CLI's read", "read" },
+    };
+
+    [Theory]
+    [MemberData(nameof(MovedInMidway))]
+    public async Task Settings_another_INU_moves_in_midway_are_the_ones_used(string reader, string whenSettingsFileIs)
+    {
+        const string Content = """{"keepFullHistoryBodies":true,"proxy":"http://p.test:3128","openCollections":["/a"]}""";
+        var directory = await LegacyFileAsync(Content);
+        var legacy = Path.Join(directory, SettingsStore.LegacyFileName);
+        using var disk = new HeldAtSettingsFile(legacy, onRead: whenSettingsFileIs == "read");
+        var store = Settings(directory, disk);
+
+        var reading = Task.Run(() => reader == "the GUI's load" ? store.LoadAsync(Token) : store.ReadAsync(Token), Token);
+        Assert.Same(disk.Reached, await Task.WhenAny(disk.Reached, reading).WaitAsync(Token));
+        Assert.NotNull((await Settings(directory).LoadAsync(Token)).Notice);
+        disk.Release();
+        var result = await reading;
+
+        Assert.Null(result.Error);
+        Assert.Empty(result.Unread);
+        Assert.Equal(new AppSettings { KeepFullHistoryBodies = true, ProxyMode = ProxyMode.Always, Proxy = "http://p.test:3128", OpenCollections = ["/a"] }, result.Settings);
+        Assert.False(File.Exists(legacy));
+    }
+
     [Fact]
     public async Task The_CLIs_read_takes_an_earlier_settings_file_where_it_is_and_writes_nothing()
     {
@@ -494,5 +527,69 @@ public sealed class SettingsStoreTests
 
         Assert.Equal(100, (await Store(directory).ListAsync()).Count);
         Assert.Equal(new AppSettings { KeepFullHistoryBodies = false, OpenCollections = ["/work/99"] }, (await Settings(directory).LoadAsync(Token)).Settings);
+    }
+
+    /// <summary>
+    /// The real disk, except that the first time <c>settings.json</c> is looked for (or, with
+    /// <paramref name="onRead"/>, read) it holds there until the test releases it, so the test can
+    /// have another INU move the file in at exactly that point.
+    /// </summary>
+    private sealed class HeldAtSettingsFile(string legacy, bool onRead) : IFileSystem, IDisposable
+    {
+        private readonly PhysicalFileSystem _disk = new();
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim _released = new();
+
+        public Task Reached => _reached.Task;
+
+        public void Release() => _released.Set();
+
+        public void Dispose() => _released.Dispose();
+
+        private void HoldOnce(string path, bool reading)
+        {
+            if (path == legacy && reading == onRead && _reached.TrySetResult())
+            {
+                // The load runs on the thread pool, so blocking here holds only that load.
+                _released.Wait(TimeSpan.FromSeconds(30));
+            }
+        }
+
+        public void CreateDirectory(string path) => _disk.CreateDirectory(path);
+
+        public bool FileExists(string path)
+        {
+            HoldOnce(path, reading: false);
+            return _disk.FileExists(path);
+        }
+
+        public Task WriteAllBytesAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>
+            _disk.WriteAllBytesAsync(path, bytes, cancellationToken);
+
+        public Stream CreateFile(string path) => _disk.CreateFile(path);
+
+        public Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken)
+        {
+            HoldOnce(path, reading: true);
+            return _disk.ReadAllBytesAsync(path, cancellationToken);
+        }
+
+        public IReadableFile OpenRead(string path) => _disk.OpenRead(path);
+
+        public ITemporaryFile CreateTemporaryFile(string directory) => _disk.CreateTemporaryFile(directory);
+
+        public IReadOnlyList<string> ListFiles(string directory) => _disk.ListFiles(directory);
+
+        public IReadOnlyList<FileStamp> ListFileStamps(string directory) => _disk.ListFileStamps(directory);
+
+        public IReadOnlyList<string> ListDirectories(string directory) => _disk.ListDirectories(directory);
+
+        public void Move(string source, string destination) => _disk.Move(source, destination);
+
+        public void Replace(string source, string destination) => _disk.Replace(source, destination);
+
+        public void DeleteFile(string path) => _disk.DeleteFile(path);
+
+        public void DeleteEmptyDirectory(string path) => _disk.DeleteEmptyDirectory(path);
     }
 }
