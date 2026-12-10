@@ -6,14 +6,15 @@
              xmlns:core="using:Inu.Core.Collections"
              x:Class="Inu.App.Views.RequestTabView"
              x:DataType="vm:RequestTabViewModel">
-  <Grid RowDefinitions="Auto,Auto,*,9,*" Margin="0,6,0,0">
+  <!-- Decision 128: every field marked below asks the tab's marks about its own text. -->
+  <Grid RowDefinitions="Auto,Auto,*,9,*" Margin="0,6,0,0" views:ReferenceMarks.References="{Binding VariableMarks}">
     <!-- The request line: method, URL, send. -->
     <Grid Grid.Row="0" ColumnDefinitions="120,*,Auto,Auto" ColumnSpacing="6">
       <ComboBox x:Name="MethodBox" Grid.Column="0" IsEditable="True" HorizontalAlignment="Stretch"
                 ItemsSource="{x:Static vm:RequestTabViewModel.CommonMethods}"
                 Text="{Binding Method}" FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold"
                 views:Tint.Method="{Binding Method}" />
-      <TextBox x:Name="UrlBox" Grid.Column="1" Text="{Binding Url}"
+      <TextBox x:Name="UrlBox" Grid.Column="1" Text="{Binding Url}" views:ReferenceMarks.IsMarked="True"
                PlaceholderText="https://api.example.com/items"
                FontFamily="{StaticResource MonoFont}" />
       <Panel Grid.Column="2">
@@ -97,10 +98,12 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="core:InheritedHeader">
                   <Grid ColumnDefinitions="2*,3*,*" ColumnSpacing="6" Margin="0,2" Opacity="0.65">
-                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
-                               TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}" />
-                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
-                               TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}" />
+                    <views:MarkedTextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
+                                           TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}"
+                                           views:ReferenceMarks.IsMarked="{Binding !NotSent}" />
+                    <views:MarkedTextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
+                                           TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}"
+                                           views:ReferenceMarks.IsMarked="{Binding !NotSent}" />
                     <TextBlock Grid.Column="2" Text="{Binding From}" FontSize="12" TextTrimming="CharacterEllipsis"
                                ToolTip.Tip="{Binding Converter={x:Static views:InheritedHintConverter.Instance}}" />
                   </Grid>
@@ -129,8 +132,10 @@
                 <DataTemplate x:DataType="vm:HeaderRowViewModel">
                   <Grid ColumnDefinitions="Auto,2*,3*,32,Auto" ColumnSpacing="6" Margin="0,2">
                     <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this header" MinWidth="0" />
-                    <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}" />
-                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="{Binding Placeholder}" FontFamily="{StaticResource MonoFont}" />
+                    <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}"
+                             views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
+                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="{Binding Placeholder}" FontFamily="{StaticResource MonoFont}"
+                             views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
                     <TextBlock Grid.Column="3" Text="auto" VerticalAlignment="Center" Opacity="0.6" FontSize="12"
                                IsVisible="{Binding IsAuto}" ToolTip.Tip="{Binding AutoHint}" />
                     <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this header"
@@ -154,8 +159,10 @@
                 <Grid ColumnDefinitions="Auto,2*,3*,48,Auto" ColumnSpacing="6" Margin="0,2">
                   <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Use this parameter" MinWidth="0" />
                   <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name"
-                           IsReadOnly="{Binding IsPath}" FontFamily="{StaticResource MonoFont}" />
-                  <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}" />
+                           IsReadOnly="{Binding IsPath}" FontFamily="{StaticResource MonoFont}"
+                           views:ReferenceMarks.IsMarked="{Binding IsNameFilledIn}" />
+                  <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}"
+                           views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
                   <TextBlock Grid.Column="3" Text="{Binding KindLabel}" VerticalAlignment="Center" Opacity="0.6" FontSize="12" />
                   <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this parameter"
                           IsEnabled="{Binding IsQuery}"
@@ -174,7 +181,7 @@
         <Panel>
           <Panel IsVisible="{Binding ShowsTextBody}">
           <ae:TextEditor x:Name="BodyEditor" Document="{Binding Body}" IsVisible="{Binding HasEditableBody}"
-                         views:JsonColoring.IsEnabled="{Binding HighlightJson}"
+                         views:JsonColoring.IsEnabled="{Binding HighlightJson}" views:ReferenceMarks.IsMarked="True"
                          ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
           <StackPanel IsVisible="{Binding HasKeptBody}" Spacing="6" Margin="0,6">
@@ -198,8 +205,10 @@
                 <DataTemplate x:DataType="vm:HeaderRowViewModel">
                   <Grid ColumnDefinitions="Auto,2*,3*,Auto" ColumnSpacing="6" Margin="0,2">
                     <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this field" MinWidth="0" />
+                    <!-- Bruno fills in a form's values, not its names (decision 123). -->
                     <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}" />
-                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}" />
+                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}"
+                             views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
                     <Button Grid.Column="3" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this field"
                             Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveFormFieldCommand}"
                             CommandParameter="{Binding}" />
@@ -210,11 +219,11 @@
           </DockPanel>
           <Grid RowDefinitions="Auto,2*,Auto,*" IsVisible="{Binding ShowsGraphQLBody}">
             <TextBlock Grid.Row="0" Text="Query" FontSize="12" Opacity="0.65" />
-            <ae:TextEditor x:Name="GraphQLQueryEditor" Grid.Row="1" Document="{Binding GraphQLQuery}"
+            <ae:TextEditor x:Name="GraphQLQueryEditor" Grid.Row="1" Document="{Binding GraphQLQuery}" views:ReferenceMarks.IsMarked="True"
                            ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
                            HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
             <TextBlock Grid.Row="2" Text="Variables (JSON)" FontSize="12" Opacity="0.65" Margin="0,6,0,0" />
-            <ae:TextEditor x:Name="GraphQLVariablesEditor" Grid.Row="3" Document="{Binding GraphQLVariables}"
+            <ae:TextEditor x:Name="GraphQLVariablesEditor" Grid.Row="3" Document="{Binding GraphQLVariables}" views:ReferenceMarks.IsMarked="True"
                            ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
                            HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
           </Grid>

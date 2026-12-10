@@ -12,10 +12,11 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M10, M14, M15, M17 to M25, and light and dark themes (decision 119) are merged; M26 (environments in the desktop app, decision 127) is in review. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M27 (asking before a collection tab with unsaved edits closes), then M28 (highlighting undefined variables, split from M26), then M11 (auth).
-- Open PRs waiting on review: M26, environments in the desktop app.
-- For the maintainer, from M26 (in review): secrets' values and global variables are kept in INU's database as typed (decisions 100, 126), keyed by the collection's folder as INU opened it; `inu run` finds them from a folder spelled in another case only when exactly one entry matches it (decision 127). Worth a look: the Environment list and Variables… on a collection tab, and the Variables button beside Settings.
+- Current: M0 to M10, M14, M15, M17 to M26, and light and dark themes (decision 119) are merged; M28 (undefined variables marked in a collection tab, decision 128) is in review. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M27 (asking before a collection tab with unsaved edits closes), then M11 (auth).
+- Open PRs waiting on review: M28, undefined variables marked where they're written.
+- For the maintainer, from M28 (in review): the marks in a text box are drawn by a layer INU puts behind the text, inside Fluent's TextBox template (decision 128); the headless tests draw them under exactly their characters, light and dark, but they haven't been seen on a real Windows or Mac screen, with its own fonts and scaling. `fixtures/bruno/orders-api` with no environment chosen is the quickest look.
+- For the maintainer, from M26 (merged): secrets' values and global variables are kept in INU's database as typed (decisions 100, 126), keyed by the collection's folder as INU opened it; `inu run` finds them from a folder spelled in another case only when exactly one entry matches it (decision 127). Worth a look: the Environment list and Variables… on a collection tab, and the Variables button beside Settings.
 - For the maintainer, from M10 (merged): like decisions 118 and 121, Bruno's rules were read from its published source, not seen running; `bru-orders-api` and `orders-api` with `--env local` is the quickest look (`inu run fixtures/bruno/orders-api/users/get-user.yml --env local -v` against anything on port 8080).
 - For the maintainer, from M25 (merged): `omitHeaders` is written as filestore 0.15.0 and `jsonToBru` write it, read from their source, not seen running. `fixtures/bruno/saved/No defaults.yml` and `No Accept.yml`, and their `.bru` twins in `bru-saved/`, are the check: open and save them in Bruno and `git diff` should be empty; sent to a server that echoes its headers, Bruno should send neither User-Agent nor Accept for `No defaults`.
 - For the maintainer, from M23 (merged): INU's `.bru` writer follows `@usebruno/lang` 0.42.0's `jsonToBru` source; the session couldn't run Bruno. `fixtures/bruno/bru-saved/` is the check: open it in Bruno, save each request, and `git diff` should be empty (fixtures/bruno/README.md). Worth a look while there: a request created in INU's sidebar, and one edited and saved in an INU tab, opened in Bruno. The one choice made without Bruno's word is the settings a new `.bru` request gets (`encodeUrl`, `timeout`, `followRedirects`, `maxRedirects`, as `bru-orders-api` has them).
@@ -41,15 +42,6 @@ None right now.
 ---
 
 ## Open
-
-### M28: Highlight undefined variables before sending
-
-- [ ] **A collection tab marks each `{{reference}}` nothing sets, in the URL, header rows, and body, as the tab is edited.**
-  *Needs:* M26's environments in the window (decision 127), so what's undefined is worked out with the chosen environment and INU's global variables. Split from M26: the tab's notes already name every undefined reference before sending (decision 127); this marks them where they're written, which is the editors' rendering, a surface M26 didn't touch.
-  - Highlighting of undefined variables in the URL, header rows, and body before sending (PLAN §4.6), worked out off the UI thread as the tab is edited.
-
-  *Acceptance:*
-  - The highlighting marks exactly the references `VariableResolver` reports as undefined, for each of the request's fields, and a stall test holds it under the 50 ms bar on a large body.
 
 ### M27: Ask before closing a collection tab with unsaved edits
 
@@ -101,6 +93,7 @@ None right now.
 
 ## Done
 
+- M28 Undefined variables marked where they're written: each `{{reference}}` whose filling in leaves a name nothing sets, in a collection tab's URL, header rows (the read-only ones too), parameters, form values, and body editors, while the row is sent; worked out from the variables the tab prepared with, off the UI thread, and asked per field as it's typed and per line on screen (128).
 - M26 Environments in the desktop app: a collection's environment chosen in its tabs (or none), the same for each tab of it and kept in INU's settings by folder; a collection tab prepared as `inu run` prepares the file with `--env`, byte for byte, `process.env` from `.env` then the environment INU runs in; the Variables panel for INU's global variables (below the collection) and the chosen environment's secrets' values, kept in INU's database as typed and read by `inu run` too (`--env-var` over them); the notes following the choice. Highlighting the undefined references in the editors is M28 (126, 127).
 - M10 Variables and `inu run`, in Core and the CLI: `{{variables}}` filled in as Bruno's CLI fills them (request, folders, environment, collection; nested, typed, object paths, `process.env` from `.env` and the environment), what can't be (undefined, loops, generated values, empty secrets) sent as written and said; environments in both formats with `extends`; `inu run <file> --env <name> --env-var <name=value>` with `inu send`'s output, exit codes, and history; collection tabs sending the same. The desktop app's environments are M26 (123).
 - M25 Saving an entry sent without INU's defaults: `inu save` and "Save to collection" name User-Agent and Accept in Bruno's `omitHeaders` when the entry went without them, written as filestore writes it in YAML and `jsonToBru` in `.bru`, so the saved request sends what was sent with nothing to say; `fixtures/bruno/saved` and `bru-saved` gain the cases (122).

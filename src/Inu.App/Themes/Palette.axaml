@@ -48,6 +48,11 @@
       <SolidColorBrush x:Key="InuErrorBorder" Color="#E39A9A" />
       <SolidColorBrush x:Key="InuErrorText" Color="#C8232C" />
 
+      <!-- A {{reference}} nothing sets, where the request is written (decision 128): a tint behind
+           the text, whatever colour the text is, and a line under it. -->
+      <SolidColorBrush x:Key="InuUndefinedVariableBackground" Color="#FCE3E1" />
+      <SolidColorBrush x:Key="InuUndefinedVariableUnderline" Color="#C8232C" />
+
       <!-- Fluent's and AvaloniaEdit's own keys: selected text on a tint of the accent, in the text's
            own colour, where Fluent would put it on the accent itself. -->
       <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#F6CDA8" />
@@ -92,6 +97,9 @@
       <SolidColorBrush x:Key="InuErrorBackground" Color="#391C1B" />
       <SolidColorBrush x:Key="InuErrorBorder" Color="#8E3434" />
       <SolidColorBrush x:Key="InuErrorText" Color="#FF6B63" />
+
+      <SolidColorBrush x:Key="InuUndefinedVariableBackground" Color="#4A2321" />
+      <SolidColorBrush x:Key="InuUndefinedVariableUnderline" Color="#FF6B63" />
 
       <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#6A3B12" />
       <SolidColorBrush x:Key="TextAreaSelectionBrush" Color="#6A3B12" />

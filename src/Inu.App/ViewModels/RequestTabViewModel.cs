@@ -613,8 +613,10 @@ public sealed partial class RequestTabViewModel : ObservableObject
             return (null, null, result.Error);
         }
 
-        // The notes follow the edits: a {{variable}} typed in, or taken out, says so.
+        // The notes follow the edits: a {{variable}} typed in, or taken out, says so. So do the
+        // marks, should an environment file have changed since the tab last prepared.
         Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
+        VariableMarks = prepared.UndefinedReferences;
         if (prepared.BodyProblem is { } problem)
         {
             return (null, null, problem);
