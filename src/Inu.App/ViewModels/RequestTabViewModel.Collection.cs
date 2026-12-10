@@ -45,7 +45,14 @@ public sealed partial class ParamRowViewModel : ObservableObject
     public string KindLabel => IsPath ? "path" : "query";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNameFilledIn))]
     public partial bool IsEnabled { get; set; }
+
+    /// <summary>
+    /// A query parameter's name is part of the URL, and filled in with it when it's sent; a path
+    /// parameter's is the URL's <c>:name</c>, which isn't (decision 123).
+    /// </summary>
+    public bool IsNameFilledIn => IsQuery && IsEnabled;
 
     [ObservableProperty]
     public partial string Name { get; set; }
@@ -171,6 +178,7 @@ public sealed partial class RequestTabViewModel
         if (edited.Request is { } prepared)
         {
             Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
+            VariableMarks = prepared.UndefinedReferences;
         }
 
         if (file.Request is { } opened)
@@ -178,6 +186,16 @@ public sealed partial class RequestTabViewModel
             OpenedFrom = opened;
         }
     }
+
+    /// <summary>
+    /// Which <c>{{references}}</c> the tab's editors mark as nothing setting them (PLAN §4.6, decision
+    /// 128), from the variables the request was last prepared with: reading the environment,
+    /// <c>.env</c>, and INU's variables happens there, off the UI thread. The scopes don't change as
+    /// the tab is edited, so each field asks it about its own text as it's typed; it changes when
+    /// another environment is chosen, the Variables panel is saved, or the file is taken again.
+    /// </summary>
+    [ObservableProperty]
+    public partial UndefinedReferences VariableMarks { get; private set; } = UndefinedReferences.None;
 
     /// <summary>The tab's "Variables…": INU's global variables, and the secrets of the environment chosen for its collection.</summary>
     [RelayCommand]
@@ -653,6 +671,7 @@ public sealed partial class RequestTabViewModel
         RequestName = request.Name;
         Source = prepared.Source;
         Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
+        VariableMarks = prepared.UndefinedReferences;
     }
 
     [RelayCommand]

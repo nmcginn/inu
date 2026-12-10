@@ -50,7 +50,7 @@ public sealed record VariableSources
 /// </summary>
 public sealed class VariableResolver
 {
-    private readonly Dictionary<string, Entry> _variables = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Entry> _variables;
     private readonly IReadOnlyDictionary<string, string> _dotEnv;
     private readonly Func<string, string?>? _process;
     private readonly List<string> _undefined = [];
@@ -59,8 +59,9 @@ public sealed class VariableResolver
     private readonly List<string> _emptySecrets = [];
     private readonly Stack<string> _filling = new();
 
-    private VariableResolver(IReadOnlyDictionary<string, string> dotEnv, Func<string, string?>? process)
+    private VariableResolver(Dictionary<string, Entry> variables, IReadOnlyDictionary<string, string> dotEnv, Func<string, string?>? process)
     {
+        _variables = variables;
         _dotEnv = dotEnv;
         _process = process;
     }
@@ -74,7 +75,7 @@ public sealed class VariableResolver
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(dotEnv);
-        var resolver = new VariableResolver(dotEnv, sources.ProcessEnvironment);
+        var resolver = new VariableResolver(new(StringComparer.Ordinal), dotEnv, sources.ProcessEnvironment);
         resolver.Set(sources.Stored.Globals, Scope.Global);
         resolver.Set(collection.Defaults.Variables, Scope.Collection);
         if (sources.Environment is { } environment)
@@ -122,6 +123,18 @@ public sealed class VariableResolver
 
     /// <summary>The environment's secrets that were used with no value, because none was typed in INU or given for the run.</summary>
     public IReadOnlyList<string> EmptySecrets => _emptySecrets;
+
+    /// <summary>
+    /// The names nothing sets that filling in <paramref name="placeholder"/> meets, in the order met:
+    /// itself, or ones its value refers to. Records nothing on this resolver.
+    /// </summary>
+    internal IReadOnlyList<string> UndefinedFilling(string placeholder)
+    {
+        // Its own lists and stack, over the same variables, so probing never changes what this one reports.
+        var probe = new VariableResolver(_variables, _dotEnv, _process);
+        probe.Fill(placeholder);
+        return probe._undefined;
+    }
 
     /// <summary><paramref name="text"/> with every reference that can be filled in, filled in.</summary>
     public string Resolve(string text)

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -975,6 +976,96 @@ public sealed class UiStallTests(ServerFixture fixture)
 
         Report("pasting a 5 MB line into the request body", probe);
         AssertNoStall(probe);
+    }
+
+    /// <summary>
+    /// M28 (decision 128): a collection tab marks the references nothing sets as it's edited. The
+    /// body editor asks only about the lines it draws, so a body at the editable limit with
+    /// references on every line costs what's on screen: opening it, scrolling, typing a reference,
+    /// and choosing an environment, which marks every field again.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Marking_undefined_variables_in_a_2_MB_body_with_references_on_every_line_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var large = await WriteReferencesCollectionAsync(lines: 22_000);
+        var warm = await WriteReferencesCollectionAsync(lines: 500);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warmed = await CollectionWindowAsync())
+        {
+            await MarkStepsAsync(warmed, warm, probe: null);
+        }
+
+        await using var shown = await CollectionWindowAsync();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var tab = await MarkStepsAsync(shown, large, probe);
+        probe.Dispose();
+
+        Assert.True(tab.HasEditableBody, "the body was kept out of the editor, so nothing was marked in it");
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(tab.Body.Text), 1_800_000, RequestTabViewModel.EditableBodyLimitBytes);
+        Report("marking undefined variables in a 2 MB body with references on every line", probe);
+        Assert.True(probe.Samples > 20, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>A collection with one request whose JSON body has <paramref name="lines"/> lines, each with references set, unset, and Bruno's.</summary>
+    private static async Task<string> WriteReferencesCollectionAsync(int lines)
+    {
+        var directory = NewDirectory();
+        Directory.CreateDirectory(Path.Combine(directory, "environments"));
+        await File.WriteAllTextAsync(Path.Combine(directory, "opencollection.yml"), "opencollection: 1.0.0\n\ninfo:\n  name: References\n\nrequest:\n  variables:\n    - name: region\n      value: eu\n", Token);
+        await File.WriteAllTextAsync(Path.Combine(directory, "environments", "local.yml"), "name: local\nvariables:\n  - name: baseUrl\n    value: http://h.test\n", Token);
+        // The body as YAML's block scalar holds it: each line indented under data.
+        const string indent = "      ";
+        var body = new StringBuilder(indent + "{\n");
+        for (var i = 0; i < lines; i++)
+        {
+            body.Append(CultureInfo.InvariantCulture, $"{indent}  \"k{i}\": \"{{{{baseUrl}}}}/{{{{missing{i % 7}}}}}/{{{{region}}}}/{{{{$randomUUID}}}}/{{{{baseUrl}}}}/{{{{other}}}}\",\n");
+        }
+
+        body.Append(indent + "  \"end\": true\n" + indent + "}\n");
+        var request = $"info:\n  name: Large body\n  type: http\n  seq: 1\n\nhttp:\n  method: POST\n  url: \"{{{{baseUrl}}}}/items/{{{{missing0}}}}\"\n  headers:\n    - name: X-Region\n      value: \"{{{{region}}}}-{{{{missing1}}}}\"\n  body:\n    type: json\n    data: |-\n{body}";
+        await File.WriteAllTextAsync(Path.Combine(directory, "large.yml"), request, Token);
+        return directory;
+    }
+
+    /// <summary>Opens the request on its body, scrolls to its end, types a reference there and in the URL, chooses an environment, and scrolls back to the middle.</summary>
+    private static async Task<RequestTabViewModel> MarkStepsAsync(CollectionWindow shown, string directory, DispatcherStallProbe? probe)
+    {
+        var (vm, window) = shown;
+        await vm.Collections.OpenAsync(directory, save: false);
+        await SettleAsync();
+        window.Named<TabItem>("BodyTab").IsSelected = true;
+        probe?.Mark("open the request, its body marked");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(vm.Collections.Rows.Single(r => r.Name == "Large body"));
+        await SettleAsync();
+        var tab = vm.SelectedTab!;
+        window.Named<TabItem>("BodyTab").IsSelected = true;
+        await SettleAsync();
+        var editor = window.Named<TextEditor>("BodyEditor");
+        Assert.Contains(editor.TextArea.TextView.VisualLines.SelectMany(l => l.Elements), e => e.BackgroundBrush is not null);
+
+        probe?.Mark("scroll to the end");
+        await ScrollToEndAsync(editor);
+        probe?.Mark("type a reference into the body");
+        tab.Body.Insert(tab.Body.TextLength - 2, ",\n  \"typed\": \"{{typed}}\"");
+        await SettleAsync();
+        probe?.Mark("type one into the URL");
+        tab.Url += "?q={{query}}";
+        await SettleAsync();
+
+        probe?.Mark("choose an environment");
+        var before = tab.VariableMarks;
+        tab.SelectedEnvironment = tab.Environments.Single(e => e.Name == "local");
+        await WaitUntilAsync(() => !ReferenceEquals(tab.VariableMarks, before), because: "the marks to follow the environment");
+        await SettleAsync();
+        probe?.Mark("scroll to the middle");
+        editor.ScrollTo(editor.Document.LineCount / 2, 1);
+        await SettleAsync();
+        Assert.Contains(editor.TextArea.TextView.VisualLines.SelectMany(l => l.Elements), e => e.BackgroundBrush is not null);
+        probe?.Mark("done");
+        return tab;
     }
 
     private static async Task PasteAsync(string text, DispatcherStallProbe? probe)

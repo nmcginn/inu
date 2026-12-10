@@ -60,9 +60,12 @@ public sealed record PreparedRequest
     public IReadOnlyList<string> EmptySecrets { get; init; } = [];
 
     /// <summary>
-    /// The request exactly as it goes on the wire: the enabled rows in order, Content-Length only
-    /// with a body. A front end that shows the rows unchanged sends these same bytes.
+    /// Which <c>{{references}}</c> to mark where the request is written, with the variables it was
+    /// prepared with (decision 128). The same for any text of the request: a collection tab asks it
+    /// about each field as it's edited.
     /// </summary>
+    public UndefinedReferences UndefinedReferences { get; init; } = UndefinedReferences.None;
+
     /// <summary>
     /// Whether a tab opened from <paramref name="other"/> would show and send exactly what one
     /// opened from this does: the method, URL, every row, the body, and the options. The name,
@@ -89,6 +92,10 @@ public sealed record PreparedRequest
             && Equals(a.Proxy, b.Proxy);
     }
 
+    /// <summary>
+    /// The request exactly as it goes on the wire: the enabled rows in order, Content-Length only
+    /// with a body. A front end that shows the rows unchanged sends these same bytes.
+    /// </summary>
     public RequestSpec ToRequestSpec() =>
         new(Method, Url, [.. Headers.Where(h => h.Enabled && !(h.Role == PreparedHeaderRole.ContentLength && Body.IsEmpty)).Select(h => new HttpHeader(h.Name, h.Value))], Body);
 }
@@ -244,6 +251,7 @@ public static class CollectionRequestPreparer
                 Source = string.Join(" › ", new[] { collection.Name }.Concat(folders.Select(f => f.Name)).Append(Path.GetFileName(request.Path))),
                 UndefinedVariables = resolver.Undefined,
                 EmptySecrets = resolver.EmptySecrets,
+                UndefinedReferences = new UndefinedReferences(resolver),
             },
             null);
     }

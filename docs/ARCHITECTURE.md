@@ -99,6 +99,8 @@ src/
                             #     (undefined, loops, generated values, empty secrets) left as written and listed
                             #     (decisions 123, 127); VariableSources, the environment, --env-var, INU's stored
                             #     variables, and the process's environment
+      UndefinedReferences.cs  #   which {{references}} in a field's text leave a name nothing sets, from a prepared
+                            #     request's variables, for a front end to mark where they're written (decision 128)
       StoredVariables.cs    #     INU's own: global variables, and secrets' values by collection folder and environment
                             #     (decisions 126, 127), kept in the settings table, read by both front ends
       CollectionEnvironments.cs  # environments/: listing, and loading one as Bruno's CLI does, extends followed (123)
@@ -218,6 +220,8 @@ src/
                             #   RequestFileView, and VariablesView; the collections list's menu and F2), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;
+                            #   ReferenceMarks, the references nothing sets marked in a collection tab's text boxes (a
+                            #   layer behind the presenter's text), read-only rows, and editors (per line; decision 128);
                             #   Tint, a method's or status's colour from the palette, following the theme, and
                             #   ThemeVariantConverter, the setting as the window's variant (decision 119); the
                             #   read-only inherited headers' converters (decision 117)
@@ -248,7 +252,8 @@ tests/
                             #   DispatcherStallProbe and the stall tests, the Performance tests `make perf` runs
                             #   alone (decisions 62, 93); the response
                             #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
-                            #   collections opened, browsed, and sent (CollectionTests),
+                            #   collections opened, browsed, and sent (CollectionTests), undefined variables marked
+                            #   where they're written (UndefinedVariableTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests, ThemeTests (light,
                             #   dark, and the system's; the palette's contrast; decision 119)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
