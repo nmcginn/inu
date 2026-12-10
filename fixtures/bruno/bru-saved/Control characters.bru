@@ -1,0 +1,26 @@
+meta {
+  name: Control characters
+  type: http
+  seq: 11
+}
+
+post {
+  url: http://localhost:8080/raw
+  body: file
+  auth: none
+}
+
+headers {
+  Content-Type: text/plain
+}
+
+body:file {
+  file: @file(data/Control characters.txt) @contentType(text/plain)
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

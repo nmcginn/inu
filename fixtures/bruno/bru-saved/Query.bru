@@ -1,0 +1,22 @@
+meta {
+  name: Query
+  type: http
+  seq: 7
+}
+
+post {
+  url: http://localhost:8080/sparql
+  body: sparql
+  auth: none
+}
+
+body:sparql {
+  SELECT * WHERE { ?s ?p ?o }
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

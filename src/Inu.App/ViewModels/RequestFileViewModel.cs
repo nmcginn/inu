@@ -152,7 +152,7 @@ public sealed partial class RequestFileViewModel : ObservableObject
             }
 
             var directory = IsCreate ? _item.Path : Path.GetDirectoryName(_item.Path)!;
-            return FileName.Trim().Length == 0 ? null : $"Saved as {Relative(Path.Join(directory, TrimExtension(FileName) + ".yml"))} in {_collection.Name}.";
+            return FileName.Trim().Length == 0 ? null : $"Saved as {Relative(Path.Join(directory, TrimExtension(FileName) + _collection.RequestExtension))} in {_collection.Name}.";
         }
     }
 
@@ -217,8 +217,8 @@ public sealed partial class RequestFileViewModel : ObservableObject
         }
 
         var file = TrimExtension(FileName);
-        NameProblem = (Name.Length > 0 ? CollectionEditor.DisplayNameProblem(Name) : null)
-            ?? (file.Length > 0 ? CollectionEditor.FileNameProblem(file) : null);
+        NameProblem = (Name.Length > 0 ? CollectionEditor.DisplayNameProblem(Name, _collection) : null)
+            ?? (file.Length > 0 ? CollectionEditor.FileNameProblem(file, _collection.RequestExtension) : null);
     }
 
     /// <summary>Makes the change off the UI thread, reads the collection again, and shows the request in the sidebar.</summary>
@@ -371,6 +371,6 @@ public sealed partial class RequestFileViewModel : ObservableObject
 
     private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.Ordinal);
 
-    private static string TrimExtension(string name) =>
-        name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    private string TrimExtension(string name) =>
+        name.EndsWith(_collection.RequestExtension, StringComparison.OrdinalIgnoreCase) ? name[..^_collection.RequestExtension.Length] : name;
 }

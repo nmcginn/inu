@@ -1,0 +1,26 @@
+meta {
+  name: Feed
+  type: http
+  seq: 6
+}
+
+put {
+  url: http://localhost:8080/feed
+  body: xml
+  auth: none
+}
+
+body:xml {
+  <feed>
+    <item/>
+  </feed>
+  
+  
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

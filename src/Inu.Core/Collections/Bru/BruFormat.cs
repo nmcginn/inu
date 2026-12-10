@@ -8,7 +8,7 @@ namespace Inu.Core.Collections.Bru;
 /// Bruno's classic <c>.bru</c> layout (decisions 43, 118): <c>bruno.json</c> and an optional
 /// <c>collection.bru</c> at the root, each folder a directory with an optional <c>folder.bru</c>,
 /// each request a <c>.bru</c> file. Walked as OpenCollection YAML is (<see cref="DirectoryLayout"/>),
-/// with <c>bruno.json</c>'s <c>ignore</c> as the ignore list. Read and sent; not written until M23.
+/// with <c>bruno.json</c>'s <c>ignore</c> as the ignore list. Read, sent, and written (M23, decision 121).
 /// </summary>
 public sealed class BruFormat : ICollectionFormat
 {
@@ -16,10 +16,6 @@ public sealed class BruFormat : ICollectionFormat
     public const string CollectionFileName = "collection.bru";
     public const string FolderFileName = "folder.bru";
     public const string RequestExtension = ".bru";
-
-    /// <summary>Why INU won't change a <c>.bru</c> collection's files, for people (decision 118).</summary>
-    public const string ReadOnlyReason =
-        "INU opens and sends .bru collections, but doesn't change their files yet. Make this change in Bruno for now, or save into a collection in Bruno's YAML format.";
 
     private readonly DirectoryLayout _layout;
 
@@ -35,7 +31,6 @@ public sealed class BruFormat : ICollectionFormat
             ReadRootAsync = ReadRootAsync,
             ReadFolder = BruReader.ReadFolder,
             ReadRequest = BruReader.ReadRequest,
-            ReadOnlyReason = ReadOnlyReason,
         };
     }
 

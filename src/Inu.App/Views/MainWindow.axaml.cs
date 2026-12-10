@@ -59,7 +59,7 @@ public sealed partial class MainWindow : Window
                         e.Handled = true;
                         break;
                     case Key.F2:
-                        // Not for a request INU can't rename, such as one in a .bru collection (decision 118).
+                        // Only for a request: a folder can't be renamed yet (decision 95).
                         if (ViewModel.RenameRequestCommand.CanExecute(row))
                         {
                             ViewModel.RenameRequestCommand.Execute(row);

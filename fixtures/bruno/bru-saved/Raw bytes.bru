@@ -1,0 +1,22 @@
+meta {
+  name: Raw bytes
+  type: http
+  seq: 13
+}
+
+post {
+  url: http://localhost:8080/raw
+  body: file
+  auth: none
+}
+
+body:file {
+  file: @file(data/Raw bytes.bin)
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

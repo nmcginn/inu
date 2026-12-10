@@ -135,13 +135,15 @@ internal static class SaveCommand
         """
         Usage: inu save <id> --to <collection>/<folder>/<name>
 
-        Saves a history entry into a Bruno collection (OpenCollection YAML) as a new
-        request, <name>.yml in the folder named, written as Bruno writes it. The
-        folder must exist; the request must not. Prints the new file's path.
+        Saves a history entry into a Bruno collection as a new request, written as
+        Bruno writes it: <name>.yml in the folder named in an OpenCollection YAML
+        collection, or <name>.bru in a .bru one. The folder must exist; the request
+        must not. Prints the new file's path.
 
         A body that isn't UTF-8 text is saved as a file of its own under data/ at the
         collection's root, which the request sends with the Content-Type it was sent
-        with. Nothing already there is replaced.
+        with, as is text a .bru file can't keep exactly (CR LF line breaks, or a
+        blank first line). Nothing already there is replaced.
 
         The values of Authorization, Proxy-Authorization, and Cookie are never
         written: each becomes a variable, such as {{authorization}}, to set in an
@@ -150,7 +152,8 @@ internal static class SaveCommand
 
         Options:
           --to <path>   The collection's folder, a folder inside it, and the name:
-                        api/users/Get user saves 'Get user.yml' in api/users.
+                        api/users/Get user saves 'Get user.yml' (or .bru)
+                        in api/users.
           -h, --help    Print this help.
 
         """;

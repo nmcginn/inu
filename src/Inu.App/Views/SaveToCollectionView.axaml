@@ -24,7 +24,7 @@
 
       <StackPanel Spacing="6" IsVisible="{Binding IsEditing}">
         <TextBlock Classes="notice" Opacity="0.8" IsVisible="{Binding HasNoCollections}"
-                   Text="No collection INU can save into is open. Open the Bruno collection to save into: the folder with opencollection.yml. (INU doesn't write .bru collections yet.)" />
+                   Text="No collection is open to save into. Open the Bruno collection to save into: the folder with opencollection.yml or bruno.json." />
         <TextBlock Text="Folder" Margin="0,4,0,0" IsVisible="{Binding HasFolders}" />
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
           <ComboBox x:Name="SaveFolder" Grid.Column="0" HorizontalAlignment="Stretch"

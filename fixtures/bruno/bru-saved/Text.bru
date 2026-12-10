@@ -1,0 +1,30 @@
+meta {
+  name: Text
+  type: http
+  seq: 10
+}
+
+post {
+  url: http://localhost:8080/notes
+  body: text
+  auth: none
+}
+
+headers {
+  Content-Type: text/plain; charset=utf-8
+}
+
+body:text {
+    indented first line
+  and a tab	here 
+  
+  
+  
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

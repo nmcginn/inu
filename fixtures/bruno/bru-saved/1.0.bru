@@ -1,0 +1,27 @@
+meta {
+  name: 1.0
+  type: http
+  seq: 9
+}
+
+get {
+  url: http://localhost:8080/
+  body: none
+  auth: none
+}
+
+headers {
+  X-Empty: 
+  X-Bool: true
+  X-Number: 0x1F
+  X-On: on
+  X-Comment: a #b
+  X-Quoted: "q"
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

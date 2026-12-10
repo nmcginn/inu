@@ -35,9 +35,19 @@ public sealed record PromotedRequest(NewHttpRequest Request, IReadOnlyList<strin
     }
 }
 
-/// <summary>The bytes of a body that isn't text, and the <c>Content-Type</c> it was sent with (empty when none was).</summary>
+/// <summary>
+/// The bytes of a body to keep in a file of its own, and the <c>Content-Type</c> it was sent with
+/// (empty when none was): one that isn't text, or text a <c>.bru</c> file can't hold exactly
+/// (<see cref="IsText"/>, with <see cref="Reason"/> saying why; decision 121).
+/// </summary>
 public sealed record PromotedDataFile(ReadOnlyMemory<byte> Bytes, string ContentType)
 {
+    /// <summary>Whether the body is UTF-8 text the collection's format couldn't keep exactly, rather than bytes that aren't text.</summary>
+    public bool IsText { get; init; }
+
+    /// <summary>For text, what the format couldn't keep, for the note.</summary>
+    public string? Reason { get; init; }
+
     /// <summary>The extension its file gets: one a person's tools recognise for its <c>Content-Type</c>, or <c>.bin</c>.</summary>
     public string Extension => HistoryPromotion.ExtensionFor(ContentType);
 
@@ -69,7 +79,12 @@ public static class HistoryPromotion
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    public static PromoteResult Promote(HistoryEntry entry, string name, int seq)
+    /// <param name="holds">
+    /// Whether the collection's format keeps a body exactly (decision 121): a form it can't keep is
+    /// saved as text, and text it can't keep in a file of its own under <c>data/</c>, as a body that
+    /// isn't text is. Every body, when not given.
+    /// </param>
+    public static PromoteResult Promote(HistoryEntry entry, string name, int seq, Func<CollectionBody, bool>? holds = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(name);
@@ -104,6 +119,21 @@ public static class HistoryPromotion
         // sent with the Content-Type that was sent (decision 107). The path is the saver's to choose.
         var dataFile = bodyText is null ? new PromotedDataFile(bodyBytes, contentType ?? "") : null;
         var body = dataFile is not null ? dataFile.Body("") : ChooseBody(bodyText!, contentType);
+        if (holds is not null && dataFile is null && !holds(body))
+        {
+            if (body.Kind == CollectionBodyKind.FormUrlEncoded)
+            {
+                body = new CollectionBody(CollectionBodyKind.Text) { Data = bodyText! };
+            }
+
+            if (!holds(body))
+            {
+                // Bruno's text blocks keep line breaks as LF only.
+                var reason = bodyText!.Contains('\r', StringComparison.Ordinal) ? "its CR line breaks would be LF" : "Bruno would read it back differently";
+                dataFile = new PromotedDataFile(bodyBytes, contentType ?? "") { IsText = true, Reason = reason };
+                body = dataFile.Body("");
+            }
+        }
 
         LeaveOutDefaults(headers, request.Url, bodyBytes.Length, BodyContentType(body));
 

@@ -1,0 +1,24 @@
+meta {
+  name: Log in
+  type: http
+  seq: 3
+}
+
+post {
+  url: http://localhost:8080/login
+  body: formUrlEncoded
+  auth: none
+}
+
+body:form-urlencoded {
+  user: ada
+  next: /home page
+  empty: 
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 50
+}

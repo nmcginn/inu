@@ -18,11 +18,8 @@ public sealed class CollectionTree
     /// <summary>The format the files are in, as people know it: "OpenCollection YAML", or "Bruno .bru".</summary>
     public required string FormatName { get; init; }
 
-    /// <summary>
-    /// Why INU won't change this collection's files, for people; <c>null</c> when it will. A
-    /// <c>.bru</c> collection is read and sent, not written, until M23 (decision 118).
-    /// </summary>
-    public string? ReadOnlyReason { get; init; }
+    /// <summary>The extension of the collection's request files: <c>.yml</c>, or <c>.bru</c>.</summary>
+    public string RequestExtension { get; init; } = ".yml";
 
     public string? Version { get; init; }
 
@@ -326,8 +323,8 @@ public sealed class CollectionFile
     public required string Source { get; init; }
 
     /// <summary>
-    /// The parsed YAML of a file INU can change in place; <c>null</c> for a format INU only reads
-    /// (<c>.bru</c>, decision 118), whose <see cref="CollectionTree.ReadOnlyReason"/> says so.
+    /// The parsed YAML of an OpenCollection file, which INU changes in place; <c>null</c> for a
+    /// <c>.bru</c> file, which keeps only its text (decision 118) and is parsed again to change it (decision 121).
     /// </summary>
     public YamlDocument? Document { get; init; }
 

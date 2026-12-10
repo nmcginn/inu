@@ -437,21 +437,64 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         Assert.Equal(["opencollection.yml"], Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(Path.GetFileName));
     }
 
-    [Fact]
-    public async Task Saving_into_a_bru_collection_is_refused_by_name_and_writes_nothing()
+    /// <summary>A new .bru collection (decision 121) with one empty folder, <c>api/</c>, and its root.</summary>
+    private static string NewBruCollection()
+    {
+        var root = TempDirectory.CreateEmpty();
+        File.WriteAllText(Path.Join(root, "bruno.json"), "{\n  \"version\": \"1\",\n  \"name\": \"Classic\",\n  \"type\": \"collection\"\n}\n");
+        Directory.CreateDirectory(Path.Join(root, "api"));
+        return root;
+    }
+
+    [Theory]
+    [MemberData(nameof(Sends))]
+    public async Task A_saved_entry_sends_exactly_what_the_entry_sent_from_a_bru_collection_too(string what, string[] args)
     {
         var history = TempDirectory.CreateEmpty();
-        var root = TempDirectory.CreateEmpty();
-        await File.WriteAllTextAsync(Path.Join(root, "bruno.json"), "{\n  \"version\": \"1\",\n  \"name\": \"Classic\",\n  \"type\": \"collection\"\n}\n", TestContext.Current.CancellationToken);
-        Directory.CreateDirectory(Path.Join(root, "api"));
-        var (id, _) = await SendAsync(history, Server.Url("/echo"));
-        var cli = Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root };
+        var root = NewBruCollection();
+        var (id, echoed) = await SendAsync(history, [.. args[..^1], Server.Url(args[^1])]);
 
-        var run = await cli.RunAsync("save", id, "--to", "api/Name");
+        var saved = await (Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root }).RunAsync("save", id, "--to", "api/Saved request");
 
-        Assert.Equal(1, run.ExitCode);
-        Assert.Equal($"inu: {root} is a .bru collection. INU opens and sends .bru collections, but doesn't change their files yet. Make this change in Bruno for now, or save into a collection in Bruno's YAML format.\n", run.Stderr);
-        Assert.Equal(["bruno.json"], Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(Path.GetFileName));
+        Assert.True(saved.ExitCode == 0, $"{what}: {saved}");
+        var file = Path.Join(root, "api", "Saved request.bru");
+        Assert.Equal(file + "\n", saved.Stdout);
+        Assert.StartsWith("meta {\n  name: Saved request\n  type: http\n  seq: 1\n}\n\n", await File.ReadAllTextAsync(file, Token), StringComparison.Ordinal);
+
+        // A .bru text block keeps only LF, so the body sent with CR LF is kept in a file of its own.
+        Assert.Equal(
+            what == "a GET with a body"
+                ? "inu: note: Its body is text a .bru file can't keep exactly (its CR line breaks would be LF), so its 9 bytes are saved as data/Saved request.txt, from the collection's root, and the request sends that file.\n"
+                : "",
+            saved.Stderr);
+        Assert.Equal(Encoding.UTF8.GetString(echoed), Encoding.UTF8.GetString(await SendSavedAsync(root, file)));
+    }
+
+    [Fact]
+    public async Task Secret_headers_are_saved_as_variables_in_a_bru_file_too()
+    {
+        var history = TempDirectory.CreateEmpty();
+        var root = NewBruCollection();
+        var (id, echoed) = await SendAsync(history, "-u", "admin:hunter2", "-H", "Cookie: session=s3cr3t", Server.Url("/echo"));
+
+        var saved = await (Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root }).RunAsync("save", id, "--to", "api/Secret.bru");
+
+        Assert.Equal(0, saved.ExitCode);
+        var text = await File.ReadAllTextAsync(Path.Join(root, "api", "Secret.bru"), Token);
+        foreach (var secret in new[] { "hunter2", Convert.ToBase64String(Encoding.UTF8.GetBytes("admin:hunter2")), "s3cr3t" })
+        {
+            Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(secret, saved.Stdout + saved.Stderr, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("\n  Authorization: {{authorization}}\n", text, StringComparison.Ordinal);
+        Assert.Contains("\n  Cookie: {{cookie}}\n", text, StringComparison.Ordinal);
+        var variables = new Dictionary<string, string>
+        {
+            ["authorization"] = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("admin:hunter2")),
+            ["cookie"] = "session=s3cr3t",
+        };
+        Assert.Equal(Encoding.UTF8.GetString(echoed), Encoding.UTF8.GetString(await SendSavedAsync(root, Path.Join(root, "api", "Secret.bru"), variables)));
     }
 
     [Fact]
