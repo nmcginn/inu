@@ -73,6 +73,47 @@ public sealed partial class MainWindow : Window
 
         // Coming back to INU after editing a collection elsewhere checks it at once (decision 96).
         Activated += (_, _) => ViewModel?.Collections.CheckSoon();
+
+        // A middle click closes the tab under it, as in a browser, asking first as its button does.
+        Tabs.AddHandler(
+            PointerReleasedEvent,
+            (_, e) =>
+            {
+                if (e.InitialPressMouseButton == MouseButton.Middle
+                    && (e.Source as StyledElement)?.DataContext is RequestTabViewModel tab
+                    && ViewModel is { IsPanelOpen: false } vm)
+                {
+                    vm.CloseTabCommand.Execute(tab);
+                    e.Handled = true;
+                }
+            },
+            RoutingStrategies.Bubble,
+            handledEventsToo: true);
+    }
+
+    /// <summary>
+    /// Closing the window with collection tabs open waits for <see cref="MainWindowViewModel.ConfirmQuitAsync"/>
+    /// (decision 124), which asks about any whose files don't have their edits, and closes it again
+    /// once it says yes. INU's own shutdown (Cmd+Q, or the system's) asks in the same place before
+    /// it gets here, and isn't held.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        base.OnClosing(e);
+        if (e.Cancel || e.CloseReason != WindowCloseReason.WindowClosing || ViewModel is not { } vm || vm.CanQuitWithoutAsking)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        UiWork.Start(async () =>
+        {
+            if (await vm.ConfirmQuitAsync().ConfigureAwait(true))
+            {
+                Close();
+            }
+        });
     }
 
     private MainWindowViewModel? _subscribed;

@@ -27,7 +27,7 @@ public sealed partial class App : Application
             // the window is up, so neither delays it (PLAN §4.9).
             UiWork.Start(viewModel.Settings.LoadAsync);
             window.Opened += (_, _) => UiWork.Start(() => viewModel.StartAsync(StartupArguments.OpenId(desktop.Args)));
-            desktop.ShutdownRequested += new ShutdownAfterCleanup(viewModel.DisposeAsync, () => desktop.Shutdown()).OnShutdownRequested;
+            desktop.ShutdownRequested += new ShutdownAfterCleanup(viewModel.ConfirmQuitAsync, viewModel.DisposeAsync, () => desktop.Shutdown()).OnShutdownRequested;
             desktop.MainWindow = window;
 
             // Only for the footprint harness (decision 73); the window is the same either way.
