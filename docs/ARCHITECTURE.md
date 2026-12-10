@@ -98,9 +98,10 @@ src/
                             #     table and the URL kept in step as Bruno's pane keeps them (decision 117)
       NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91),
                             #     or a new request's inherited auth (decision 95)
-      HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, the body type whose bytes match
-                            #     (a file body for bytes that aren't UTF-8, decision 107), secrets as {{variables}},
-                            #     notes for what a collection request can't say (decision 92)
+      HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, and omitHeaders for those it went
+                            #     without (decision 122), the body type whose bytes match (a file body for bytes that
+                            #     aren't UTF-8, decision 107), secrets as {{variables}}, notes for what a collection
+                            #     request can't say (decision 92)
       CollectionSaver.cs    #     find the collection and folder, write a new file without replacing any (and a body
                             #     that isn't text under the root's data/, taken back if the save fails, 107), read it
                             #     back, prepare it, and list every difference from the entry (decision 92); a name's

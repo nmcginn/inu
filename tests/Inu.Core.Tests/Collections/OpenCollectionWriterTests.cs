@@ -270,6 +270,18 @@ public sealed class OpenCollectionWriterTests
         {
             Body = new CollectionBody(CollectionBodyKind.File) { Files = [new("data/Raw bytes.bin", "", true)] },
         }),
+        // Entries sent without INU's defaults, going without them as Bruno's omitHeaders says (decision 122).
+        ("No defaults.yml", Request("No defaults", 14, "GET", "http://localhost:8080/health") with
+        {
+            Headers = [new("X-Probe", "1", true)],
+            OmitHeaders = ["User-Agent", "Accept"],
+        }),
+        ("No Accept.yml", Request("No Accept", 15, "POST", "http://localhost:8080/events") with
+        {
+            Body = new CollectionBody(CollectionBodyKind.Json) { Data = "{\"ok\":true}" },
+            TimeoutMs = 1000,
+            OmitHeaders = ["Accept"],
+        }),
     ];
 
     [Fact]
@@ -441,6 +453,7 @@ public sealed class OpenCollectionWriterTests
             Assert.Equal(request.Body.Fields, back.Body.Fields);
             Assert.Equal(request.Body.Files, back.Body.Files);
             Assert.Equal(new CollectionRequestSettings(request.FollowRedirects, request.MaxRedirects, request.TimeoutMs == 0 ? null : request.TimeoutMs), back.Settings);
+            Assert.Equal(request.OmitHeaders, back.OmitHeaders);
             Assert.Equal(CollectionAuth.None, back.Auth);
             Assert.Empty(back.File.UnknownBlocks);
         }

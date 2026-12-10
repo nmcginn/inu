@@ -82,6 +82,10 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         { "a custom method and no Accept", ["-X", "PURGE", "-H", "Accept: application/json", "/echo"] },
         { "redirects followed, with a timeout", ["-L", "-m", "5", "/echo"] },
         { "Bruno's own Content-Type for XML", ["-H", "Content-Type: application/xml", "-d", "<a>\n  <b/>\n</a>\n\n", "/echo"] },
+        // Sent without INU's defaults: saved with omitHeaders naming them (decision 122).
+        { "no User-Agent", ["-H", "User-Agent:", "/echo"] },
+        { "no Accept, and a header of its own", ["-H", "Accept:", "-H", "X-Trace: 7", "/echo"] },
+        { "neither default, with a JSON body", ["-H", "User-Agent:", "-H", "Accept:", "-H", "Content-Type: application/json", "-d", "{\"ok\":true}", "/echo"] },
     };
 
     [Theory]
@@ -204,7 +208,6 @@ public sealed class SaveCommandTests(ServerFixture fixture)
                 "inu: note: It was sent accepting an invalid TLS certificate (-k). A collection request can't say that; Bruno sets it for the whole app.",
                 "inu: note: It followed redirects keeping its -X method on every hop, as curl does. A collection request follows them as a browser does: a 303, or a 301 or 302 after a body, becomes a GET.",
                 "inu: note: It also sends X-Team, which its folder or the collection gives every request in it.",
-                "inu: note: It sends User-Agent, which INU adds to every collection request; the request sent went without it.",
                 "inu: note: X-Tight was sent with other spacing after the colon, as typed. A collection file can't keep that, so it goes as 'Name: value'.",
             ],
             saved.Stderr.TrimEnd('\n').Split('\n'));

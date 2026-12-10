@@ -87,6 +87,10 @@ public sealed class SaveToCollectionTests(ServerFixture fixture)
         { "a JSON body", "POST", ["Content-Type: application/json"], "{\n  \"name\": \"柴犬\"\n}\n" },
         { "a form body", "POST", ["Content-Type: application/x-www-form-urlencoded"], "user=ada&next=%2Fhome+page" },
         { "a custom method", "PURGE", ["Accept: application/json"], null },
+
+        // A default unticked: the saved request goes without it, as omitHeaders says (decision 122).
+        { "no User-Agent", "GET", ["-User-Agent"], null },
+        { "neither User-Agent nor Accept, with a JSON body", "POST", ["-User-Agent", "-Accept", "Content-Type: application/json"], "{\"ok\":true}" },
     };
 
     [AvaloniaTheory]
@@ -100,6 +104,12 @@ public sealed class SaveToCollectionTests(ServerFixture fixture)
         tab.Url = fixture.Server.Url("/echo?名前=犬&q=ユーザー");
         foreach (var header in headers)
         {
+            if (header.StartsWith('-'))
+            {
+                tab.Headers.Single(h => h.Name == header[1..]).IsEnabled = false;
+                continue;
+            }
+
             var colon = header.IndexOf(':', StringComparison.Ordinal);
             var row = new HeaderRowViewModel(header[..colon], header[(colon + 2)..]);
             if (row.Name == "Accept")
@@ -133,6 +143,9 @@ public sealed class SaveToCollectionTests(ServerFixture fixture)
         panel.CloseCommand.Execute(null);
         Assert.Null(vm.SaveToCollection);
         Assert.Equal(sent, await SendSavedAsync(vm, file));
+        var unticked = headers.Where(h => h.StartsWith('-')).Select(h => "    - " + h[1..] + "\n");
+        Assert.EndsWith(string.Concat(unticked), await File.ReadAllTextAsync(file, Token), StringComparison.Ordinal);
+        Assert.Equal(unticked.Any(), (await File.ReadAllTextAsync(file, Token)).Contains("  omitHeaders:\n", StringComparison.Ordinal));
     }
 
     [AvaloniaFact]

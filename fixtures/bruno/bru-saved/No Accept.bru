@@ -1,0 +1,25 @@
+meta {
+  name: No Accept
+  type: http
+  seq: 15
+}
+
+post {
+  url: http://localhost:8080/events
+  body: json
+  auth: none
+}
+
+body:json {
+  {"ok":true}
+}
+
+settings {
+  encodeUrl: false
+  timeout: 1000
+  followRedirects: false
+  maxRedirects: 50
+  omitHeaders: [
+    Accept
+  ]
+}

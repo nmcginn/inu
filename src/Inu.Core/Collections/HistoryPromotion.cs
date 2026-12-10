@@ -71,6 +71,8 @@ public sealed record PromoteResult(PromotedRequest? Promoted, string? Error);
 /// encodes back to itself, JSON, XML, or SPARQL by its <c>Content-Type</c>, otherwise text. A body
 /// that isn't UTF-8 is a <c>file</c> body, its bytes written under the collection's <c>data/</c>
 /// folder by the saver (decision 107).</item>
+/// <item>A request sent without <c>User-Agent</c> or <c>Accept</c> names them in Bruno's
+/// <c>omitHeaders</c>, so the saved request goes without them too (decision 122).</item>
 /// <item>The value of <c>Authorization</c>, <c>Proxy-Authorization</c>, and <c>Cookie</c> becomes a
 /// variable reference, never plain text (decision 51).</item>
 /// </list>
@@ -135,6 +137,10 @@ public static class HistoryPromotion
             }
         }
 
+        // The defaults INU and Bruno add that the request went without: the saved request goes
+        // without them too, as Bruno's omitHeaders says (decision 122). Taken before the defaults
+        // that were sent are left out, since those are the ones it went with.
+        var omit = OmittableDefaults.Where(name => !headers.Any(h => h.Name.Equals(name, StringComparison.OrdinalIgnoreCase))).ToList();
         LeaveOutDefaults(headers, request.Url, bodyBytes.Length, BodyContentType(body));
 
         var secrets = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -171,6 +177,7 @@ public static class HistoryPromotion
                     TimeoutMs = options.TimeoutMs ?? 0,
                     FollowRedirects = options.FollowRedirects,
                     MaxRedirects = options.MaxRedirects,
+                    OmitHeaders = omit,
                 },
                 notes,
                 secrets,
@@ -179,6 +186,13 @@ public static class HistoryPromotion
     }
 
     private static PromoteResult Failed(string error) => new(null, error);
+
+    /// <summary>
+    /// The headers INU adds to every collection request that Bruno's <c>omitHeaders</c> can leave
+    /// out (decision 120), in the order INU adds them. <c>Host</c> can't be, and the body's
+    /// <c>Content-Type</c> is the request's own to Bruno, so neither is here.
+    /// </summary>
+    private static readonly string[] OmittableDefaults = ["User-Agent", "Accept"];
 
     /// <summary>The body type whose bytes, as Bruno and INU send it, are exactly <paramref name="text"/>.</summary>
     private static CollectionBody ChooseBody(string text, string? contentType)

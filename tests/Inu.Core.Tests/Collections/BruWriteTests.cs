@@ -175,6 +175,7 @@ public sealed class BruWriteTests
             Assert.Equal(request.Body.Fields, back.Body.Fields);
             Assert.Equal(request.Body.Files, back.Body.Files);
             Assert.Equal(new CollectionRequestSettings(request.FollowRedirects, request.MaxRedirects, request.TimeoutMs == 0 ? null : request.TimeoutMs), back.Settings);
+            Assert.Equal(request.OmitHeaders, back.OmitHeaders);
             Assert.Equal(CollectionAuth.None, back.Auth);
             Assert.Empty(back.File.UnknownBlocks);
         }
