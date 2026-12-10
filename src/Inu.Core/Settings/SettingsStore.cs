@@ -139,8 +139,8 @@ public sealed class SettingsStore
     /// </summary>
     public async Task<SettingsLoadResult> LoadAsync(CancellationToken cancellationToken)
     {
-        var read = await ReadDatabaseAsync(cancellationToken).ConfigureAwait(false);
-        if (read.Found || !FileSystem.FileExists(LegacyFilePath))
+        var (read, legacyFile) = await ReadDatabaseThenLookForLegacyFileAsync(cancellationToken).ConfigureAwait(false);
+        if (!legacyFile)
         {
             return read.Result;
         }
@@ -156,8 +156,8 @@ public sealed class SettingsStore
     /// </summary>
     public async Task<SettingsLoadResult> ReadAsync(CancellationToken cancellationToken)
     {
-        var read = await ReadDatabaseAsync(cancellationToken).ConfigureAwait(false);
-        if (read.Found || !FileSystem.FileExists(LegacyFilePath))
+        var (read, legacyFile) = await ReadDatabaseThenLookForLegacyFileAsync(cancellationToken).ConfigureAwait(false);
+        if (!legacyFile)
         {
             return read.Result;
         }
@@ -168,7 +168,46 @@ public sealed class SettingsStore
         }
 
         var legacy = await ReadLegacyFileAsync(cancellationToken).ConfigureAwait(false);
+        if (legacy.Error is not null && !FileSystem.FileExists(LegacyFilePath))
+        {
+            // The GUI moved the file in between finding it and reading it: its settings are in the
+            // database now, since the move commits before it deletes the file.
+            var moved = await ReadDatabaseAsync(cancellationToken).ConfigureAwait(false);
+            if (moved.Found)
+            {
+                return moved.Result;
+            }
+        }
+
         return new SettingsLoadResult(legacy.Settings, legacy.Error) { Unread = legacy.Error is null ? [] : SettingNames.All };
+    }
+
+    /// <summary>
+    /// The database's settings, and whether an earlier INU's <c>settings.json</c> is still there to
+    /// be used, which it is only when the database has none.
+    /// </summary>
+    /// <remarks>
+    /// Another INU can move the file in and delete it after the database was read and before the
+    /// file is looked for. The move commits before the file is deleted, so a file found missing
+    /// after an empty read means the database is read again; without that, a second INU starting
+    /// with the first would start with the defaults.
+    /// </remarks>
+    private async Task<(DatabaseRead Read, bool LegacyFile)> ReadDatabaseThenLookForLegacyFileAsync(CancellationToken cancellationToken)
+    {
+        var read = await ReadDatabaseAsync(cancellationToken).ConfigureAwait(false);
+        if (read.Found)
+        {
+            return (read, false);
+        }
+
+        if (FileSystem.FileExists(LegacyFilePath))
+        {
+            return (read, true);
+        }
+
+        return read.Failure is null
+            ? (await ReadDatabaseAsync(cancellationToken).ConfigureAwait(false), false)
+            : (read, false);
     }
 
     /// <summary>
