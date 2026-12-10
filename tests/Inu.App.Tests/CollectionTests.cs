@@ -135,6 +135,39 @@ public sealed class CollectionTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
+    public async Task A_collection_tab_sends_its_variables_filled_in_as_inu_run_does_and_names_what_nothing_sets()
+    {
+        // M10 (decision 123): the tab and inu run prepare through the same Core code. With no
+        // environment to choose in the window yet, the request's, folders', and collection's variables apply.
+        var directory = await WriteCollectionAsync(
+            ("opencollection.yml", $"opencollection: 1.0.0\n\ninfo:\n  name: Vars\n\nrequest:\n  variables:\n    - name: base\n      value: \"{fixture.Server.Url("/echo")}\"\n    - name: who\n      value: collection\n"),
+            ("api/folder.yml", "info:\n  name: API\n  type: folder\n\nrequest:\n  variables:\n    - name: who\n      value: folder\n"),
+            ("api/get.yml", "info:\n  name: Get\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: \"{{base}}/{{who}}/{{id}}?q={{missing}}\"\n  headers:\n    - name: X-Id\n      value: \"{{id}}\"\n\nruntime:\n  variables:\n    - name: id\n      value: \"7\"\n"));
+        var services = WithFolder(directory);
+        await using var vm = new MainWindowViewModel(services);
+        await vm.StartAsync();
+        await vm.Collections.OpenAsync(directory);
+        await vm.OpenCollectionRowCommand.ExecuteAsync(vm.Collections.Rows[1]);
+        var request = vm.Collections.Rows.Single(r => r.Name == "Get");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(request);
+        var tab = Assert.Single(vm.Tabs);
+
+        var prepared = (await CollectionRequestPreparer.PrepareAsync(vm.Collections.Open[0], (CollectionRequest)request.Item, new PhysicalFileSystem(), Token)).Request!;
+        var direct = await services.Engine.SendAsync(prepared.ToRequestSpec(), prepared.Options, Token);
+        await tab.SendAsync();
+
+        Assert.Null(tab.RequestError);
+        var sent = Encoding.UTF8.GetString(tab.Response!.Snapshot.Body.ReadAll().Span);
+        Assert.Equal(Encoding.UTF8.GetString(direct.Response!.Body.ReadAll().Span), sent);
+        Assert.StartsWith("GET /echo/folder/7?q={{missing}} HTTP/1.1\r\n", sent, StringComparison.Ordinal);
+        Assert.Contains("\r\nX-Id: 7\r\n", sent, StringComparison.Ordinal);
+        Assert.Contains("{{missing}} isn't set in the request, its folders, or the collection", tab.Notes, StringComparison.Ordinal);
+
+        // The tab still shows the request as its file holds it, references and all (decision 105).
+        Assert.Equal("{{base}}/{{who}}/{{id}}?q={{missing}}", tab.Url);
+    }
+
+    [AvaloniaFact]
     public async Task A_multipart_request_opens_but_says_why_its_body_cannot_be_sent_until_another_type_replaces_it()
     {
         await using var vm = new MainWindowViewModel(Services());

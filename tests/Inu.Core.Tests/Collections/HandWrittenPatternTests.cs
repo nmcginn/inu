@@ -96,12 +96,21 @@ public sealed class HandWrittenPatternTests
     private static readonly string[] UrlPieces = ["{", "}", "{{", "}}", "a", "Z", "9", "_", ".", "-", "(", ")", ":", "'", "\"", " ", "\n", "é", "日", "/", "id", "ユ", "́", "‍"];
 
     [Fact]
-    public void Variable_references_are_the_matches_of_the_expression_they_replaced()
+    public void Variable_references_are_the_matches_of_Bruno_s_expression()
     {
-        var variable = new Regex(@"\{\{[^{}]+\}\}");
-        foreach (var text in Strings(4, UrlPieces).Append("{{{a}}}").Append("{{a}}{{b}}").Append("{{}}").Append("{{a}"))
+        // @usebruno/common's interpolate: /\{\{([^}]+)\}\}/g, which .NET reads the same way.
+        var variable = new Regex(@"\{\{([^}]+)\}\}");
+        foreach (var text in Strings(4, UrlPieces).Append("{{{a}}}").Append("{{a}}{{b}}").Append("{{}}").Append("{{a}").Append("{{a{b}}").Append("{{ a }}"))
         {
-            Assert.Equal(variable.Matches(text).Select(m => m.Value), CollectionRequestPreparer.VariableReferences(text));
+            Assert.Equal(variable.Matches(text).Select(m => m.Value), References(text));
+        }
+
+        static IEnumerable<string> References(string text)
+        {
+            for (var (start, end) = VariableResolver.NextReference(text, 0); start >= 0; (start, end) = VariableResolver.NextReference(text, end))
+            {
+                yield return text[start..end];
+            }
         }
     }
 

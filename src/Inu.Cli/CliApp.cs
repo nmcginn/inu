@@ -1,5 +1,6 @@
 using Inu.Cli.History;
 using Inu.Cli.Open;
+using Inu.Cli.Run;
 using Inu.Cli.Save;
 using Inu.Cli.Send;
 using Inu.Core;
@@ -12,7 +13,7 @@ namespace Inu.Cli;
 /// </summary>
 public static class CliApp
 {
-    private static readonly string[] Commands = ["send", "history", "open", "save"];
+    private static readonly string[] Commands = ["send", "run", "history", "open", "save"];
 
     private static readonly string Usage =
         $"""
@@ -20,6 +21,9 @@ public static class CliApp
 
         Usage:
           inu send [options] <url>   Send a request with curl's options. See 'inu send --help'.
+          inu run <file> [--env <name>]
+                                     Send a request from a Bruno collection, its variables
+                                     filled in. See 'inu run --help'.
           inu history [options]      List the requests you've sent. See 'inu history --help'.
           inu open [id]              Open a sent request in the INU app, the latest without an id.
           inu save <id> --to <path>  Save a sent request into a Bruno collection. See 'inu save --help'.
@@ -43,6 +47,11 @@ public static class CliApp
         if (first == "send")
         {
             return await SendCommand.RunAsync([.. args.Skip(1)], host, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (first == "run")
+        {
+            return await RunCommand.RunAsync([.. args.Skip(1)], host, cancellationToken).ConfigureAwait(false);
         }
 
         if (first == "history")

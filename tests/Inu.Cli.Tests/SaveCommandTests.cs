@@ -50,14 +50,10 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         var opened = await CollectionFormats.OpenAsync(root, new PhysicalFileSystem(), Token);
         var collection = Assert.IsType<CollectionTree>(opened.Collection);
         var request = Find(collection.Root, file);
-        var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, request, new PhysicalFileSystem(), Token)).Request!;
+        // The secrets saved as variables are given as inu run's --env-var gives them (decision 123).
+        var sources = new VariableSources { Overrides = [.. variables ?? []] };
+        var prepared = (await CollectionRequestPreparer.PrepareAsync(collection, request, new PhysicalFileSystem(), sources, Token)).Request!;
         var spec = prepared.ToRequestSpec();
-
-        // Until M10 resolves variables, a test stands in for the environment the user would set.
-        spec = spec with
-        {
-            Headers = [.. spec.Headers.Select(h => variables is not null && h.Value.StartsWith("{{", StringComparison.Ordinal) && variables.TryGetValue(h.Value[2..^2], out var value) ? h with { Value = value } : h)],
-        };
         var engine = new RequestEngine(FakeHostResolver.Loopback(), TimeProvider.System);
         var result = await engine.SendAsync(spec, prepared.Options, Token);
         return result.Response!.Body.ToArray();

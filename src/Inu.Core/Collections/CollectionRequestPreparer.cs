@@ -53,6 +53,12 @@ public sealed record PreparedRequest
     /// <summary>Where it came from, for people: "Orders API › Users › create-user.yml".</summary>
     public required string Source { get; init; }
 
+    /// <summary>The <c>{{references}}</c> nothing set, which are sent as written (decision 123), as typed between the braces.</summary>
+    public IReadOnlyList<string> UndefinedVariables { get; init; } = [];
+
+    /// <summary>The environment's secrets this request uses, whose values Bruno keeps outside the file, so they're sent empty.</summary>
+    public IReadOnlyList<string> EmptySecrets { get; init; } = [];
+
     /// <summary>
     /// The request exactly as it goes on the wire: the enabled rows in order, Content-Length only
     /// with a body. A front end that shows the rows unchanged sends these same bytes.
@@ -145,11 +151,22 @@ public static class CollectionRequestPreparer
     /// The request <paramref name="request"/> describes, with what its collection and folders give
     /// it. A file body is read here, through <paramref name="fileSystem"/>, so call this off the UI thread.
     /// </summary>
-    public static async Task<PrepareResult> PrepareAsync(CollectionTree collection, CollectionRequest request, IFileSystem fileSystem, CancellationToken cancellationToken)
+    public static Task<PrepareResult> PrepareAsync(CollectionTree collection, CollectionRequest request, IFileSystem fileSystem, CancellationToken cancellationToken) =>
+        PrepareAsync(collection, request, fileSystem, VariableSources.None, cancellationToken);
+
+    /// <summary>
+    /// The request <paramref name="request"/> describes, with what its collection and folders give
+    /// it, its <c>{{variables}}</c> filled in from them, the collection's <c>.env</c>, and
+    /// <paramref name="variables"/> (decision 123). A file body and <c>.env</c> are read here, through
+    /// <paramref name="fileSystem"/>, so call this off the UI thread.
+    /// </summary>
+    public static async Task<PrepareResult> PrepareAsync(
+        CollectionTree collection, CollectionRequest request, IFileSystem fileSystem, VariableSources variables, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(fileSystem);
+        ArgumentNullException.ThrowIfNull(variables);
         if (request.Kind is CollectionRequestKind.Grpc or CollectionRequestKind.WebSocket)
         {
             var what = request.Kind == CollectionRequestKind.Grpc ? "a gRPC request" : "a WebSocket request";
@@ -158,12 +175,21 @@ public static class CollectionRequestPreparer
 
         var folders = request.Parent?.PathFromRoot().Skip(1).ToList() ?? [];
         var notes = new List<string>();
-        var (body, bodyProblem, contentType) = await BodyAsync(collection, request, fileSystem, notes, cancellationToken).ConfigureAwait(false);
+        var (dotEnv, dotEnvProblem) = await ReadDotEnvAsync(collection, fileSystem, cancellationToken).ConfigureAwait(false);
+        var resolver = VariableResolver.For(collection, folders, request, variables, dotEnv);
 
-        var written = MergeHeaders(collection, folders, request);
+        // Bruno fills in the URL, then the path parameters' values, then puts those into the path.
+        var url = FillPathParams(
+            resolver.Resolve(request.Url),
+            [.. request.Params.Select(p => p.Enabled && p.Kind == CollectionParamKind.Path ? p with { Value = resolver.Resolve(p.Value) } : p)]);
+        var (body, bodyProblem, contentType) = await BodyAsync(collection, request, resolver, fileSystem, notes, cancellationToken).ConfigureAwait(false);
+
+        // Headers are merged as written, then each one sent is filled in, its name too.
+        var written = MergeHeaders(collection, folders, request)
+            .Select(h => h.Enabled ? h with { Name = resolver.Resolve(h.Name), Value = resolver.Resolve(h.Value) } : h)
+            .ToList();
         bool Names(string name) => written.Any(h => h.Enabled && h.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-        var url = FillPathParams(request.Url, request.Params);
         var authority = RequestUrl.TryParse(url, out var parsed, out _) ? parsed.Authority : "";
         var headers = new List<PreparedHeader>();
         var defaults = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -194,8 +220,9 @@ public static class CollectionRequestPreparer
             AddDefault("Content-Type", contentType, PreparedHeaderRole.Default);
         }
 
+        AddVariableNotes(resolver, variables, dotEnvProblem, notes);
         AddOmitNotes(request, omitted, keepsContentLength: !body.IsEmpty && !Names("Content-Length") && Omits(request, "Content-Length"), notes);
-        AddNotes(collection, folders, request, written, notes);
+        AddNotes(collection, folders, request, notes);
         var settings = request.Settings;
         return new PrepareResult(
             new PreparedRequest
@@ -215,6 +242,8 @@ public static class CollectionRequestPreparer
                 },
                 Notes = notes,
                 Source = string.Join(" › ", new[] { collection.Name }.Concat(folders.Select(f => f.Name)).Append(Path.GetFileName(request.Path))),
+                UndefinedVariables = resolver.Undefined,
+                EmptySecrets = resolver.EmptySecrets,
             },
             null);
     }
@@ -353,7 +382,7 @@ public static class CollectionRequestPreparer
     }
 
     private static async Task<(ReadOnlyMemory<byte> Body, string? Problem, string? ContentType)> BodyAsync(
-        CollectionTree collection, CollectionRequest request, IFileSystem fileSystem, List<string> notes, CancellationToken cancellationToken)
+        CollectionTree collection, CollectionRequest request, VariableResolver resolver, IFileSystem fileSystem, List<string> notes, CancellationToken cancellationToken)
     {
         var body = request.Body;
         switch (body.Kind)
@@ -364,13 +393,15 @@ public static class CollectionRequestPreparer
                     notes.Add("Its JSON body has comments, which Bruno takes out before sending. INU sends the body as shown, comments included.");
                 }
 
-                return (Encoding.UTF8.GetBytes(body.Data), null, BodyContentType(body));
+                return (Encoding.UTF8.GetBytes(resolver.Resolve(body.Data)), null, BodyContentType(body));
             case CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql:
-                return (Encoding.UTF8.GetBytes(body.Data), null, BodyContentType(body));
+                return (Encoding.UTF8.GetBytes(resolver.Resolve(body.Data)), null, BodyContentType(body));
             case CollectionBodyKind.FormUrlEncoded:
-                return (Encoding.UTF8.GetBytes(FormUrlEncoding.Encode(body.Fields.Where(f => f.Enabled).Select(f => (f.Name, f.Value)))), null, BodyContentType(body));
+                // Bruno fills in each field's value, not its name.
+                return (Encoding.UTF8.GetBytes(FormUrlEncoding.Encode(body.Fields.Where(f => f.Enabled).Select(f => (f.Name, resolver.Resolve(f.Value))))), null, BodyContentType(body));
             case CollectionBodyKind.GraphQL:
-                return GraphQLBody(body) is { } graphQL
+                // The query and the variables' text are filled in first, and the variables parsed after (Bruno's #884).
+                return GraphQLBody(body with { GraphQLQuery = resolver.Resolve(body.GraphQLQuery), GraphQLVariables = resolver.Resolve(body.GraphQLVariables) }) is { } graphQL
                     ? (graphQL, null, "application/json")
                     : (ReadOnlyMemory<byte>.Empty, "Its GraphQL variables aren't valid JSON, so there's no body to send. Fix them in Bruno or the file, or replace the body here.", null);
             case CollectionBodyKind.MultipartForm:
@@ -512,23 +543,8 @@ public static class CollectionRequestPreparer
         return url[..pathStart] + string.Join('/', segments) + url[pathEnd..];
     }
 
-    private static void AddNotes(CollectionTree collection, IReadOnlyList<CollectionFolder> folders, CollectionRequest request, IReadOnlyList<CollectionHeader> headers, List<string> notes)
+    private static void AddNotes(CollectionTree collection, IReadOnlyList<CollectionFolder> folders, CollectionRequest request, List<string> notes)
     {
-        // Variables: INU sends {{name}} as written until variables and environments land.
-        var text = new List<string> { request.Url };
-        text.AddRange(headers.Where(h => h.Enabled).SelectMany(h => new[] { h.Name, h.Value }));
-        text.Add(request.Body.Data);
-        text.AddRange(request.Body.Fields.Where(f => f.Enabled).SelectMany(f => new[] { f.Name, f.Value }));
-        text.Add(request.Body.GraphQLQuery);
-        text.Add(request.Body.GraphQLVariables);
-        text.AddRange(request.Params.Where(p => p.Enabled && p.Kind == CollectionParamKind.Path).Select(p => p.Value));
-        var names = text.SelectMany(VariableReferences).Distinct(StringComparer.Ordinal).ToList();
-        if (names.Count > 0)
-        {
-            var shown = string.Join(", ", names.Take(4)) + (names.Count > 4 ? $", and {names.Count - 4} more" : "");
-            notes.Add($"{shown} {(names.Count == 1 ? "is" : "are")} sent as written: INU doesn't fill in collection variables or environments yet.");
-        }
-
         // Auth: the request's own, or what it inherits from the nearest folder that sets one, then the collection.
         var auth = request.Auth;
         string? from = null;
@@ -565,7 +581,6 @@ public static class CollectionRequestPreparer
             notes.Add($"Bruno would add its {name} auth{(from is null ? "" : $", set on {from}")}. INU doesn't apply collection auth yet, so it's sent without it{instead}.");
         }
 
-        // Variables set at any level only matter where a {{name}} uses them, which the first note covers.
         var scripts = request.HasScripts || collection.Defaults.HasScripts || folders.Any(f => f.Defaults.HasScripts);
         if (scripts)
         {
@@ -579,35 +594,84 @@ public static class CollectionRequestPreparer
         }
     }
 
-    // These three were regular expressions. They are written out by hand because inu send's twin,
+    /// <summary>The collection's <c>.env</c>, read as Bruno reads it, or nothing; and why it couldn't be read, when it couldn't.</summary>
+    private static async Task<(IReadOnlyDictionary<string, string> Values, string? Problem)> ReadDotEnvAsync(
+        CollectionTree collection, IFileSystem fileSystem, CancellationToken cancellationToken)
+    {
+        var path = Path.Join(collection.Directory, DotEnv.FileName);
+        if (!fileSystem.FileExists(path))
+        {
+            return (new Dictionary<string, string>(), null);
+        }
+
+        var (text, error) = await DirectoryLayout.ReadTextAsync(fileSystem, path, cancellationToken).ConfigureAwait(false);
+        return text is null
+            ? (new Dictionary<string, string>(), $"The collection's .env file couldn't be read ({error}), so no {{{{process.env.…}}}} is filled in from it.")
+            : (DotEnv.Parse(text), null);
+    }
+
+    /// <summary>What filling in the variables left undone, one sentence each (decision 123).</summary>
+    private static void AddVariableNotes(VariableResolver resolver, VariableSources sources, string? dotEnvProblem, List<string> notes)
+    {
+        if (dotEnvProblem is not null)
+        {
+            notes.Add(dotEnvProblem);
+        }
+
+        var process = resolver.Undefined.Where(n => n.StartsWith("process.env.", StringComparison.Ordinal)).ToList();
+        var undefined = resolver.Undefined.Except(process).ToList();
+        if (undefined.Count > 0)
+        {
+            var where = sources.Environment is { } environment
+                ? $"the request, its folders, the collection, or the environment '{environment.Name}'"
+                : "the request, its folders, or the collection, and no environment is chosen";
+            notes.Add($"{References(undefined)} {(undefined.Count == 1 ? "isn't" : "aren't")} set in {where}, so {(undefined.Count == 1 ? "it's" : "they're")} sent as written.");
+        }
+
+        if (process.Count > 0)
+        {
+            var names = process.Select(p => p["process.env.".Length..]).ToList();
+            notes.Add($"{References(process)} {(process.Count == 1 ? "is" : "are")} sent as written: {Join(names)} {(names.Count == 1 ? "isn't" : "aren't")} in the collection's .env file or the environment INU runs in.");
+        }
+
+        foreach (var cycle in resolver.Cycles)
+        {
+            notes.Add($"Variables refer to each other in a loop ({cycle}), so the reference that closes it is sent as written.");
+        }
+
+        if (resolver.Generated.Count > 0)
+        {
+            notes.Add($"{References(resolver.Generated)} {(resolver.Generated.Count == 1 ? "is one of Bruno's generated values" : "are Bruno's generated values")}, which INU doesn't make, so {(resolver.Generated.Count == 1 ? "it's" : "they're")} sent as written.");
+        }
+
+        if (resolver.EmptySecrets.Count > 0)
+        {
+            var one = resolver.EmptySecrets.Count == 1;
+            notes.Add($"{References(resolver.EmptySecrets)} {(one ? "is a secret" : "are secrets")} of the environment '{sources.Environment?.Name}', whose {(one ? "value Bruno keeps" : "values Bruno keeps")} outside the file, so {(one ? "it's" : "they're")} sent empty, as Bruno's CLI sends {(one ? "it" : "them")}.");
+        }
+
+        if (sources.Environment is { } chosen)
+        {
+            notes.AddRange(chosen.Notes);
+        }
+
+        static string References(IEnumerable<string> names) => Join(names.Select(n => "{{" + n + "}}"));
+    }
+
+    private static string Join(IEnumerable<string> names)
+    {
+        var items = names.ToList();
+        return items.Count switch
+        {
+            1 => items[0],
+            2 => $"{items[0]} and {items[1]}",
+            _ => string.Join(", ", items.Take(items.Count - 1)) + ", and " + items[^1],
+        };
+    }
+
+    // These two were regular expressions. They are written out by hand because inu send's twin,
     // inu save, reaches this code, and inu doesn't otherwise carry .NET's regex engine (decision 92);
     // the tests hold each to the expression it replaced.
-
-    /// <summary>The matches of <c>\{\{[^{}]+\}\}</c> in <paramref name="text"/>, in order.</summary>
-    internal static IEnumerable<string> VariableReferences(string text)
-    {
-        var i = 0;
-        while (i + 1 < text.Length)
-        {
-            if (text[i] == '{' && text[i + 1] == '{')
-            {
-                var end = i + 2;
-                while (end < text.Length && text[end] is not ('{' or '}'))
-                {
-                    end++;
-                }
-
-                if (end > i + 2 && end + 1 < text.Length && text[end] == '}' && text[end + 1] == '}')
-                {
-                    yield return text[i..(end + 2)];
-                    i = end + 2;
-                    continue;
-                }
-            }
-
-            i++;
-        }
-    }
 
     /// <summary>
     /// <c>^[A-Za-z0-9_.-]+\([^)]*\)$</c> as .NET reads it, where <c>$</c> also matches before a final

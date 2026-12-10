@@ -43,6 +43,16 @@ internal static class SendCommand
             Text.Warning(host, note);
         }
 
+        return await SendBuiltAsync(parsed, host, built.Request, built.Options, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a request that is ready to go, prints under PLAN §4.3's rules as <paramref name="parsed"/>'s
+    /// output options say, and saves it to history: what <c>inu send</c> and <c>inu run</c> share, so
+    /// both print, save, and exit the same way.
+    /// </summary>
+    public static async Task<int> SendBuiltAsync(SendArguments parsed, CliHost host, RequestSpec request, SendOptions options, CancellationToken cancellationToken)
+    {
         // A body over 8 MB goes to a temporary file, not memory (decision 69). Any file a power cut
         // left behind goes first; with nothing there, that is one check that the folder is missing.
         var spill = SpillSettings.ForTempDirectory(host.TempDirectory, host.FileSystem);
@@ -51,13 +61,13 @@ internal static class SendCommand
         var startedAt = host.Time.GetUtcNow();
 
         // Disposed last, after printing and saving: that removes any temporary file the body is in.
-        using var result = await engine.SendAsync(built.Request, built.Options, cancellationToken).ConfigureAwait(false);
+        using var result = await engine.SendAsync(request, options, cancellationToken).ConfigureAwait(false);
 
         var save = !parsed.NoSave && !CliHistory.DisabledByEnvironment(host);
         var record = new HistoryRecord
         {
-            Request = built.Request,
-            Options = built.Options,
+            Request = request,
+            Options = options,
             Result = result,
             StartedAt = startedAt,
             Source = HistorySource.Cli,

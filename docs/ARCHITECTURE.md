@@ -79,7 +79,7 @@ src/
       HistoryLocation.cs    #     the platform data directory
       HistoryIds.cs         #     what an id looks like (1 to 32 of 0-9a-f), checked before an id from outside is used
       HistoryRecord.cs, HistoryEntry.cs, HistoryQueries.cs, HistoryStoreOptions.cs, HistoryNames.cs
-    Collections/            #   Bruno collections (decisions 43, 82, 83, 118, 121):
+    Collections/            #   Bruno collections (decisions 43, 82, 83, 118, 121, 123):
       ICollectionFormat.cs  #     a format on disk, and CollectionFormats: open a directory in whichever it's in (YAML,
                             #     then .bru); whether an open one's files changed, listing them and reading none, and
                             #     reading it again with every unchanged request taken from the last read (decision 96)
@@ -93,6 +93,13 @@ src/
                             #     prepared requests send the same (decision 96); the headers a collection tab shows
                             #     read-only above the request's own (decision 117); omitHeaders leaving out
                             #     INU's defaults (decision 120)
+      VariableResolver.cs   #     {{variables}} filled in as Bruno's interpolate fills them: request, folders, environment,
+                            #     collection; nested, typed, object paths, process.env; what can't be (undefined,
+                            #     loops, generated values, empty secrets) left as written and listed (decision 123);
+                            #     VariableSources, the environment, --env-var, and the process's environment
+      CollectionEnvironments.cs  # environments/: listing, and loading one as Bruno's CLI does, extends followed (123)
+      DotEnv.cs             #     a collection's .env, as dotenv 16 reads it, for {{process.env.NAME}} (decision 123)
+      CollectionRun.cs      #     `inu run` in Core: the collection above a file, its environment, the request prepared (123)
       CollectionRequestContent.cs  # what a collection tab edits and Save writes: method, URL, own headers and
                             #     parameters, body by type, settings (decision 105); CollectionParams, the parameters
                             #     table and the URL kept in step as Bruno's pane keeps them (decision 117)
@@ -126,8 +133,9 @@ src/
                             #     collection.bru at the root; BruWriter, a new file as jsonToBru writes it; BruEdits,
                             #     a name, seq, or tab's edits set in a file's own text, blocks added in Bruno's order;
                             #     BruLimits, what a .bru file can't hold, found by reading it back; JsText,
-                            #     JavaScript's trim, Number(), and parseInt
-                            #   (planned: variables M10, GraphQL schema logic M12)
+                            #     JavaScript's trim, Number(), and parseInt; BruEnvironmentReader, envToJson's
+                            #     grammar for environments/*.bru (decision 123)
+                            #   (planned: GraphQL schema logic M12)
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
     CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working and temporary
@@ -141,7 +149,7 @@ src/
       SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
       SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
       RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-
-      SendCommand.cs        #     send through the engine, then the output rules and exit codes; the help text
+      SendCommand.cs        #     send through the engine, then the output rules and exit codes (shared with `inu run`); the help text
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
       ResultJson.cs         #     --json-result, with sensitive header values redacted
       JsonPrettyPrinter.cs  #     Core's JsonFormatter with jq's ANSI colours, for a terminal
@@ -149,6 +157,8 @@ src/
     Open/                   #   `inu open` (decision 81): OpenCommand checks the entry and hands it over; GuiLaunch
                             #     builds each platform's launch command (decision 26) and runs it
     Save/                   #   `inu save` (decision 92): SaveCommand, arguments and output over Core's CollectionSaver
+    Run/                    #   `inu run` (decision 123): --env and --env-var, send's output options, request options
+                            #     refused; Core's CollectionRun, then SendCommand's send, print, and save
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
     Program.cs              #   startup; starts reading the settings before Avalonia, so the window is made in its theme (decision 119)
@@ -289,7 +299,7 @@ Run `make check`. The suite needs no credentials and no network, and that is a p
 - **CLI:** the entry point run in-process with injected streams, a fake TTY, and a temp history directory; assertions on stdout bytes, stderr text, exit code, and the history row. Golden tests map `fixtures/curl` command lines to expected parsed requests, and every unsupported flag has a test proving it fails by name.
 - **History store:** multi-process concurrency (two writers plus a reader as separate processes), retention caps, an unwritable or full directory, and requests (secret headers included, decision 51) reading back exactly as sent.
 - **`inu open` handoff:** a real pipe per test (`HandoffPipes.UniqueEndpoint`, never the user's own): ids delivered and acknowledged, malformed and oversized messages dropped with the listener still answering, a silent client timed out, a stuck GUI reported, a second listener refused, a stale socket file replaced; the CLI in-process with the launch recorded, each platform's launch command built on every platform, and a stand-in script started for real on macOS and Linux; the GUI headless, with the entry opened in a selected tab and a minimised window restored.
-- **Collections:** every collection in `fixtures/bruno` opens, in either format, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte, and every `.bru` request prepares exactly as its YAML twin (M15). Written files (M9): the writer against Bruno's own output and `fixtures/bruno/saved`, every string in an awkward corpus read back as itself, and `inu save` entries sent to `/echo` and compared byte for byte with the original send. Edited in place (decision 117): every Bruno-written fixture request edited in every field, saved, read back as edited, and saved back to its original, byte for byte; hand-edited fixtures keep their comments, flow style, line endings, and unknown blocks. The same holds for `.bru` (M23): every `.bru` fixture request renamed and back, and edited in every field and saved back, byte for byte where Bruno wrote it.
+- **Collections:** every collection in `fixtures/bruno` opens, in either format, with blocks INU doesn't understand kept as written and malformed files located by line and column (M8); prepared requests are sent to `/echo` and compared byte for byte, and every `.bru` request prepares exactly as its YAML twin (M15). Written files (M9): the writer against Bruno's own output and `fixtures/bruno/saved`, every string in an awkward corpus read back as itself, and `inu save` entries sent to `/echo` and compared byte for byte with the original send. Edited in place (decision 117): every Bruno-written fixture request edited in every field, saved, read back as edited, and saved back to its original, byte for byte; hand-edited fixtures keep their comments, flow style, line endings, and unknown blocks. The same holds for `.bru` (M23): every `.bru` fixture request renamed and back, and edited in every field and saved back, byte for byte where Bruno wrote it. Variables (M10, decision 123): scope order, nesting, loops, undefined, typed and secret values, `.env`, and environments with `extends`, in both formats; `inu run` sent to `/echo` byte for byte against what a collection tab prepares, and the tab sending the same.
 - **GUI:** Avalonia.Headless tests drive view-models and key interactions and assert on state, not pixels. The stall tests run the slow paths (a trickling response, a full sidebar, a large history entry, a 2,000-request collection) under a dispatcher-stall probe and fail, in `make perf`, if the UI thread is blocked past the bar (decisions 62, 80, 93); a new slow path gets a stall test of its own.
 - **GraphQL:** an in-process Hot Chocolate server with a fixture schema; completion asserted at fixed cursor positions.
 - **Architecture:** assembly-reference and API-usage rules from the section above.

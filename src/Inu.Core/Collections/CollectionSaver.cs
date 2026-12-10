@@ -360,7 +360,7 @@ public static class CollectionSaver
     internal static int NextSeq(CollectionFolder folder) =>
         (int)Math.Min(Math.Floor(folder.Items.OfType<CollectionRequest>().Select(r => r.Seq).DefaultIfEmpty(0).Max()) + 1, int.MaxValue);
 
-    private static string? FindCollectionRoot(string directory, IFileSystem fileSystem)
+    internal static string? FindCollectionRoot(string directory, IFileSystem fileSystem)
     {
         for (var current = directory; current is not null; current = Path.GetDirectoryName(current))
         {
