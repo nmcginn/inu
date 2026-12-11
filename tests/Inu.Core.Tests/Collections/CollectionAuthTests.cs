@@ -265,7 +265,6 @@ public sealed class CollectionAuthTests(ServerFixture fixture)
     [Theory]
     [InlineData("awsv4", "Bruno would add its AWS Signature v4 auth. INU doesn't apply AWS Signature v4 auth yet, so it's sent without it.")]
     [InlineData("digest", "Bruno would add its Digest auth. INU doesn't apply Digest auth yet, so it's sent without it.")]
-    [InlineData("oauth2", "Bruno would add its OAuth 2.0 auth. INU doesn't apply OAuth 2.0 auth yet, so it's sent without it; add an Authorization header to send it.")]
     [InlineData("custom-mode", "Bruno would add its custom-mode auth. INU doesn't apply custom-mode auth yet, so it's sent without it.")]
     public async Task A_mode_INU_does_not_apply_is_sent_without_it_and_said(string mode, string note)
     {

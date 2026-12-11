@@ -65,6 +65,14 @@ src/
                             #   the GUI's theme (ThemePreference: system, light, dark; decision 119); each collection's
                             #   chosen environment, INU's global variables, and secrets' values (decision 127);
                             #   an earlier INU's settings.json moved in once by the GUI, read where it is by the CLI
+    Auth/                   #   OAuth 2.0's client-credentials grant, for both front ends (decision 133):
+      OAuth2ClientCredentials.cs  # the grant filled in (token URL, client, scope, where the token goes), the
+                            #     token cache's key, and a token as kept
+      OAuth2Tokens.cs       #     a kept token, a refresh, or a new one, through the engine with the request's
+                            #     proxy and -k; the token and refresh requests as Bruno builds them; failures as values
+      OAuth2TokenStore.cs   #     IOAuth2TokenCache, and the `oauth2_tokens` table in the history database beside
+                            #     settings; OAuth2TokenCaches (none, and read-only for INU_NO_HISTORY)
+      QueryStrings.cs       #     qs.stringify's form body, and URLSearchParams.append on a URL kept as written
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
       OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
@@ -94,7 +102,8 @@ src/
                             #     prepared requests send the same (decision 96); the headers a collection tab shows
                             #     read-only above the request's own (decision 117); omitHeaders leaving out
                             #     INU's defaults (decision 120); Basic, Bearer, and API key auth, the request's
-                            #     or inherited as Bruno's mergeAuth picks it, and the secrets they add (decision 130)
+                            #     or inherited as Bruno's mergeAuth picks it, and the secrets they add (decision 130);
+                            #     OAuth 2.0's client-credentials grant filled in, and its token put where it goes (133)
       VariableResolver.cs   #     {{variables}} filled in as Bruno's interpolate fills them: request, folders, environment,
                             #     collection, INU's globals; nested, typed, object paths, process.env; what can't be
                             #     (undefined, loops, generated values, empty secrets) left as written and listed
@@ -168,7 +177,8 @@ src/
                             #     builds each platform's launch command (decision 26) and runs it
     Save/                   #   `inu save` (decision 92): SaveCommand, arguments and output over Core's CollectionSaver
     Run/                    #   `inu run` (decision 123): --env and --env-var, send's output options, request options
-                            #     refused; Core's CollectionRun, then SendCommand's send, print, and save
+                            #     refused; Core's CollectionRun, an OAuth 2.0 token when the auth needs one (-v showing
+                            #     the token requests, decision 133), then SendCommand's send, print, and save
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
     Program.cs              #   startup; starts reading the settings before Avalonia, so the window is made in its theme (decision 119)
@@ -193,10 +203,12 @@ src/
                               # a collection tab's Save, with the collection read again after it (decision 117); every
                               # collection request prepared with its chosen environment, INU's stored variables, and
                               # the process's environment, and the environment chosen for every tab of a collection (127);
-                              # closing a tab and quitting, asking first about a collection tab's unsaved edits (129)
+                              # closing a tab and quitting, asking first about a collection tab's unsaved edits (129);
+                              # the OAuth 2.0 token cache in the history database, shared with inu run (133)
       RequestTabViewModel.cs  # one request: rows, body, options; send and cancel; built from a history entry (decision 59);
                               # bodies too large to edit kept as bytes, pastes included (decision 68); the notice
-                              # when a collection tab's file changes (decision 96)
+                              # when a collection tab's file changes (decision 96); a collection request's OAuth 2.0
+                              # token got off the UI thread before it's sent, cancellable with the send (decision 133)
       RequestTabViewModel.Collection.cs # a collection tab (decisions 105, 117): the request as its file holds it, its
                               # own headers as rows and the rest read-only, parameters in step with the URL, the body
                               # by type, unsaved edits, Save; sends prepared off the UI thread (decision 83); the
@@ -238,7 +250,8 @@ src/
 tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
   Inu.Testing/              # shared fixtures, not a test project (decision 30): LoopbackServer (Kestrel,
-                            #   raw-byte /echo and any path under it, HTTPS, [::1]), RawServer (scripted bytes), FakeHostResolver,
+                            #   raw-byte /echo and any path under it, HTTPS, [::1]), FakeTokenEndpoint (an OAuth 2.0
+                            #   token endpoint on it) and ManualClock (decision 133), RawServer (scripted bytes), FakeHostResolver,
                             #   FullDiskFileSystem, CountingFileSystem (open temporary files), SpilledBody,
                             #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), ProxyEnvironmentCases
                             #   (proxy variables both front ends' tests send through, decision 98), HandoffPipes
@@ -251,7 +264,7 @@ tests/
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency);
                             #   Bodies/: every awkward body CLAUDE.md lists, charsets, hex, the formatter and its limits;
                             #   Collections/: the YAML and .bru readers and writers, every fixtures/bruno collection,
-                            #   prepared requests on /echo
+                            #   prepared requests on /echo; Auth/: the OAuth 2.0 token flow against FakeTokenEndpoint
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT);
                             #   on Windows, the built inu on a real console through WindowsPseudoConsole (ConPTY):

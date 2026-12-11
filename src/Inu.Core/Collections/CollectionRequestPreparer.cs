@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Inu.Core.Auth;
 using Inu.Core.Collections.Yaml;
 using Inu.Core.Http;
 using Inu.Core.Storage;
@@ -79,6 +80,68 @@ public sealed record PreparedRequest
     public IReadOnlyList<string> SecretQueryParameters { get; init; } = [];
 
     /// <summary>
+    /// The OAuth 2.0 client-credentials grant whose token the request still needs (decision 133),
+    /// filled in; <c>null</c> when it needs none. A front end gets the token with
+    /// <see cref="OAuth2Tokens.GetAsync"/> and sends <see cref="WithOAuth2Token"/>'s request.
+    /// </summary>
+    public OAuth2ClientCredentials? OAuth2 { get; init; }
+
+    /// <summary>
+    /// The request with <see cref="OAuth2"/>'s token where its auth puts it, as Bruno's CLI puts it:
+    /// <c>Authorization</c>, with its prefix, in place of the first enabled header of that name
+    /// (others of the name aren't sent) or after the request's own headers; or the query parameter,
+    /// set as <c>URLSearchParams.set</c> sets it. <c>null</c> sends it without a token, as Bruno does
+    /// when it has none. Either way, the result needs no token.
+    /// </summary>
+    public PreparedRequest WithOAuth2Token(string? token)
+    {
+        if (OAuth2 is not { } auth || token is null)
+        {
+            return this with { OAuth2 = null };
+        }
+
+        if (auth.TokenPlacement == OAuth2TokenPlacement.Query)
+        {
+            return this with
+            {
+                OAuth2 = null,
+                Url = CollectionRequestPreparer.SetQueryParameter(Url, auth.QueryKey, token),
+                SecretQueryParameters = [.. SecretQueryParameters, auth.QueryKey],
+            };
+        }
+
+        var header = new PreparedHeader("Authorization", $"{auth.HeaderPrefix} {token}".Trim(), true, PreparedHeaderRole.Auth);
+        var headers = Headers.ToList();
+        var first = headers.FindIndex(IsAuthorization);
+        if (first < 0)
+        {
+            var at = headers.FindLastIndex(h => h.Role is PreparedHeaderRole.Written or PreparedHeaderRole.Auth) + 1;
+            if (at == 0)
+            {
+                at = headers.FindIndex(h => h.Role == PreparedHeaderRole.ContentLength || (h.Role == PreparedHeaderRole.Default && h.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)));
+            }
+
+            headers.Insert(at < 0 ? headers.Count : at, header);
+        }
+        else
+        {
+            headers[first] = header;
+            for (var i = headers.Count - 1; i > first; i--)
+            {
+                if (IsAuthorization(headers[i]))
+                {
+                    headers.RemoveAt(i);
+                }
+            }
+        }
+
+        return this with { OAuth2 = null, Headers = headers, SecretHeaders = [.. SecretHeaders, header.Name] };
+
+        static bool IsAuthorization(PreparedHeader h) =>
+            h.Enabled && h.Role is PreparedHeaderRole.Written or PreparedHeaderRole.Auth && h.Name.Equals("Authorization", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Whether a tab opened from <paramref name="other"/> would show and send exactly what one
     /// opened from this does: the method, URL, every row, the body, and the options. The name,
     /// where it came from, and the notes aren't compared; a tab takes those without a reload (decision 96).
@@ -91,6 +154,7 @@ public sealed record PreparedRequest
             && Headers.SequenceEqual(other.Headers)
             && Body.Span.SequenceEqual(other.Body.Span)
             && BodyProblem == other.BodyProblem
+            && Equals(OAuth2, other.OAuth2)
             && SameOptions(Options, other.Options);
 
         static bool SameOptions(SendOptions a, SendOptions b) =>
@@ -275,6 +339,7 @@ public static class CollectionRequestPreparer
                 UndefinedReferences = new UndefinedReferences(resolver),
                 SecretHeaders = auth.Header is { } secret ? [secret.Name] : [],
                 SecretQueryParameters = auth.QueryParameter is { } parameter ? [parameter] : [],
+                OAuth2 = auth.OAuth2,
             },
             null);
     }
@@ -309,7 +374,7 @@ public static class CollectionRequestPreparer
             : new(CollectionAuth.None, null, null);
     }
 
-    private readonly record struct AppliedAuth(string Url, CollectionHeader? Header, string? QueryParameter);
+    private readonly record struct AppliedAuth(string Url, CollectionHeader? Header, string? QueryParameter, OAuth2ClientCredentials? OAuth2 = null);
 
     /// <summary>
     /// Adds what the request's auth sends, its fields' <c>{{variables}}</c> filled in as Bruno fills
@@ -369,14 +434,10 @@ public static class CollectionRequestPreparer
                     ? $"{its} has no value, so {key}=null is added to the URL's query, as Bruno adds it. Give it a value in Bruno or the file."
                     : $"{its} adds {key} to the URL's query when it's sent, as Bruno does.");
                 return new(SetQueryParameter(url, key, value), null, key);
+            case "oauth2":
+                return new(url, null, null, OAuth2(auth.OAuth2, from, resolver, written, own, notes, its));
             default:
-                var instead = auth.Mode switch
-                {
-                    "oauth2" => "; add an Authorization header to send it",
-                    // Signatures and challenge-response schemes can't be typed in by hand.
-                    _ => "",
-                };
-                notes.Add($"Bruno would add its {name} auth{(from is null ? "" : $", set on {from}")}. INU doesn't apply {name} auth yet, so it's sent without it{instead}.");
+                notes.Add($"Bruno would add its {name} auth{(from is null ? "" : $", set on {from}")}. INU doesn't apply {name} auth yet, so it's sent without it.");
                 return new(url, null, null);
         }
 
@@ -419,6 +480,79 @@ public static class CollectionRequestPreparer
 
             return header;
         }
+    }
+
+    /// <summary>
+    /// OAuth 2.0's client-credentials grant with its fields filled in, as Bruno's CLI fills them in
+    /// (decision 133), for the front end to get a token with before sending. What Bruno's CLI can't
+    /// get a token for (no token URL, no client id, a token placed nowhere) is sent without one, as
+    /// Bruno sends it, and said; another grant is a note.
+    /// </summary>
+    private static OAuth2ClientCredentials? OAuth2(
+        CollectionOAuth2? oauth, string? from, VariableResolver resolver, List<CollectionHeader> written, List<bool> own, List<string> notes, string its)
+    {
+        switch (oauth?.GrantType)
+        {
+            case "client_credentials":
+                break;
+            case "password":
+                notes.Add($"{its} gets a token with the password grant, which INU doesn't apply yet, so it's sent without one. Add an Authorization header to send a token.");
+                return null;
+            case "authorization_code" or "implicit":
+                notes.Add($"{its} gets a token with the {(oauth.GrantType == "implicit" ? "implicit" : "authorization code")} grant, which needs a browser: Bruno's CLI sends it without a token, and so does INU. Add an Authorization header to send one.");
+                return null;
+            default:
+                notes.Add($"{its} names no grant type Bruno knows, so Bruno sends it without a token, and so does INU. Choose client credentials in Bruno, or set its grant in the file.");
+                return null;
+        }
+
+        string Fill(string? text) => resolver.Resolve(text ?? "");
+        var tokenUrl = Fill(oauth.AccessTokenUrl);
+        var clientId = Fill(oauth.ClientId);
+        if (tokenUrl.Length == 0)
+        {
+            notes.Add($"{its} has no access token URL, so Bruno can't get a token and sends it without one, and so does INU. Give it one in Bruno or the file.");
+            return null;
+        }
+
+        if (clientId.Length == 0)
+        {
+            notes.Add($"{its} has no client id, so Bruno can't get a token and sends it without one, and so does INU. Give it one in Bruno or the file.");
+            return null;
+        }
+
+        var placement = Fill(oauth.TokenPlacement);
+        if (placement is not ("header" or "url"))
+        {
+            notes.Add($"{its} doesn't say where its token goes{(placement.Length > 0 ? $" ('{placement}' is neither header nor url)" : "")}, so Bruno sends it without the token, and so does INU, without asking for one. Choose header or URL in Bruno, or set its token placement in the file.");
+            return null;
+        }
+
+        if (placement == "header" && written.Where((h, i) => h.Enabled && own[i] && h.Name.Equals("Authorization", StringComparison.OrdinalIgnoreCase)).Any())
+        {
+            notes.Add($"{its} sends Authorization in place of the request's own Authorization header, as Bruno does.");
+        }
+
+        List<OAuth2Parameter> Parameters(IReadOnlyList<OAuth2Parameter> parameters) =>
+            [.. parameters.Select(p => p.Enabled ? p with { Name = resolver.Resolve(p.Name), Value = resolver.Resolve(p.Value) } : p)];
+
+        return new OAuth2ClientCredentials
+        {
+            TokenUrl = tokenUrl,
+            RefreshTokenUrl = Fill(oauth.RefreshTokenUrl),
+            ClientId = clientId,
+            ClientSecret = Fill(oauth.ClientSecret),
+            Scope = Fill(oauth.Scope),
+            CredentialsInHeader = Fill(oauth.CredentialsPlacement) == "basic_auth_header",
+            TokenPlacement = placement == "url" ? OAuth2TokenPlacement.Query : OAuth2TokenPlacement.Header,
+            HeaderPrefix = Fill(oauth.TokenHeaderPrefix),
+            QueryKey = Fill(oauth.TokenQueryKey),
+            AutoFetchToken = oauth.AutoFetchToken,
+            AutoRefreshToken = oauth.AutoRefreshToken,
+            TokenParameters = Parameters(oauth.TokenParameters),
+            RefreshParameters = Parameters(oauth.RefreshParameters),
+            From = from,
+        };
     }
 
     /// <summary>
@@ -549,6 +683,9 @@ public static class CollectionRequestPreparer
             "basic" => ("Authorization", "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{auth.Username}:{auth.Password}"))),
             "bearer" => ("Authorization", "Bearer " + auth.Token),
             "apikey" when auth.Placement == "header" && auth.Key is { Length: > 0 } key && auth.Value is { } value => (key, value),
+            // The token isn't known until it's sent: the row says where it comes from (decision 133).
+            "oauth2" when auth.OAuth2 is { GrantType: "client_credentials", TokenPlacement: "header", AccessTokenUrl.Length: > 0, ClientId.Length: > 0 } oauth =>
+                ("Authorization", $"{oauth.TokenHeaderPrefix} <token from {oauth.AccessTokenUrl}>".TrimStart()),
             _ => null,
         };
         return header is var (headerName, headerValue) ? new InheritedHeader(headerName, headerValue, true, source, false) { IsAuth = true } : null;

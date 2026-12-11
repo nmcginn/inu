@@ -1,5 +1,6 @@
 using Inu.Cli.History;
 using Inu.Cli.Send;
+using Inu.Core.Auth;
 using Inu.Core.Collections;
 using Inu.Core.Http;
 
@@ -158,8 +159,72 @@ internal static class RunCommand
             TimeoutMs = parsed.MaxTimeGiven ? parsed.TimeoutMs : request.Options.TimeoutMs,
             Proxy = proxy,
         };
+
+        if (request.OAuth2 is { } oauth)
+        {
+            var (ready, exitCode) = await WithTokenAsync(parsed, host, request, oauth, options, cancellationToken).ConfigureAwait(false);
+            if (ready is null)
+            {
+                return exitCode;
+            }
+
+            request = ready;
+        }
+
         return await SendCommand.SendBuiltAsync(
             parsed, host, request.ToRequestSpec(), options, cancellationToken, new ResultSecrets(request.SecretHeaders, request.SecretQueryParameters)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The request with its OAuth 2.0 token (decision 133): kept in INU's database, refreshed, or
+    /// asked for now through the request's own proxy, <c>-k</c>, and timeout. <c>-v</c> shows what
+    /// was sent to the token endpoint, as it shows the request; nothing prints the token's answer.
+    /// A token that can't be had stops the request: exit 2, as when the request can't be sent.
+    /// </summary>
+    private static async Task<(PreparedRequest? Ready, int ExitCode)> WithTokenAsync(
+        SendArguments parsed, CliHost host, PreparedRequest request, OAuth2ClientCredentials oauth, SendOptions options, CancellationToken cancellationToken)
+    {
+        var engine = new RequestEngine(host.Resolver, host.Time);
+        using var token = await OAuth2Tokens.GetAsync(oauth, engine, options, CliHistory.TokenCache(host), host.Time, cancellationToken).ConfigureAwait(false);
+        if (token.Cancelled)
+        {
+            return (null, ExitCodes.Cancelled);
+        }
+
+        if (parsed.Verbose)
+        {
+            Text.Write(host.Stderr, TokenTrace(oauth, token));
+        }
+
+        foreach (var warning in token.Warnings)
+        {
+            Text.Warning(host, warning);
+        }
+
+        if (token.Error is { } error)
+        {
+            Text.Error(host, error);
+            return (null, ExitCodes.TransportFailure);
+        }
+
+        return (request.WithOAuth2Token(token.Token), ExitCodes.Success);
+    }
+
+    private static string TokenTrace(OAuth2ClientCredentials oauth, OAuth2TokenResult token)
+    {
+        var text = new System.Text.StringBuilder();
+        if (token.Source is OAuth2TokenSource.Kept or OAuth2TokenSource.KeptExpired)
+        {
+            text.Append("* OAuth 2.0: using the token INU keeps for ").Append(oauth.TokenUrl).Append('\n');
+        }
+
+        foreach (var exchange in token.Exchanges)
+        {
+            text.Append("* OAuth 2.0: ").Append(exchange.What).Append(" at ").Append((exchange.Result.Exchanges.Count > 0 ? exchange.Result.Exchanges[0].Request.Url : oauth.TokenUrl)).Append('\n');
+            text.Append(Trace.Verbose(exchange.Result));
+        }
+
+        return text.ToString();
     }
 
     /// <summary>The first of <c>inu send</c>'s options that would change the request itself, which a file holds for <c>inu run</c>.</summary>
@@ -196,6 +261,13 @@ internal static class RunCommand
         own or inherited from its folders and the collection; --json-result leaves
         out their values, an API key's in a header or the URL's query included.
 
+        OAuth 2.0's client credentials grant gets its token from the auth's token
+        URL first, through the same proxy and -k, and keeps it in INU's database
+        (shared with INU's window) until it expires; a refresh token is used when
+        the auth says to. -v shows what was sent to the token endpoint. A token
+        endpoint that gives no token stops the request, with what it answered.
+        INU_NO_HISTORY=1 keeps no token, so each run asks for one.
+
         Variables:
               --env <name>             The collection's environment, from its environments/
                                        folder. Without it, no environment is used; the
@@ -224,7 +296,8 @@ internal static class RunCommand
         --compressed are refused. Change the file in INU or Bruno, or use 'inu send'.
 
         Exit codes: 0 success, 1 usage error (including a file or environment that
-        can't be read), 2 transport failure, 3 HTTP 4xx or 5xx with -f, 130 cancelled.
+        can't be read), 2 transport failure (or no OAuth 2.0 token to be had), 3 HTTP
+        4xx or 5xx with -f, 130 cancelled.
 
         """;
 }

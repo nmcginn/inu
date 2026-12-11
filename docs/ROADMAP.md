@@ -12,10 +12,11 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M10, M14, M15, M17 to M28, and light and dark themes (decision 119) are merged. M11's first slice, Basic, Bearer, and API key auth (decisions 130, 131), is in review; the rest of M11 is split below. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M11b, OAuth2 client credentials for collection requests, then M11c, `inu send --oauth2-profile`, with profiles in INU's database (decision 132).
-- Open PRs waiting on review: M11's first slice, Basic, Bearer, and API key auth.
-- For the maintainer, from M11's first slice (in review): Bruno's auth was read from `@usebruno/cli` 4.4.0's `prepare-request.js` and `interpolate-vars.js`, filestore 0.15.0, and `@usebruno/lang` 0.42.0, not seen running (decision 130). The one place INU parts from Bruno's CLI on purpose: an API key in the query is set after the URL's `{{variables}}` are filled in, where Bruno's CLI 4.4 sets it before, so a `{{reference}}` in its value is never filled in and a URL starting `{{baseUrl}}` loses the key. The quickest look: `fixtures/bruno/orders-api`'s Get user in INU's window shows the Users folder's `Authorization: Bearer {{token}}` above its own headers, and `inu run fixtures/bruno/orders-api/users/get-user.yml --env local --env-var token=abc -v` sends it.
+- Current: M0 to M11's first slice (Basic, Bearer, and API key auth, decisions 130, 131), M14, M15, M17 to M28, and light and dark themes (decision 119) are merged. M11b, OAuth 2.0 client credentials for collection requests (decision 133), is in review. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M11c, `inu send --oauth2-profile`, with profiles in INU's database (decision 132), once M11b merges; then M11d, editing a collection request's auth in its tab.
+- Open PRs waiting on review: M11b, OAuth 2.0 client credentials.
+- For the maintainer, from M11b (in review): the token request follows `@usebruno/requests` 0.23.0's source for Bruno's CLI 4.4.0, and the refresh follows Bruno's app on `main` (its CLI never refreshes); neither was seen running (decision 133). Three choices were made without Bruno's word, each worth a yes or no: a token request that fails stops the request with exit 2 (Bruno's CLI logs it and sends without the token, but the roadmap asked for this); tokens are kept by token URL, client id, and scope, as the roadmap said, not Bruno's `credentialsId`; and the token request carries INU's User-Agent, not axios's, and no `Accept-Encoding`. The quickest look: `fixtures/bruno/bru-hand-edited`'s Purge cache (`custom-method.bru`) in INU's window shows `Authorization: Bearer <token from http://localhost:8080/token>`; against a real authorization server (Keycloak's client credentials, say), `inu run <request> -v` twice should ask once.
+- For the maintainer, from M11's first slice (merged): Bruno's auth was read from `@usebruno/cli` 4.4.0's `prepare-request.js` and `interpolate-vars.js`, filestore 0.15.0, and `@usebruno/lang` 0.42.0, not seen running (decision 130). The one place INU parts from Bruno's CLI on purpose: an API key in the query is set after the URL's `{{variables}}` are filled in, where Bruno's CLI 4.4 sets it before, so a `{{reference}}` in its value is never filled in and a URL starting `{{baseUrl}}` loses the key. The quickest look: `fixtures/bruno/orders-api`'s Get user in INU's window shows the Users folder's `Authorization: Bearer {{token}}` above its own headers, and `inu run fixtures/bruno/orders-api/users/get-user.yml --env local --env-var token=abc -v` sends it.
 - For the maintainer, from M27 (merged): Cmd+Q and the red close button on macOS, and closing the window on Windows, go through Avalonia's lifetime in ways the headless tests can only follow from its source (decision 129): the window's close waits for the answer and closes again; Cmd+Q asks before the cleanup that decision 115 holds INU open for. Edit `fixtures/bruno/orders-api`'s Get user, then quit each way, and log out with it edited once: Windows may give up waiting on the panel at sign-out.
 - For the maintainer, from M28 (merged): the marks in a text box are drawn by a layer INU puts behind the text, inside Fluent's TextBox template (decision 128); the headless tests draw them under exactly their characters, light and dark, but they haven't been seen on a real Windows or Mac screen, with its own fonts and scaling. `fixtures/bruno/orders-api` with no environment chosen is the quickest look.
 - For the maintainer, from M26 (merged): secrets' values and global variables are kept in INU's database as typed (decisions 100, 126), keyed by the collection's folder as INU opened it; `inu run` finds them from a folder spelled in another case only when exactly one entry matches it (decision 127). Worth a look: the Environment list and Variables… on a collection tab, and the Variables button beside Settings.
@@ -45,22 +46,10 @@ None right now.
 
 ## Open
 
-### M11b: OAuth2 client credentials for collection requests
-
-- [ ] **A collection request's OAuth2 auth with the `client_credentials` grant, in `inu run` and the window, as Bruno sends it.**
-  *Needs:* M11's first slice (Basic, Bearer, and API key auth; decision 130), which reads auth, works out what's inherited, and fills in its variables.
-  - Bruno's fields as `@usebruno/cli` 4.4.0 reads them: the token URL, client id and secret, scope, credentials placement (body or Basic header), token placement (header with its prefix, or the URL's query), extra parameters, and `autoFetchToken`/`autoRefreshToken`. Other grants stay a note, as now.
-  - Tokens are kept in INU's database, keyed by token URL, client id, and scope, until they expire; a refresh token is used when there is one. Never in collection files, history aside (decision 51).
-  - The token request goes through the same engine, proxy, and `-k` as the request; a failed token request is said with the token endpoint's status and doesn't send the request.
-
-  *Acceptance:*
-  - A fake token endpoint on loopback verifies the token request's bytes (each credentials placement), caching across `inu run`s and window sends, and refresh on expiry (with a fake clock).
-  - The token never appears on stderr or in `--json-result` (decision 131's redaction), and never in a collection file.
-
 ### M11c: `inu send --oauth2-profile <name>`
 
 - [ ] **An OAuth2 client-credentials token for `inu send`, from a named profile.**
-  *Needs:* M11b.
+  *Needs:* M11b (OAuth 2.0 client credentials and the token cache, decision 133; in review).
   *Decided (decision 132):* profiles live in INU's database, as settings do (decision 100): listed and edited under Settings in the window, read by `inu send`, secrets kept as typed. The token cache M11b builds is shared, so a profile and a collection with the same client reuse one token.
 
   *Acceptance:*
@@ -77,6 +66,17 @@ None right now.
   *Acceptance:*
   - Each mode saved into YAML and `.bru` reads back as the same auth, writes Bruno's text (filestore 0.15.0's `stringifyRequest`, `@usebruno/lang` 0.42.0's `jsonToBru`), and changes nothing else in the file; every fixture round-trips.
   - What the tab then sends is what `inu run` sends for the saved file.
+
+### M11e: Getting and forgetting an OAuth 2.0 token in the window
+
+- [ ] **A collection tab's OAuth 2.0 auth shows the token INU keeps for it (when it expires, not its value) and can get a new one or forget it.**
+  *Needs:* M11b (the token cache, decision 133) and M11d (the tab's auth editor, where this sits).
+  - Until then, a request whose auth has `autoFetchToken` off can only be sent with a token INU already keeps, and INU never gets one for it (decision 133); Bruno's app has a button for this.
+  - Getting a token goes through the same request as a send (`OAuth2Tokens`), off the UI thread and cancellable; forgetting removes the row from `oauth2_tokens`.
+
+  *Acceptance:*
+  - Against the fake token endpoint, getting a token keeps it and a send then uses it with `autoFetchToken` off; forgetting it makes the next send ask again.
+  - The token's value is never shown, only that one is kept and when it expires.
 
 ### M12: GraphQL (GUI)
 
@@ -102,6 +102,7 @@ None right now.
 
 ## Done
 
+- M11b OAuth 2.0 client credentials: a collection request's OAuth 2.0 auth read from both formats as Bruno's CLI reads it, its client-credentials grant's token got as `@usebruno/requests` 0.23.0 asks for it (credentials as Basic auth or in the body, scope, extra parameters in headers, query, and body), through the request's engine, proxy, `-k`, and timeout, in `inu run` and the window; kept in an `oauth2_tokens` table in INU's database by token URL, client id, and scope until it expires, shared by both front ends; refreshed as Bruno's app refreshes when the auth says to; `autoFetchToken` off as Bruno sends it; a failed token request stopping the request with what the endpoint answered (`inu run` exits 2); the token in Authorization with its prefix or in the query, left out of `--json-result`, and shown on stderr only by `-v`; other grants a note (133).
 - M11, first slice, Basic, Bearer, and API key auth: a collection request's own or inherited auth (Bruno's `mergeAuth`: the deepest folder that sets one, a folder's `none` passing its parent's down) read from both formats as Bruno reads it and sent as `@usebruno/cli` 4.4.0 sends it, its variables filled in, in `inu run` and the window; the header shown read-only in a collection tab, replacing any of its name; an API key in the query set as `URLSearchParams.set` sets it; every other mode a note; `inu send --bearer` and curl's `--oauth2-bearer`; `--json-result` leaving an API key's header or query value out. OAuth2 and auth editing are M11b to M11d (130, 131).
 - M27 Asking before unsaved collection edits are lost: closing an edited collection tab (its button, a middle click, now closing any tab, or Ctrl+W) or quitting with any (the window, Cmd+Q, the system) asks in a panel over the window, Save (Save all) / Don't save / Cancel; the check, and what Save writes, built off the UI thread; a refused save keeps the tab and INU open with decision 96's notice (124, 129).
 - M28 Undefined variables marked where they're written: each `{{reference}}` whose filling in leaves a name nothing sets, in a collection tab's URL, header rows (the read-only ones too), parameters, form values, and body editors, while the row is sent; worked out from the variables the tab prepared with, off the UI thread, and asked per field as it's typed and per line on screen (128).

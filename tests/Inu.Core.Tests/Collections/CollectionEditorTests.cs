@@ -77,7 +77,7 @@ public sealed class CollectionEditorTests
     public static async Task<TheoryData<string, string>> EveryFixtureRequest()
     {
         var data = new TheoryData<string, string>();
-        foreach (var collection in new[] { "orders-api", "hand-edited", "saved" })
+        foreach (var collection in new[] { "orders-api", "hand-edited", "saved", "oauth2-api" })
         {
             var root = Path.Combine(OpenCollectionTests.Fixtures, collection);
             var tree = (await CollectionFormats.OpenAsync(root, Disk, CancellationToken.None)).Collection!;

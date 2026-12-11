@@ -392,10 +392,93 @@ internal sealed class OpenCollectionReader
                     "header" => "header",
                     _ => null,
                 } : null,
+                OAuth2 = mode == "oauth2" ? OAuth2(mapping) : null,
             }
             : CollectionAuth.None,
         _ => CollectionAuth.None,
     };
+
+    /// <summary>
+    /// OAuth 2.0's fields as filestore 0.15.0's <c>toBrunoOAuth2</c> reads them (decision 133): each
+    /// text field <c>value || null</c>; the token's placement from <c>tokenConfig.placement</c>, a
+    /// mapping with a <c>header</c> (its prefix) or <c>query</c> (its key) entry, else <c>null</c>;
+    /// <c>settings</c>' two switches as written when present (so <c>autoFetchToken:</c> with no
+    /// value is off, as JavaScript's <c>null</c> is), else on and off.
+    /// </summary>
+    private static CollectionOAuth2 OAuth2(YamlMapping auth)
+    {
+        var grant = auth["flow"] is YamlScalar { IsNull: false } flow
+            ? flow.AsBrunoString() switch
+            {
+                "client_credentials" => "client_credentials",
+                "resource_owner_password_credentials" => "password",
+                "authorization_code" => "authorization_code",
+                "implicit" => "implicit",
+                _ => null,
+            }
+            : null;
+        var credentials = auth["credentials"] as YamlMapping;
+        var tokenConfig = auth["tokenConfig"] as YamlMapping;
+        var settings = auth["settings"] as YamlMapping;
+        string? placement = null, prefix = null, queryKey = null;
+        if (tokenConfig?["placement"] is YamlMapping where)
+        {
+            if (where.Find("header") is { } header)
+            {
+                placement = "header";
+                prefix = Truthy(header.Value) ?? "";
+            }
+            else if (where.Find("query") is { } query)
+            {
+                placement = "url";
+                queryKey = Truthy(query.Value) ?? "";
+            }
+        }
+
+        var parameters = auth["additionalParameters"] as YamlMapping;
+        return new CollectionOAuth2(grant)
+        {
+            AccessTokenUrl = Truthy(auth["accessTokenUrl"]),
+            RefreshTokenUrl = Truthy(auth["refreshTokenUrl"]),
+            ClientId = Truthy(credentials?["clientId"]),
+            ClientSecret = Truthy(credentials?["clientSecret"]),
+            CredentialsPlacement = Truthy(credentials?["placement"]),
+            Scope = Truthy(auth["scope"]),
+            TokenPlacement = placement,
+            TokenHeaderPrefix = prefix,
+            TokenQueryKey = queryKey,
+            AutoFetchToken = settings?.Find("autoFetchToken") is not { } fetch || IsTruthy(fetch.Value),
+            AutoRefreshToken = settings?.Find("autoRefreshToken") is { } refresh && IsTruthy(refresh.Value),
+            TokenParameters = OAuth2Parameters(parameters?["accessTokenRequest"]),
+            RefreshParameters = OAuth2Parameters(parameters?["refreshTokenRequest"]),
+        };
+    }
+
+    /// <summary>
+    /// <c>reverseAdditionalParameters</c>: each item's name and value as <c>String()</c> makes them
+    /// (missing is empty), placed in a header unless it says <c>query</c> or <c>body</c>, and on.
+    /// </summary>
+    private static List<OAuth2Parameter> OAuth2Parameters(YamlNode? node) =>
+        node is YamlSequence items
+            ? [.. items.Items.Select(item => new OAuth2Parameter(
+                Text(item, "name"),
+                Text(item, "value"),
+                true,
+                (item as YamlMapping)?["placement"] is YamlScalar { IsNull: false } where
+                    ? where.AsBrunoString() switch
+                    {
+                        "query" => OAuth2ParameterPlacement.Query,
+                        "body" => OAuth2ParameterPlacement.Body,
+                        _ => OAuth2ParameterPlacement.Header,
+                    }
+                    : OAuth2ParameterPlacement.Header))]
+            : [];
+
+    private static string Text(YamlNode item, string key) =>
+        (item as YamlMapping)?[key] is YamlScalar { IsNull: false } scalar ? scalar.AsBrunoString() ?? "" : "";
+
+    /// <summary>JavaScript's truthiness of a value YAML gives: a list or mapping is an object, so true.</summary>
+    private static bool IsTruthy(YamlNode node) => node is not YamlScalar || Truthy(node) is not null;
 
     /// <summary>
     /// A scalar as JavaScript's <c>value || null</c> leaves it: <c>null</c> for what's falsy (null,

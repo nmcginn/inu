@@ -231,10 +231,9 @@ public sealed class CollectionRequestPreparerTests(ServerFixture fixture)
     }
 
     [Theory]
-    [InlineData("oauth2", "Bruno would add its OAuth 2.0 auth. INU doesn't apply OAuth 2.0 auth yet, so it's sent without it; add an Authorization header to send it.")]
     [InlineData("awsv4", "Bruno would add its AWS Signature v4 auth. INU doesn't apply AWS Signature v4 auth yet, so it's sent without it.")]
     [InlineData("custom-mode", "Bruno would add its custom-mode auth. INU doesn't apply custom-mode auth yet, so it's sent without it.")]
-    public async Task The_auth_note_says_what_can_be_done_instead_only_where_something_can(string mode, string note)
+    public async Task An_auth_mode_INU_does_not_apply_is_a_note_naming_it(string mode, string note)
     {
         var collection = await CollectionAsync(
             ("opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: c\n"),

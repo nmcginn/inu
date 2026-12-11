@@ -194,13 +194,23 @@ public sealed class LoopbackServer : IAsyncDisposable
         context.Response.StatusCode = 404;
     }
 
+    /// <summary>
+    /// The request's bytes exactly as they arrived, its body read to the end first, for a route of a
+    /// test's own that asserts on them as <c>/echo</c> does.
+    /// </summary>
+    public static async Task<byte[]> RawRequestAsync(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        await context.Request.Body.CopyToAsync(Stream.Null, context.RequestAborted).ConfigureAwait(false);
+        var capture = (RawCapture)context.Features.Get<IConnectionItemsFeature>()!.Items[CaptureKey]!;
+        return capture.ToArray();
+    }
+
     /// <summary>Answers with the request's bytes exactly as they arrived.</summary>
     private static async Task EchoAsync(HttpContext context)
     {
         // Read the body to the end first, so the capture holds the whole request.
-        await context.Request.Body.CopyToAsync(Stream.Null, context.RequestAborted).ConfigureAwait(false);
-        var capture = (RawCapture)context.Features.Get<IConnectionItemsFeature>()!.Items[CaptureKey]!;
-        var raw = capture.ToArray();
+        var raw = await RawRequestAsync(context).ConfigureAwait(false);
         context.Response.ContentType = "application/octet-stream";
         context.Response.ContentLength = raw.Length;
         await context.Response.Body.WriteAsync(raw, context.RequestAborted).ConfigureAwait(false);

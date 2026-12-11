@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Inu.Core.Collections.Bru;
@@ -44,6 +45,7 @@ internal static partial class BruReader
         var hasAssertions = false;
         var hasScripts = false;
         var authBlocks = new Dictionary<string, BruBlock>(StringComparer.Ordinal);
+        var oauth2Parameters = new Dictionary<string, List<BruPair>>(StringComparer.Ordinal);
         foreach (var block in document.Blocks)
         {
             switch (block.Name)
@@ -127,6 +129,9 @@ internal static partial class BruReader
                 case "auth:basic" or "auth:bearer" or "auth:apikey":
                     authBlocks[block.Name] = block;
                     break;
+                case var oauth2 when oauth2.StartsWith("auth:oauth2", StringComparison.Ordinal):
+                    OAuth2Block(block, authBlocks, oauth2Parameters);
+                    break;
                 default:
                     // Other auth modes' details, metadata, app, gRPC and WebSocket messages, and examples: Bruno's,
                     // read by nothing INU does yet. Their text is in the file's source either way.
@@ -183,7 +188,7 @@ internal static partial class BruReader
             Headers = sendable ? headers : [],
             Params = sendable ? parameters : [],
             Body = body,
-            Auth = Auth(authMode, authBlocks),
+            Auth = Auth(authMode, authBlocks, oauth2Parameters),
             Settings = sendable ? Settings(settings) : CollectionRequestSettings.Default,
             OmitHeaders = sendable && settings.GetValueOrDefault("omitHeaders") is List<string> omit ? omit : [],
             HasScripts = hasScripts,
@@ -237,6 +242,7 @@ internal static partial class BruReader
         string? authMode = null;
         var hasAuth = false;
         var authBlocks = new Dictionary<string, BruBlock>(StringComparer.Ordinal);
+        var oauth2Parameters = new Dictionary<string, List<BruPair>>(StringComparer.Ordinal);
         var hasScripts = false;
         var hasVariables = false;
         var variables = new List<CollectionVariable>();
@@ -260,6 +266,9 @@ internal static partial class BruReader
                 case "auth:basic" or "auth:bearer" or "auth:apikey":
                     authBlocks[block.Name] = block;
                     break;
+                case var oauth2 when oauth2.StartsWith("auth:oauth2", StringComparison.Ordinal):
+                    OAuth2Block(block, authBlocks, oauth2Parameters);
+                    break;
                 case "vars:pre-request" or "vars:post-response":
                     hasVariables |= block.Pairs.Count > 0;
                     if (block.Name == "vars:pre-request")
@@ -278,7 +287,7 @@ internal static partial class BruReader
         }
 
         var file = new CollectionFile { Path = path, Source = text, UnknownBlocks = [.. unknown.OrderBy(u => u.Line)] };
-        var auth = hasAuth ? Auth(authMode, authBlocks) : null;
+        var auth = hasAuth ? Auth(authMode, authBlocks, oauth2Parameters) : null;
         return ((new CollectionDefaults(headers, auth, hasScripts, hasVariables) { Variables = variables }, meta, file), null);
     }
 
@@ -476,7 +485,7 @@ internal static partial class BruReader
     /// last <c>auth:&lt;mode&gt;</c> block (each replaces the one before), each field the first pair
     /// with exactly its name (a <c>~</c> before it is part of the name there), or <c>""</c>.
     /// </summary>
-    private static CollectionAuth Auth(string? mode, Dictionary<string, BruBlock> blocks)
+    private static CollectionAuth Auth(string? mode, Dictionary<string, BruBlock> blocks, Dictionary<string, List<BruPair>> oauth2Parameters)
     {
         if (mode is null or "" or "none")
         {
@@ -495,8 +504,110 @@ internal static partial class BruReader
             "basic" => new CollectionAuth(mode) { Username = Field("username") ?? "", Password = Field("password") ?? "" },
             "bearer" => new CollectionAuth(mode) { Token = Field("token") ?? "" },
             "apikey" => new CollectionAuth(mode) { Key = Field("key") ?? "", Value = Field("value") ?? "", Placement = Field("placement") ?? "" },
+            "oauth2" => new CollectionAuth(mode) { OAuth2 = OAuth2(details, oauth2Parameters) },
             _ => new CollectionAuth(mode),
         };
+    }
+
+    private static readonly string[] OAuth2Grants = ["password", "authorization_code", "client_credentials", "implicit"];
+
+    /// <summary>
+    /// Keeps an <c>auth:oauth2</c> block, or an extra parameters block's pairs. <c>bruToJson</c> merges
+    /// a file's blocks with lodash's <c>mergeWith</c>, lists concatenated: a later <c>auth:oauth2</c>
+    /// block names every field of its grant, so it replaces an earlier one, unless it names no grant
+    /// Bruno knows, which reads as <c>{}</c> and leaves the earlier one as it was; the parameters of
+    /// two blocks of the same name are both kept, in order.
+    /// </summary>
+    private static void OAuth2Block(BruBlock block, Dictionary<string, BruBlock> authBlocks, Dictionary<string, List<BruPair>> parameters)
+    {
+        if (block.Name == "auth:oauth2")
+        {
+            var grant = block.Pairs.FirstOrDefault(p => p.Key == "grant_type")?.Text;
+            if (OAuth2Grants.Contains(grant) || !authBlocks.ContainsKey(block.Name))
+            {
+                authBlocks[block.Name] = block;
+            }
+
+            return;
+        }
+
+        if (!parameters.TryGetValue(block.Name, out var pairs))
+        {
+            parameters[block.Name] = pairs = [];
+        }
+
+        pairs.AddRange(block.Pairs);
+    }
+
+    /// <summary>
+    /// OAuth 2.0's fields as <c>@usebruno/lang</c> 0.42.0's <c>bruToJson</c> reads them (decision 133):
+    /// each the first pair of its name, <c>""</c> when missing; credentials in the body, the token in
+    /// the Authorization header with no prefix, or the query as <c>access_token</c>, when not said;
+    /// the two switches parsed as JSON, a value that isn't JSON being the default. Extra parameters,
+    /// for a grant that takes them, as filestore's <c>getOauth2AdditionalParameters</c> gathers them:
+    /// the headers' block, then the query's, then the body's, a <c>~</c> turning one off.
+    /// </summary>
+    private static CollectionOAuth2 OAuth2(BruBlock? block, Dictionary<string, List<BruPair>> parameters)
+    {
+        string? Field(string name) => block?.Pairs.FirstOrDefault(p => p.Key == name)?.Text;
+        var grant = Field("grant_type");
+        if (!OAuth2Grants.Contains(grant))
+        {
+            return new CollectionOAuth2((string?)null);
+        }
+
+        List<OAuth2Parameter> Parameters(string request) =>
+            grant == "implicit"
+                ? []
+                : [.. Of(request, "headers", OAuth2ParameterPlacement.Header), .. Of(request, "queryparams", OAuth2ParameterPlacement.Query), .. Of(request, "body", OAuth2ParameterPlacement.Body)];
+
+        IEnumerable<OAuth2Parameter> Of(string request, string kind, OAuth2ParameterPlacement placement) =>
+            parameters.GetValueOrDefault($"auth:oauth2:additional_params:{request}:{kind}", []).Select(p => p.Key.StartsWith('~')
+                ? new OAuth2Parameter(p.Key[1..], p.Text, false, placement)
+                : new OAuth2Parameter(p.Key, p.Text, true, placement));
+
+        return new CollectionOAuth2(grant)
+        {
+            AccessTokenUrl = Field("access_token_url") ?? "",
+            RefreshTokenUrl = Field("refresh_token_url") ?? "",
+            ClientId = Field("client_id") ?? "",
+            ClientSecret = Field("client_secret") ?? "",
+            Scope = Field("scope") ?? "",
+            CredentialsPlacement = Field("credentials_placement") is { Length: > 0 } credentials ? credentials : "body",
+            TokenPlacement = Field("token_placement") is { Length: > 0 } placement ? placement : "header",
+            TokenHeaderPrefix = Field("token_header_prefix") ?? "",
+            TokenQueryKey = Field("token_query_key") is { Length: > 0 } key ? key : "access_token",
+            AutoFetchToken = Field("auto_fetch_token") is not { } fetch || JsonTruthiness(fetch) is not false,
+            AutoRefreshToken = Field("auto_refresh_token") is { } refresh && JsonTruthiness(refresh) is true,
+            TokenParameters = Parameters("access_token_req"),
+            RefreshParameters = Parameters("refresh_token_req"),
+        };
+    }
+
+    /// <summary>
+    /// <c>safeParseJson(text) ?? default</c>, then JavaScript's truthiness: <c>null</c> when the text
+    /// isn't JSON or is <c>null</c> (so the default holds), otherwise whether the value is truthy.
+    /// </summary>
+    private static bool? JsonTruthiness(string text)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(text);
+            var value = json.RootElement;
+            return value.ValueKind switch
+            {
+                JsonValueKind.Null => null,
+                JsonValueKind.False => false,
+                JsonValueKind.True => true,
+                JsonValueKind.Number => !value.TryGetDouble(out var number) || number != 0,
+                JsonValueKind.String => value.GetString()!.Length > 0,
+                _ => true,
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static Dictionary<string, Value> Merge(BruBlock block)
