@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Inu.Core;
+using Inu.Core.Auth;
 using Inu.Core.Collections;
 using Inu.Core.Handoff;
 using Inu.Core.History;
@@ -135,6 +136,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     public ISaveFilePicker? SaveFiles => _services.SaveFiles;
 
     public Core.Storage.IFileSystem CollectionFiles => _services.CollectionFiles;
+
+    /// <summary>In the history database, beside the settings (decision 133); none kept without a data directory.</summary>
+    public IOAuth2TokenCache TokenCache => _tokenCache ??= _services.History is { } history ? new OAuth2TokenStore(history, _services.Time) : OAuth2TokenCaches.None;
+
+    private IOAuth2TokenCache? _tokenCache;
 
     public Task<PrepareResult> PrepareAsync(CollectionTree collection, CollectionRequest request, CancellationToken cancellationToken)
     {

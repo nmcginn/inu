@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using AvaloniaEdit.Document;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Inu.Core.Auth;
 using Inu.Core.Bodies;
 using Inu.Core.Collections;
 using Inu.Core.History;
@@ -45,6 +46,9 @@ public interface ISendHost
 
     /// <summary>Where collection files are read, for preparing a collection tab's request as it sends.</summary>
     IFileSystem CollectionFiles { get; }
+
+    /// <summary>The OAuth 2.0 tokens INU keeps, in its database, shared with <c>inu run</c> (decision 133).</summary>
+    IOAuth2TokenCache TokenCache { get; }
 
     /// <summary>
     /// <paramref name="request"/> prepared to send, off the UI thread, with its collection's chosen
@@ -527,7 +531,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
             return;
         }
 
-        var (request, options, error) = await BuildForSendAsync(cancellationToken).ConfigureAwait(true);
+        var (request, options, error, oauth) = await BuildForSendAsync(cancellationToken).ConfigureAwait(true);
         if (request is null || options is null)
         {
             RequestError = error;
@@ -541,6 +545,15 @@ public sealed partial class RequestTabViewModel : ObservableObject
         IsSending = true;
         try
         {
+            if (oauth is not null)
+            {
+                request = await WithTokenAsync(oauth, options, cancellationToken).ConfigureAwait(true);
+                if (request is null)
+                {
+                    return;
+                }
+            }
+
             var startedAt = _host.Time.GetUtcNow();
             // Task.Run so nothing the engine does before its first await (resolving, connecting)
             // can run on the UI thread.
@@ -582,20 +595,52 @@ public sealed partial class RequestTabViewModel : ObservableObject
     }
 
     /// <summary>
-    /// What a send sends: the editor's request as it stands, or, for a collection tab, the request
-    /// as edited, prepared as INU sends a collection request (decision 83). Preparing may read a
-    /// file body, so it runs off the UI thread.
+    /// The collection request with its OAuth 2.0 token (decision 133), got off the UI thread as
+    /// <c>inu run</c> gets it: kept, refreshed, or asked for through the same proxy and <c>-k</c>.
+    /// <c>null</c> when it can't be had, with why in <see cref="RequestError"/>, or when cancelled.
+    /// What doesn't stop the send joins the tab's notes.
     /// </summary>
-    private async Task<(RequestSpec? Request, SendOptions? Options, string? Error)> BuildForSendAsync(CancellationToken cancellationToken)
+    private async Task<RequestSpec?> WithTokenAsync(PreparedRequest prepared, SendOptions options, CancellationToken cancellationToken)
+    {
+        var oauth = prepared.OAuth2!;
+        using var token = await Task.Run(
+            () => OAuth2Tokens.GetAsync(oauth, _host.Engine, options, _host.TokenCache, _host.Time, cancellationToken),
+            CancellationToken.None).ConfigureAwait(true);
+        if (token.Warnings.Count > 0)
+        {
+            var warnings = token.Warnings.Select(w => char.ToUpperInvariant(w[0]) + w[1..]);
+            Notes = string.Join("\n", Notes is null ? warnings : warnings.Prepend(Notes));
+        }
+
+        if (token.Cancelled)
+        {
+            return null;
+        }
+
+        if (token.Error is { } error)
+        {
+            RequestError = error;
+            return null;
+        }
+
+        return prepared.WithOAuth2Token(token.Token).ToRequestSpec();
+    }
+
+    /// <summary>
+    /// What a send sends: the editor's request as it stands, or, for a collection tab, the request
+    /// as edited, prepared as INU sends a collection request (decision 83), with the OAuth 2.0
+    /// grant whose token it still needs. Preparing may read a file body, so it runs off the UI thread.
+    /// </summary>
+    private async Task<(RequestSpec? Request, SendOptions? Options, string? Error, PreparedRequest? NeedsToken)> BuildForSendAsync(CancellationToken cancellationToken)
     {
         if (FileRequest is null || _collection is null)
         {
-            return TryBuild(out var built, out var builtOptions, out var buildError) ? (built, builtOptions, null) : (null, null, buildError);
+            return TryBuild(out var built, out var builtOptions, out var buildError) ? (built, builtOptions, null, null) : (null, null, buildError, null);
         }
 
         if (!TryBuildContent(out var content, out var error))
         {
-            return (null, null, error);
+            return (null, null, error, null);
         }
 
         PrepareResult result;
@@ -605,12 +650,12 @@ public sealed partial class RequestTabViewModel : ObservableObject
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return (null, null, null);
+            return (null, null, null, null);
         }
 
         if (result.Request is not { } prepared)
         {
-            return (null, null, result.Error);
+            return (null, null, result.Error, null);
         }
 
         // The notes follow the edits: a {{variable}} typed in, or taken out, says so. So do the
@@ -619,10 +664,10 @@ public sealed partial class RequestTabViewModel : ObservableObject
         VariableMarks = prepared.UndefinedReferences;
         if (prepared.BodyProblem is { } problem)
         {
-            return (null, null, problem);
+            return (null, null, problem, null);
         }
 
-        return (prepared.ToRequestSpec(), prepared.Options with { AllowInvalidCertificates = AllowInvalidCertificates, Proxy = _host.Proxy }, null);
+        return (prepared.ToRequestSpec(), prepared.Options with { AllowInvalidCertificates = AllowInvalidCertificates, Proxy = _host.Proxy }, null, prepared.OAuth2 is null ? null : prepared);
     }
 
     /// <summary>The request exactly as the editor describes it, or why it can't be sent.</summary>

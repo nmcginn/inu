@@ -1,3 +1,4 @@
+using Inu.Core.Auth;
 using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Settings;
@@ -82,6 +83,22 @@ internal static class CliHistory
         }
 
         return (settings.Settings.Variables, null);
+    }
+
+    /// <summary>
+    /// Where <c>inu run</c> keeps OAuth 2.0 tokens: the history database, shared with the window
+    /// (decision 133). With <c>INU_NO_HISTORY</c> it reads them and keeps none, since that writes
+    /// nothing to the database; with no history directory, there are none.
+    /// </summary>
+    public static IOAuth2TokenCache TokenCache(CliHost host)
+    {
+        if (host.HistoryDirectory is not { } directory)
+        {
+            return OAuth2TokenCaches.None;
+        }
+
+        var store = new OAuth2TokenStore(Options(directory, host), host.Time);
+        return DisabledByEnvironment(host) ? OAuth2TokenCaches.ReadOnly(store) : store;
     }
 
     /// <summary><c>INU_NO_HISTORY</c> set to anything but empty or <c>0</c> turns saving off, for scripts and CI (PLAN §4.3).</summary>

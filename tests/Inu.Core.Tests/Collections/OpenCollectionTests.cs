@@ -213,6 +213,7 @@ public sealed class OpenCollectionTests
     [Theory]
     [InlineData("orders-api")]
     [InlineData("hand-edited")]
+    [InlineData("oauth2-api")]
     public async Task Every_file_read_keeps_its_text_exactly_as_on_disk(string name)
     {
         var collection = await OpenFixtureAsync(name);

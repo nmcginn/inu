@@ -416,7 +416,87 @@ public sealed record CollectionAuth(string Mode)
     /// <c>query</c>); anything else a <c>.bru</c> file says, as written, which Bruno applies nowhere.
     /// </summary>
     public string? Placement { get; init; }
+
+    /// <summary>OAuth 2.0's fields, as Bruno reads them (M11b), when the mode is <c>oauth2</c>; otherwise <c>null</c>.</summary>
+    public CollectionOAuth2? OAuth2 { get; init; }
 }
+
+/// <summary>
+/// An OAuth 2.0 auth's fields as <c>@usebruno/cli</c> 4.4.0 gets them from each format (decision 133):
+/// filestore 0.15.0's <c>toBrunoOAuth2</c> for YAML, <c>@usebruno/lang</c> 0.42.0's <c>bruToJson</c>
+/// for <c>.bru</c>, each with its own defaults. Text fields are as written, <c>{{variables}}</c> and
+/// all, and <c>null</c> where Bruno holds <c>null</c>; it fills them in as empty text.
+/// </summary>
+/// <param name="GrantType">
+/// Bruno's name for the grant: <c>client_credentials</c>, <c>password</c>,
+/// <c>authorization_code</c>, or <c>implicit</c> (YAML's <c>flow</c>, its
+/// <c>resource_owner_password_credentials</c> being <c>password</c>); <c>null</c> for one Bruno
+/// doesn't know, which it sends nothing for.
+/// </param>
+public sealed record CollectionOAuth2(string? GrantType)
+{
+    public string? AccessTokenUrl { get; init; }
+
+    public string? RefreshTokenUrl { get; init; }
+
+    public string? ClientId { get; init; }
+
+    public string? ClientSecret { get; init; }
+
+    public string? Scope { get; init; }
+
+    /// <summary><c>basic_auth_header</c> sends the client's id and secret as Basic auth; anything else in the body.</summary>
+    public string? CredentialsPlacement { get; init; }
+
+    /// <summary><c>header</c> (Authorization, after <see cref="TokenHeaderPrefix"/>) or <c>url</c> (the query); anything else puts the token nowhere.</summary>
+    public string? TokenPlacement { get; init; }
+
+    public string? TokenHeaderPrefix { get; init; }
+
+    public string? TokenQueryKey { get; init; }
+
+    /// <summary>Whether to ask for a token when there's none, or the one kept has expired.</summary>
+    public bool AutoFetchToken { get; init; } = true;
+
+    /// <summary>Whether to use a kept refresh token when the token has expired.</summary>
+    public bool AutoRefreshToken { get; init; }
+
+    /// <summary>What the token request adds, in Bruno's order.</summary>
+    public IReadOnlyList<OAuth2Parameter> TokenParameters { get; init; } = [];
+
+    /// <summary>What a refresh request adds.</summary>
+    public IReadOnlyList<OAuth2Parameter> RefreshParameters { get; init; } = [];
+
+    public bool Equals(CollectionOAuth2? other) =>
+        other is not null
+        && GrantType == other.GrantType
+        && AccessTokenUrl == other.AccessTokenUrl
+        && RefreshTokenUrl == other.RefreshTokenUrl
+        && ClientId == other.ClientId
+        && ClientSecret == other.ClientSecret
+        && Scope == other.Scope
+        && CredentialsPlacement == other.CredentialsPlacement
+        && TokenPlacement == other.TokenPlacement
+        && TokenHeaderPrefix == other.TokenHeaderPrefix
+        && TokenQueryKey == other.TokenQueryKey
+        && AutoFetchToken == other.AutoFetchToken
+        && AutoRefreshToken == other.AutoRefreshToken
+        && TokenParameters.SequenceEqual(other.TokenParameters)
+        && RefreshParameters.SequenceEqual(other.RefreshParameters);
+
+    public override int GetHashCode() => HashCode.Combine(GrantType, AccessTokenUrl, ClientId, Scope, TokenParameters.Count, RefreshParameters.Count);
+}
+
+/// <summary>Where an OAuth 2.0 request's extra parameter goes.</summary>
+public enum OAuth2ParameterPlacement
+{
+    Header,
+    Query,
+    Body,
+}
+
+/// <summary>An extra parameter for the token or refresh request, as written; a disabled one (<c>.bru</c>'s <c>~</c>) isn't sent.</summary>
+public sealed record OAuth2Parameter(string Name, string Value, bool Enabled, OAuth2ParameterPlacement Placement);
 
 public enum CollectionBodyKind
 {

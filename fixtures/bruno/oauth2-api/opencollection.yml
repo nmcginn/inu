@@ -1,0 +1,31 @@
+opencollection: 1.0.0
+
+info:
+  name: OAuth2 API
+  version: "1"
+
+request:
+  auth:
+    type: oauth2
+    flow: client_credentials
+    accessTokenUrl: "{{authUrl}}/token"
+    credentials:
+      clientId: inu-fixtures
+      clientSecret: "{{clientSecret}}"
+      placement: basic_auth_header
+    scope: orders:read orders:write
+    additionalParameters:
+      accessTokenRequest:
+        - name: audience
+          placement: body
+          value: orders-api
+    tokenConfig:
+      id: credentials
+      placement:
+        header: Bearer
+      source: access_token
+    settings:
+      autoFetchToken: true
+      autoRefreshToken: true
+bundled: false
+extensions: {}

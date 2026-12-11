@@ -1,0 +1,9 @@
+name: local
+variables:
+  - name: authUrl
+    value: http://localhost:8080
+  - name: baseUrl
+    value: http://localhost:8080
+  - name: clientSecret
+    value: ""
+    secret: true
