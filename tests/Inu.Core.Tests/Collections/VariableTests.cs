@@ -493,7 +493,9 @@ public sealed class VariableTests
 
         Assert.Equal("http://localhost:8080/users?notify=true", fromYaml.Url);
         Assert.True(fromYaml.SendsSameAs(fromBru));
-        Assert.Empty(fromYaml.UndefinedVariables);
+
+        // The Users folder's Bearer token is filled in since decision 130, and local doesn't set it.
+        Assert.Equal(["token"], fromYaml.UndefinedVariables);
     }
 
     private static StoredVariables Globals(params CollectionVariable[] globals) => new() { Globals = globals };

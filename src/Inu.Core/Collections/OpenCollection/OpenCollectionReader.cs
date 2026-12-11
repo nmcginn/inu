@@ -377,9 +377,40 @@ internal sealed class OpenCollectionReader
         null => null,
         YamlScalar { IsNull: true } => null,
         YamlScalar scalar => scalar.AsBrunoString() == "inherit" ? CollectionAuth.Inherit : CollectionAuth.None,
-        YamlMapping mapping => mapping["type"] is YamlScalar { IsNull: false } type && type.AsBrunoString() is { Length: > 0 } mode ? new CollectionAuth(mode) : CollectionAuth.None,
+        YamlMapping mapping => mapping["type"] is YamlScalar { IsNull: false } type && type.AsBrunoString() is { Length: > 0 } mode
+            ? new CollectionAuth(mode)
+            {
+                // filestore 0.15.0 reads each field as `value || null`, and only the fields of the mode it names.
+                Username = mode == "basic" ? Truthy(mapping["username"]) : null,
+                Password = mode == "basic" ? Truthy(mapping["password"]) : null,
+                Token = mode == "bearer" ? Truthy(mapping["token"]) : null,
+                Key = mode == "apikey" ? Truthy(mapping["key"]) : null,
+                Value = mode == "apikey" ? Truthy(mapping["value"]) : null,
+                Placement = mode == "apikey" ? Truthy(mapping["placement"]) switch
+                {
+                    "query" => "queryparams",
+                    "header" => "header",
+                    _ => null,
+                } : null,
+            }
+            : CollectionAuth.None,
         _ => CollectionAuth.None,
     };
+
+    /// <summary>
+    /// A scalar as JavaScript's <c>value || null</c> leaves it: <c>null</c> for what's falsy (null,
+    /// <c>""</c>, <c>false</c>, <c>0</c>, NaN), otherwise its text as Bruno turns it into a string.
+    /// A list or mapping where a value belongs is taken as no value.
+    /// </summary>
+    private static string? Truthy(YamlNode? node)
+    {
+        if (node is not YamlScalar { IsNull: false } scalar || scalar.AsBoolean() == false || scalar.AsNumber() is 0 or double.NaN)
+        {
+            return null;
+        }
+
+        return scalar.AsBrunoString() is { Length: > 0 } text ? text : null;
+    }
 
     /// <summary>
     /// <c>settings.omitHeaders</c> as filestore reads it: a list's string items, trimmed, the empty

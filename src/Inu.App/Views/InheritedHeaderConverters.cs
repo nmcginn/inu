@@ -24,6 +24,7 @@ public sealed class InheritedHintConverter : IValueConverter
 
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
+        InheritedHeader { IsAuth: true } header => $"The request's auth adds this ({header.From}), its variables filled in when it's sent, in place of any header of this name, as Bruno does. Change the auth in Bruno or the request's file.",
         InheritedHeader { Enabled: false, From: var from } when from == Core.ProductInfo.Name => "Not sent: the request's omitHeaders setting leaves it out, as Bruno does. A header of your own with this name is sent.",
         InheritedHeader { From: var from } when from == Core.ProductInfo.Name => "INU adds this, as curl would (decision 83). A header of your own with this name replaces it.",
         InheritedHeader { Replaced: true } header => $"From {header.From}. A header of the same name lower down is sent instead.",

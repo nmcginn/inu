@@ -158,7 +158,8 @@ internal static class RunCommand
             TimeoutMs = parsed.MaxTimeGiven ? parsed.TimeoutMs : request.Options.TimeoutMs,
             Proxy = proxy,
         };
-        return await SendCommand.SendBuiltAsync(parsed, host, request.ToRequestSpec(), options, cancellationToken).ConfigureAwait(false);
+        return await SendCommand.SendBuiltAsync(
+            parsed, host, request.ToRequestSpec(), options, cancellationToken, new ResultSecrets(request.SecretHeaders, request.SecretQueryParameters)).ConfigureAwait(false);
     }
 
     /// <summary>The first of <c>inu send</c>'s options that would change the request itself, which a file holds for <c>inu run</c>.</summary>
@@ -167,6 +168,7 @@ internal static class RunCommand
         : parsed.Headers.Count > 0 ? "-H/--header"
         : parsed.Data.Count > 0 ? parsed.Data[0].Option
         : parsed.User is not null ? "-u/--user"
+        : parsed.Bearer is not null ? parsed.BearerSpelling
         : parsed.FollowRedirects ? "-L/--location (the request's followRedirects setting decides)"
         : parsed.Compressed ? "--compressed"
         : null;
@@ -190,6 +192,9 @@ internal static class RunCommand
         Anything sent differently from Bruno is said on stderr: a variable nothing
         sets (sent as written), variables that refer to each other in a loop, auth
         and scripts INU doesn't apply yet, and a secret with no value (sent empty).
+        Basic, Bearer, and API key auth are sent as Bruno sends them, the request's
+        own or inherited from its folders and the collection; --json-result leaves
+        out their values, an API key's in a header or the URL's query included.
 
         Variables:
               --env <name>             The collection's environment, from its environments/
@@ -215,8 +220,8 @@ internal static class RunCommand
                                        variables curl reads.
           -h, --help                   Print this help.
 
-        The request itself is the file's: -X, -H, -d, -u, -L, and --compressed are
-        refused. Change the file in INU or Bruno, or use 'inu send'.
+        The request itself is the file's: -X, -H, -d, -u, --bearer, -L, and
+        --compressed are refused. Change the file in INU or Bruno, or use 'inu send'.
 
         Exit codes: 0 success, 1 usage error (including a file or environment that
         can't be read), 2 transport failure, 3 HTTP 4xx or 5xx with -f, 130 cancelled.

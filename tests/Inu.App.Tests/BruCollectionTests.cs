@@ -100,14 +100,16 @@ public sealed class BruCollectionTests(ServerFixture fixture)
         var tab = await OpenAsync(vm, "Create a shiba");
 
         Assert.Equal("Echo › API › create.bru", tab.Source);
-        Assert.Contains("Bearer token auth", tab.Notes, StringComparison.Ordinal);
+        // Decision 130: the request's Bearer auth is sent, so there's nothing to say about it.
+        Assert.Null(tab.Notes);
         Assert.False(tab.FollowRedirects);
         Assert.Equal(3m, tab.TimeoutSeconds);
         Assert.Equal(["X-Dup", "x-dup", "X-Version", "X-Off"], tab.Headers.Select(h => h.Name));
         Assert.False(tab.Headers.Single(h => h.Name == "X-Off").IsEnabled);
         Assert.Equal(
-            ["Host from INU", "User-Agent from INU", "Accept from INU", "X-From-Collection from Echo (replaced)", "x-from-collection from API", "Content-Length from INU", "Content-Type from INU"],
+            ["Host from INU", "User-Agent from INU", "Accept from INU", "X-From-Collection from Echo (replaced)", "x-from-collection from API", "Authorization from Bearer token auth", "Content-Length from INU", "Content-Type from INU"],
             tab.InheritedHeaders.Select(h => $"{h.Name} from {h.From}{(h.Replaced ? " (replaced)" : "")}"));
+        Assert.Equal("Bearer t", tab.InheritedHeaders.Single(h => h.IsAuth).Value);
         Assert.Equal("JSON", tab.SelectedBodyKind!.Label);
         Assert.Equal("{\n  \"name\": \"柴犬\"\n}", tab.Body.Text);
         Assert.False(tab.HasUnsavedChanges);
@@ -120,7 +122,7 @@ public sealed class BruCollectionTests(ServerFixture fixture)
         Assert.Null(tab.RequestError);
         Assert.Equal(Encoding.UTF8.GetString(direct.Response!.Body.ReadAll().Span), Echoed(tab));
         Assert.StartsWith("PUT /echo?tag=", Echoed(tab), StringComparison.Ordinal);
-        Assert.Contains("\r\nx-from-collection: folder wins\r\nX-Dup: 1\r\nx-dup: 2\r\nX-Version: v1\r\nContent-Length: 22\r\nContent-Type: application/json\r\n\r\n{\n  \"name\": \"柴犬\"\n}", Echoed(tab), StringComparison.Ordinal);
+        Assert.Contains("\r\nx-from-collection: folder wins\r\nX-Dup: 1\r\nx-dup: 2\r\nX-Version: v1\r\nAuthorization: Bearer t\r\nContent-Length: 22\r\nContent-Type: application/json\r\n\r\n{\n  \"name\": \"柴犬\"\n}", Echoed(tab), StringComparison.Ordinal);
         Assert.DoesNotContain("X-Off", Echoed(tab), StringComparison.Ordinal);
     }
 

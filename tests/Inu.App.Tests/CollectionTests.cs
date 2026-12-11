@@ -98,7 +98,8 @@ public sealed class CollectionTests(ServerFixture fixture)
         Assert.Same(tab, vm.SelectedTab);
         Assert.Equal("Create a shiba", tab.Title);
         Assert.Equal("Echo › API › create.yml", tab.Source);
-        Assert.Contains("Bearer token auth", tab.Notes, StringComparison.Ordinal);
+        // Decision 130: the request's Bearer auth is sent, so there's nothing to say about it.
+        Assert.Null(tab.Notes);
         Assert.False(tab.FollowRedirects);
         Assert.Equal(3m, tab.TimeoutSeconds);
         // Decision 105: the request's own headers are its rows, and what INU, the collection, and
@@ -107,9 +108,11 @@ public sealed class CollectionTests(ServerFixture fixture)
         Assert.False(tab.Headers.Single(h => h.Name == "X-Off").IsEnabled);
         Assert.All(tab.Headers, h => Assert.Equal(HeaderAuto.None, h.Auto));
         Assert.Equal(
-            ["Host from INU", "User-Agent from INU", "Accept from INU", "X-From-Collection from Echo (replaced)", "x-from-collection from API", "Content-Length from INU", "Content-Type from INU"],
+            ["Host from INU", "User-Agent from INU", "Accept from INU", "X-From-Collection from Echo (replaced)", "x-from-collection from API", "Authorization from Bearer token auth", "Content-Length from INU", "Content-Type from INU"],
             tab.InheritedHeaders.Select(h => $"{h.Name} from {h.From}{(h.Replaced ? " (replaced)" : "")}"));
         Assert.Equal(new Uri(url).Authority, tab.InheritedHeaders[0].Value);
+        Assert.Equal("Bearer t", tab.InheritedHeaders.Single(h => h.IsAuth).Value);
+        Assert.Contains("Authorization (Bearer token auth)", tab.InheritedSummary, StringComparison.Ordinal);
         Assert.Equal("application/json", tab.InheritedHeaders[^1].Value);
         Assert.Equal("JSON", tab.SelectedBodyKind!.Label);
         Assert.Equal("{\n  \"name\": \"柴犬\"\n}", tab.Body.Text);
@@ -124,7 +127,7 @@ public sealed class CollectionTests(ServerFixture fixture)
         var sent = Encoding.UTF8.GetString(tab.Response!.Snapshot.Body.ReadAll().Span);
         Assert.Equal(Encoding.UTF8.GetString(direct.Response!.Body.ReadAll().Span), sent);
         Assert.StartsWith("PUT /echo?tag=", sent, StringComparison.Ordinal);
-        Assert.Contains("\r\nx-from-collection: folder wins\r\nX-Dup: 1\r\nx-dup: 2\r\nContent-Length: 22\r\nContent-Type: application/json\r\n\r\n{\n  \"name\": \"柴犬\"\n}", sent, StringComparison.Ordinal);
+        Assert.Contains("\r\nx-from-collection: folder wins\r\nX-Dup: 1\r\nx-dup: 2\r\nAuthorization: Bearer t\r\nContent-Length: 22\r\nContent-Type: application/json\r\n\r\n{\n  \"name\": \"柴犬\"\n}", sent, StringComparison.Ordinal);
         Assert.DoesNotContain("X-Off", sent, StringComparison.Ordinal);
 
         // Choosing it again selects the tab it's already in.
@@ -305,7 +308,9 @@ public sealed class CollectionTests(ServerFixture fixture)
 
         await WaitUntilAsync(() => window.Named<TextBlock>("RequestSource").IsEffectivelyVisible, because: "the tab's source line");
         Assert.Equal("Orders API › Users › get-user.yml", window.Named<TextBlock>("RequestSource").Text);
-        Assert.Contains("Bearer token auth, set on the folder 'Users'", vm.SelectedTab!.Notes ?? "", StringComparison.Ordinal);
+        // The Users folder's Bearer token is sent (decision 130): its {{token}}, which no environment sets, is what's said.
+        Assert.Contains("{{token}} isn't set", vm.SelectedTab!.Notes ?? "", StringComparison.Ordinal);
+        Assert.Contains(vm.SelectedTab!.InheritedHeaders, h => h is { IsAuth: true, Value: "Bearer {{token}}", From: "Bearer token auth, Users" });
         using var frame = window.CaptureRenderedFrame();
         Frames.Keep(frame, "collections-sidebar");
         window.Close();

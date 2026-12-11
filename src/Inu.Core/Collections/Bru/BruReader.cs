@@ -43,6 +43,7 @@ internal static partial class BruReader
         var variables = new List<CollectionVariable>();
         var hasAssertions = false;
         var hasScripts = false;
+        var authBlocks = new Dictionary<string, BruBlock>(StringComparer.Ordinal);
         foreach (var block in document.Blocks)
         {
             switch (block.Name)
@@ -123,8 +124,11 @@ internal static partial class BruReader
                 case var script when script.StartsWith("script:", StringComparison.Ordinal):
                     hasScripts |= block.Text.Length > 0;
                     break;
+                case "auth:basic" or "auth:bearer" or "auth:apikey":
+                    authBlocks[block.Name] = block;
+                    break;
                 default:
-                    // Auth details, metadata, app, gRPC and WebSocket messages, and examples: Bruno's,
+                    // Other auth modes' details, metadata, app, gRPC and WebSocket messages, and examples: Bruno's,
                     // read by nothing INU does yet. Their text is in the file's source either way.
                     break;
             }
@@ -179,12 +183,7 @@ internal static partial class BruReader
             Headers = sendable ? headers : [],
             Params = sendable ? parameters : [],
             Body = body,
-            Auth = authMode switch
-            {
-                null or "" or "none" => CollectionAuth.None,
-                "inherit" => CollectionAuth.Inherit,
-                _ => new CollectionAuth(authMode),
-            },
+            Auth = Auth(authMode, authBlocks),
             Settings = sendable ? Settings(settings) : CollectionRequestSettings.Default,
             OmitHeaders = sendable && settings.GetValueOrDefault("omitHeaders") is List<string> omit ? omit : [],
             HasScripts = hasScripts,
@@ -235,7 +234,9 @@ internal static partial class BruReader
         var unknown = new List<UnknownBlock>();
         var meta = new Dictionary<string, Value>(StringComparer.Ordinal);
         var headers = new List<CollectionHeader>();
-        CollectionAuth? auth = null;
+        string? authMode = null;
+        var hasAuth = false;
+        var authBlocks = new Dictionary<string, BruBlock>(StringComparer.Ordinal);
         var hasScripts = false;
         var hasVariables = false;
         var variables = new List<CollectionVariable>();
@@ -252,14 +253,12 @@ internal static partial class BruReader
                     break;
                 case "auth":
                     // collectionBruToJson: auth.mode, or none.
-                    var mode = Merge(block).GetValueOrDefault("mode")?.Text;
-                    auth = mode switch
-                    {
-                        null or "" or "none" => CollectionAuth.None,
-                        "inherit" => CollectionAuth.Inherit,
-                        _ => new CollectionAuth(mode),
-                    };
+                    authMode = Merge(block).GetValueOrDefault("mode")?.Text;
+                    hasAuth = true;
                     KeepUnknown(block, AuthKeys, unknown, document.Source);
+                    break;
+                case "auth:basic" or "auth:bearer" or "auth:apikey":
+                    authBlocks[block.Name] = block;
                     break;
                 case "vars:pre-request" or "vars:post-response":
                     hasVariables |= block.Pairs.Count > 0;
@@ -273,12 +272,13 @@ internal static partial class BruReader
                     hasScripts |= block.Text.Length > 0;
                     break;
                 default:
-                    // query (which Bruno reads and drops), docs, and auth details.
+                    // query (which Bruno reads and drops), docs, and other auth modes' details.
                     break;
             }
         }
 
         var file = new CollectionFile { Path = path, Source = text, UnknownBlocks = [.. unknown.OrderBy(u => u.Line)] };
+        var auth = hasAuth ? Auth(authMode, authBlocks) : null;
         return ((new CollectionDefaults(headers, auth, hasScripts, hasVariables) { Variables = variables }, meta, file), null);
     }
 
@@ -471,6 +471,34 @@ internal static partial class BruReader
     }
 
     /// <summary><c>mapPairListToKeyValPair</c>: one block's pairs as an object, a later name replacing an earlier one.</summary>
+    /// <summary>
+    /// The auth the mode names, with its details as <c>@usebruno/lang</c> 0.42.0 reads them: from the
+    /// last <c>auth:&lt;mode&gt;</c> block (each replaces the one before), each field the first pair
+    /// with exactly its name (a <c>~</c> before it is part of the name there), or <c>""</c>.
+    /// </summary>
+    private static CollectionAuth Auth(string? mode, Dictionary<string, BruBlock> blocks)
+    {
+        if (mode is null or "" or "none")
+        {
+            return CollectionAuth.None;
+        }
+
+        if (mode == "inherit")
+        {
+            return CollectionAuth.Inherit;
+        }
+
+        var details = blocks.GetValueOrDefault("auth:" + mode);
+        string? Field(string name) => details is null ? null : details.Pairs.FirstOrDefault(p => p.Key == name)?.Text ?? "";
+        return mode switch
+        {
+            "basic" => new CollectionAuth(mode) { Username = Field("username") ?? "", Password = Field("password") ?? "" },
+            "bearer" => new CollectionAuth(mode) { Token = Field("token") ?? "" },
+            "apikey" => new CollectionAuth(mode) { Key = Field("key") ?? "", Value = Field("value") ?? "", Placement = Field("placement") ?? "" },
+            _ => new CollectionAuth(mode),
+        };
+    }
+
     private static Dictionary<string, Value> Merge(BruBlock block)
     {
         var values = new Dictionary<string, Value>(StringComparer.Ordinal);
