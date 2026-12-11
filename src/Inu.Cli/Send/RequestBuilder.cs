@@ -131,6 +131,24 @@ internal static class RequestBuilder
             authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(user));
         }
 
+        if (args.Bearer is { } token)
+        {
+            // curl would pick one of the two by its own rules; saying so beats sending one the user didn't mean.
+            if (authorization is not null)
+            {
+                error = $"-u and {args.BearerSpelling} both set the Authorization header. Give one: -u user:password for Basic auth, or {args.BearerSpelling} <token> for a Bearer token.";
+                return false;
+            }
+
+            if (token.Length == 0)
+            {
+                error = $"{args.BearerSpelling} needs a token, such as {args.BearerSpelling} eyJhbGciOi…; it was given an empty one.";
+                return false;
+            }
+
+            authorization = "Bearer " + token;
+        }
+
         // A -H with a default's name replaces it (sent in the -H position, as curl does) or, with no
         // value, removes it; either way the default doesn't go out.
         var named = new HashSet<string>(custom.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);

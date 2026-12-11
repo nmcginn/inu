@@ -12,10 +12,11 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M10, M14, M15, M17 to M26, M28, and light and dark themes (decision 119) are merged; M27 (asking before unsaved collection edits are lost, decision 129) is in review. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M11 (auth).
-- Open PRs waiting on review: M27, asking before unsaved collection edits are lost.
-- For the maintainer, from M27 (in review): Cmd+Q and the red close button on macOS, and closing the window on Windows, go through Avalonia's lifetime in ways the headless tests can only follow from its source (decision 129): the window's close waits for the answer and closes again; Cmd+Q asks before the cleanup that decision 115 holds INU open for. Edit `fixtures/bruno/orders-api`'s Get user, then quit each way, and log out with it edited once: Windows may give up waiting on the panel at sign-out.
+- Current: M0 to M10, M14, M15, M17 to M28, and light and dark themes (decision 119) are merged. M11's first slice, Basic, Bearer, and API key auth (decisions 130, 131), is in review; the rest of M11 is split below. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up: M11b, OAuth2 client credentials for collection requests. M11c, `inu send --oauth2-profile`, waits on Q1.
+- Open PRs waiting on review: M11's first slice, Basic, Bearer, and API key auth.
+- For the maintainer, from M11's first slice (in review): Bruno's auth was read from `@usebruno/cli` 4.4.0's `prepare-request.js` and `interpolate-vars.js`, filestore 0.15.0, and `@usebruno/lang` 0.42.0, not seen running (decision 130). The one place INU parts from Bruno's CLI on purpose: an API key in the query is set after the URL's `{{variables}}` are filled in, where Bruno's CLI 4.4 sets it before, so a `{{reference}}` in its value is never filled in and a URL starting `{{baseUrl}}` loses the key. The quickest look: `fixtures/bruno/orders-api`'s Get user in INU's window shows the Users folder's `Authorization: Bearer {{token}}` above its own headers, and `inu run fixtures/bruno/orders-api/users/get-user.yml --env local --env-var token=abc -v` sends it.
+- For the maintainer, from M27 (merged): Cmd+Q and the red close button on macOS, and closing the window on Windows, go through Avalonia's lifetime in ways the headless tests can only follow from its source (decision 129): the window's close waits for the answer and closes again; Cmd+Q asks before the cleanup that decision 115 holds INU open for. Edit `fixtures/bruno/orders-api`'s Get user, then quit each way, and log out with it edited once: Windows may give up waiting on the panel at sign-out.
 - For the maintainer, from M28 (merged): the marks in a text box are drawn by a layer INU puts behind the text, inside Fluent's TextBox template (decision 128); the headless tests draw them under exactly their characters, light and dark, but they haven't been seen on a real Windows or Mac screen, with its own fonts and scaling. `fixtures/bruno/orders-api` with no environment chosen is the quickest look.
 - For the maintainer, from M26 (merged): secrets' values and global variables are kept in INU's database as typed (decisions 100, 126), keyed by the collection's folder as INU opened it; `inu run` finds them from a folder spelled in another case only when exactly one entry matches it (decision 127). Worth a look: the Environment list and Variables… on a collection tab, and the Variables button beside Settings.
 - For the maintainer, from M10 (merged): like decisions 118 and 121, Bruno's rules were read from its published source, not seen running; `bru-orders-api` and `orders-api` with `--env local` is the quickest look (`inu run fixtures/bruno/orders-api/users/get-user.yml --env local -v` against anything on port 8080).
@@ -28,7 +29,7 @@ Update this at the end of every session.
 - For the maintainer, from M9's bodies under `data/` (merged): `fixtures/bruno/saved/` has two requests whose bodies are under `data/`. Opening `saved/` in Bruno is the check decision 107 asked for: whether they send their files, and how Bruno shows `data/`, which holds no requests (Bruno's CLI treats it as an empty folder).
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- Answered by the maintainer: closing a collection tab with unsaved edits asks first (decision 124, task M27); variable scopes stay in Bruno's order, PLAN §4.6 amended (decision 125); global variables are INU's own, in its database (decision 126, built in M26, decision 127). No questions are open.
+- Answered by the maintainer: closing a collection tab with unsaved edits asks first (decision 124, task M27); variable scopes stay in Bruno's order, PLAN §4.6 amended (decision 125); global variables are INU's own, in its database (decision 126, built in M26, decision 127). Q1, where `--oauth2-profile`'s profiles live, is open.
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run on `master` has `inu-win-x64`; for macOS, `make package RID=osx-arm64` on a Mac (`RID=osx-x64` on an Intel one; decision 116). The README says how to open them unsigned.
 - Reported, not chased (decision 102): the idle GUI was over the 120 MB budget on Apple silicon's runner (122.8 to 126.2 MB, 125.4 MB on its last run, on macOS 26, against 70 to 85 MB on Intel macOS and 80 MB on Windows). CI no longer measures Apple silicon (decision 113); `make footprint` on the maintainer's Mac does, against `bench/footprint/osx-arm64.json`. Linux under Xvfb isn't held to it (decision 103).
 - For the maintainer, not blocking: the UI-stall tests run on every platform and are reported, not gated (decision 93), at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). A stall over the bar is a warning on the run: worth reading, because work moved onto the UI thread shows there first.
@@ -38,24 +39,47 @@ Update this at the end of every session.
 
 Questions the loop could not answer without guessing at behaviour, architecture, or the plan. Each names the task it blocks. When the maintainer answers, record the answer in `docs/DECISIONS.md`, add a *Decided* note to the task, and delete the question here. Number them (Q1, Q2, …) so an answer can be as short as "Q2: C"; numbers are only labels for the current list.
 
-None right now.
+- **Q1. Where do `inu send --oauth2-profile <name>`'s profiles live?** *Blocks M11c.* PLAN names the option and nothing else; a profile is an OAuth2 client (token URL, client id and secret, scope, how the credentials are sent) and the token it last got.
+  - **A.** In INU's database, as settings are (decision 100): a list under Settings in the window, read by `inu send` (which never writes settings, decision 109, so the token cache would be its own table both front ends write). Secrets in plain text there, as decisions 100 and 126 keep them.
+  - **B.** Named from a collection: `--oauth2-profile <collection folder>[/<folder>]` uses that collection's or folder's OAuth2 auth, its variables filled in with `--env`. No new store, Bruno's files the only definition; awkward to type.
+  - **C.** No profiles: `inu send` keeps `--bearer`, and OAuth2 is a collection request's (`inu run` and the window, M11b).
+  - *Recommendation:* **A**, with the token cache M11b builds (keyed by token URL, client id, and scope) shared, so a profile and a collection with the same client reuse one token.
 
 ---
 
 ## Open
 
-### M11: Auth
+### M11b: OAuth2 client credentials for collection requests
 
-- [ ] **Basic, Bearer, API key, and OAuth2 client credentials, in both front ends.**
-  *Needs:* M10, whose `VariableResolver` fills in the auth fields.
-  - Auth is set per request and can be inherited from a folder or the collection.
-  - OAuth2 client-credentials tokens are cached until they expire.
-  - The CLI already has `-u`. This milestone adds `--bearer` and `--oauth2-profile <name>`.
+- [ ] **A collection request's OAuth2 auth with the `client_credentials` grant, in `inu run` and the window, as Bruno sends it.**
+  *Needs:* M11's first slice (Basic, Bearer, and API key auth; decision 130), which reads auth, works out what's inherited, and fills in its variables.
+  - Bruno's fields as `@usebruno/cli` 4.4.0 reads them: the token URL, client id and secret, scope, credentials placement (body or Basic header), token placement (header with its prefix, or the URL's query), extra parameters, and `autoFetchToken`/`autoRefreshToken`. Other grants stay a note, as now.
+  - Tokens are kept in INU's database, keyed by token URL, client id, and scope, until they expire; a refresh token is used when there is one. Never in collection files, history aside (decision 51).
+  - The token request goes through the same engine, proxy, and `-k` as the request; a failed token request is said with the token endpoint's status and doesn't send the request.
 
   *Acceptance:*
-  - The echo fixture verifies the auth header and API-key placement.
-  - A fake token endpoint verifies token fetch, caching, and refresh on expiry.
-  - Tokens are never written to collection files and are redacted from `--json-result` (decision 51, and M10's rules).
+  - A fake token endpoint on loopback verifies the token request's bytes (each credentials placement), caching across `inu run`s and window sends, and refresh on expiry (with a fake clock).
+  - The token never appears on stderr or in `--json-result` (decision 131's redaction), and never in a collection file.
+
+### M11c: `inu send --oauth2-profile <name>`
+
+- [ ] **An OAuth2 client-credentials token for `inu send`, from a named profile.**
+  *Needs:* M11b, and Q1 (where profiles live).
+
+  *Acceptance:*
+  - The fake token endpoint verifies the token request and that a cached token is reused across runs.
+  - An unknown profile names the ones there are; the token never appears on stderr or in `--json-result`.
+
+### M11d: Editing a collection request's auth in its tab
+
+- [ ] **Choose a collection tab's auth mode (none, inherit, Basic, Bearer, API key) and edit its fields; Save writes them as Bruno writes them.**
+  *Needs:* M11's first slice. Until then a tab shows the auth's header read-only, and auth is changed in Bruno or the file.
+  - Other modes are shown read-only, kept as written, and Save leaves them alone.
+  - Fields mark undefined variables, as the rest of the tab does (decision 128).
+
+  *Acceptance:*
+  - Each mode saved into YAML and `.bru` reads back as the same auth, writes Bruno's text (filestore 0.15.0's `stringifyRequest`, `@usebruno/lang` 0.42.0's `jsonToBru`), and changes nothing else in the file; every fixture round-trips.
+  - What the tab then sends is what `inu run` sends for the saved file.
 
 ### M12: GraphQL (GUI)
 
@@ -81,6 +105,7 @@ None right now.
 
 ## Done
 
+- M11, first slice, Basic, Bearer, and API key auth: a collection request's own or inherited auth (Bruno's `mergeAuth`: the deepest folder that sets one, a folder's `none` passing its parent's down) read from both formats as Bruno reads it and sent as `@usebruno/cli` 4.4.0 sends it, its variables filled in, in `inu run` and the window; the header shown read-only in a collection tab, replacing any of its name; an API key in the query set as `URLSearchParams.set` sets it; every other mode a note; `inu send --bearer` and curl's `--oauth2-bearer`; `--json-result` leaving an API key's header or query value out. OAuth2 and auth editing are M11b to M11d (130, 131).
 - M27 Asking before unsaved collection edits are lost: closing an edited collection tab (its button, a middle click, now closing any tab, or Ctrl+W) or quitting with any (the window, Cmd+Q, the system) asks in a panel over the window, Save (Save all) / Don't save / Cancel; the check, and what Save writes, built off the UI thread; a refused save keeps the tab and INU open with decision 96's notice (124, 129).
 - M28 Undefined variables marked where they're written: each `{{reference}}` whose filling in leaves a name nothing sets, in a collection tab's URL, header rows (the read-only ones too), parameters, form values, and body editors, while the row is sent; worked out from the variables the tab prepared with, off the UI thread, and asked per field as it's typed and per line on screen (128).
 - M26 Environments in the desktop app: a collection's environment chosen in its tabs (or none), the same for each tab of it and kept in INU's settings by folder; a collection tab prepared as `inu run` prepares the file with `--env`, byte for byte, `process.env` from `.env` then the environment INU runs in; the Variables panel for INU's global variables (below the collection) and the chosen environment's secrets' values, kept in INU's database as typed and read by `inu run` too (`--env-var` over them); the notes following the choice. Highlighting the undefined references in the editors is M28 (126, 127).

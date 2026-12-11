@@ -93,7 +93,8 @@ src/
                             #     FormUrlEncoding (URLSearchParams), JSON as JSON.stringify writes it; whether two
                             #     prepared requests send the same (decision 96); the headers a collection tab shows
                             #     read-only above the request's own (decision 117); omitHeaders leaving out
-                            #     INU's defaults (decision 120)
+                            #     INU's defaults (decision 120); Basic, Bearer, and API key auth, the request's
+                            #     or inherited as Bruno's mergeAuth picks it, and the secrets they add (decision 130)
       VariableResolver.cs   #     {{variables}} filled in as Bruno's interpolate fills them: request, folders, environment,
                             #     collection, INU's globals; nested, typed, object paths, process.env; what can't be
                             #     (undefined, loops, generated values, empty secrets) left as written and listed
@@ -154,10 +155,12 @@ src/
     Send/                   #   `inu send` (decisions 32-34):
       SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
       SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
-      RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-
+      RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-,
+                            #     -u and --bearer (curl's --oauth2-bearer) as Authorization (decision 131)
       SendCommand.cs        #     send through the engine, then the output rules and exit codes (shared with `inu run`); the help text
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
-      ResultJson.cs         #     --json-result, with sensitive header values redacted
+      ResultJson.cs         #     --json-result, with sensitive header values redacted, and an auth's API key
+                            #     (its header's value, or its value in the URL's query) left out (decision 131)
       JsonPrettyPrinter.cs  #     Core's JsonFormatter with jq's ANSI colours, for a terminal
     History/                #   `inu history` (decision 53), and how the commands open the store (CliHistory; a send's store honours the
                             #   keep-full-bodies setting, decision 97; `inu run` reads INU's stored variables, decision 127)

@@ -69,6 +69,8 @@ public sealed class CollectionRequestPreparerTests(ServerFixture fixture)
                 new PreparedHeader("x-dup", "1", true, PreparedHeaderRole.Written),
                 new PreparedHeader("x-dup", "2", true, PreparedHeaderRole.Written),
                 new PreparedHeader("X-Trace", "on", false, PreparedHeaderRole.Written),
+                // The Users folder's Bearer auth (decision 130), after the written headers as Bruno adds it.
+                new PreparedHeader("Authorization", "Bearer {{token}}", true, PreparedHeaderRole.Auth),
                 new PreparedHeader("Content-Length", "47", true, PreparedHeaderRole.ContentLength),
             ],
             prepared.Headers);
@@ -211,25 +213,27 @@ public sealed class CollectionRequestPreparerTests(ServerFixture fixture)
     }
 
     [Fact]
-    public async Task Auth_variables_scripts_and_assertions_INU_does_not_apply_are_each_named_in_a_note()
+    public async Task Variables_scripts_and_assertions_INU_does_not_apply_are_each_named_in_a_note_and_auth_it_applies_needs_none()
     {
         var create = await PrepareAsync("orders-api", "create-user.yml");
         var delete = await PrepareAsync("orders-api", "delete-user.yml");
 
+        // Since decision 130 the Users folder's Bearer token is sent, so {{token}} is filled in like
+        // any other reference, and there is no auth note.
         Assert.Equal(
             [
-                "{{baseUrl}} isn't set in the request, its folders, the collection, or INU's global variables, and no environment is chosen, so it's sent as written.",
-                "Bruno would add its Bearer token auth, set on the folder 'Users'. INU doesn't apply collection auth yet, so it's sent without it; add an Authorization header to send it.",
+                "{{baseUrl}} and {{token}} aren't set in the request, its folders, the collection, or INU's global variables, and no environment is chosen, so they're sent as written.",
                 "Its scripts, tests, and assertions don't run: INU doesn't run Bruno's scripts.",
             ],
             create.Notes);
-        Assert.Contains(delete.Notes, n => n.StartsWith("Bruno would add its Basic auth.", StringComparison.Ordinal));
+        Assert.DoesNotContain(delete.Notes, n => n.Contains("auth", StringComparison.Ordinal));
+        Assert.StartsWith("Basic ", delete.Headers.Single(h => h.Name == "Authorization").Value, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("apikey", "Bruno would add its API key auth. INU doesn't apply collection auth yet, so it's sent without it; add the key as a header or query parameter to send it.")]
-    [InlineData("awsv4", "Bruno would add its AWS Signature v4 auth. INU doesn't apply collection auth yet, so it's sent without it.")]
-    [InlineData("custom-mode", "Bruno would add its custom-mode auth. INU doesn't apply collection auth yet, so it's sent without it.")]
+    [InlineData("oauth2", "Bruno would add its OAuth 2.0 auth. INU doesn't apply OAuth 2.0 auth yet, so it's sent without it; add an Authorization header to send it.")]
+    [InlineData("awsv4", "Bruno would add its AWS Signature v4 auth. INU doesn't apply AWS Signature v4 auth yet, so it's sent without it.")]
+    [InlineData("custom-mode", "Bruno would add its custom-mode auth. INU doesn't apply custom-mode auth yet, so it's sent without it.")]
     public async Task The_auth_note_says_what_can_be_done_instead_only_where_something_can(string mode, string note)
     {
         var collection = await CollectionAsync(

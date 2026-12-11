@@ -6,9 +6,22 @@ using Inu.Core.Http;
 namespace Inu.Cli.Send;
 
 /// <summary>
+/// Secrets beyond <see cref="SensitiveHeaders.Default"/> that <c>--json-result</c> leaves out: the
+/// header or query parameter a collection request's API key auth adds (decision 131).
+/// </summary>
+internal sealed record ResultSecrets(IReadOnlyList<string> Headers, IReadOnlyList<string> QueryParameters)
+{
+    public static ResultSecrets None { get; } = new([], []);
+
+    /// <summary>What <c>--json-result</c> writes in a URL in place of a secret query parameter's value.</summary>
+    public const string RedactedValue = "<redacted>";
+}
+
+/// <summary>
 /// <c>--json-result</c>: one JSON object describing the send (decisions 34 and 37). Written by hand with
 /// <see cref="Utf8JsonWriter"/>, so no reflection and nothing to trim. The values of sensitive
-/// request headers are left out and marked <c>"redacted": true</c>; only <c>-v</c> prints them.
+/// request headers are left out and marked <c>"redacted": true</c>, and a secret query parameter's
+/// value in a URL is written as <c>&lt;redacted&gt;</c>; only <c>-v</c> prints them.
 /// </summary>
 internal static class ResultJson
 {
@@ -19,7 +32,10 @@ internal static class ResultJson
     };
 
     /// <summary>The object on one line, ending in a newline. <paramref name="historyId"/> is <c>null</c> when nothing was saved.</summary>
-    public static byte[] Write(SendResult result, string? historyId)
+    public static byte[] Write(SendResult result, string? historyId) => Write(result, historyId, ResultSecrets.None);
+
+    /// <summary>As <see cref="Write(SendResult, string?)"/>, leaving <paramref name="secrets"/> out too.</summary>
+    public static byte[] Write(SendResult result, string? historyId, ResultSecrets secrets)
     {
         var buffer = new ArrayBufferWriter<byte>(1024);
         using (var json = new Utf8JsonWriter(buffer, WriterOptions))
@@ -42,7 +58,7 @@ internal static class ResultJson
             json.WriteStartArray("exchanges");
             foreach (var exchange in result.Exchanges)
             {
-                WriteExchange(json, exchange);
+                WriteExchange(json, exchange, secrets);
             }
 
             json.WriteEndArray();
@@ -53,14 +69,14 @@ internal static class ResultJson
         return buffer.WrittenSpan.ToArray();
     }
 
-    private static void WriteExchange(Utf8JsonWriter json, Exchange exchange)
+    private static void WriteExchange(Utf8JsonWriter json, Exchange exchange, ResultSecrets secrets)
     {
         json.WriteStartObject();
 
         json.WriteStartObject("request");
         json.WriteString("method", exchange.Request.Method);
-        json.WriteString("url", exchange.Request.Url);
-        WriteHeaders(json, "headers", exchange.Request.Headers, redact: true);
+        json.WriteString("url", RedactQuery(exchange.Request.Url, secrets.QueryParameters));
+        WriteHeaders(json, "headers", exchange.Request.Headers, redact: true, secrets.Headers);
         json.WriteNumber("bodySizeBytes", exchange.Request.Body.Length);
         json.WriteEndObject();
 
@@ -145,14 +161,39 @@ internal static class ResultJson
         json.WriteEndObject();
     }
 
-    private static void WriteHeaders(Utf8JsonWriter json, string property, IReadOnlyList<HttpHeader> headers, bool redact)
+    /// <summary>The URL with the value of each query parameter named in <paramref name="names"/> (compared decoded) replaced.</summary>
+    internal static string RedactQuery(string url, IReadOnlyList<string> names)
+    {
+        var question = url.IndexOf('?', StringComparison.Ordinal);
+        if (names.Count == 0 || question < 0)
+        {
+            return url;
+        }
+
+        var fragment = url.IndexOf('#', question);
+        var end = fragment < 0 ? url.Length : fragment;
+        var segments = url[(question + 1)..end].Split('&');
+        for (var i = 0; i < segments.Length; i++)
+        {
+            var equals = segments[i].IndexOf('=', StringComparison.Ordinal);
+            var name = equals < 0 ? segments[i] : segments[i][..equals];
+            if (names.Contains(Core.Collections.FormUrlEncoding.Decode(name)))
+            {
+                segments[i] = name + "=" + ResultSecrets.RedactedValue;
+            }
+        }
+
+        return url[..(question + 1)] + string.Join('&', segments) + url[end..];
+    }
+
+    private static void WriteHeaders(Utf8JsonWriter json, string property, IReadOnlyList<HttpHeader> headers, bool redact, IReadOnlyList<string>? secretNames = null)
     {
         json.WriteStartArray(property);
         foreach (var header in headers)
         {
             json.WriteStartObject();
             json.WriteString("name", header.Name);
-            if (redact && SensitiveHeaders.Default.Contains(header.Name))
+            if (redact && (SensitiveHeaders.Default.Contains(header.Name) || secretNames?.Contains(header.Name, StringComparer.OrdinalIgnoreCase) == true))
             {
                 json.WriteBoolean("redacted", true);
             }

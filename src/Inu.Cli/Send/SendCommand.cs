@@ -51,7 +51,9 @@ internal static class SendCommand
     /// output options say, and saves it to history: what <c>inu send</c> and <c>inu run</c> share, so
     /// both print, save, and exit the same way.
     /// </summary>
-    public static async Task<int> SendBuiltAsync(SendArguments parsed, CliHost host, RequestSpec request, SendOptions options, CancellationToken cancellationToken)
+    /// <param name="secrets">What <c>--json-result</c> leaves out beyond the usual headers: an auth's API key (decision 131).</param>
+    public static async Task<int> SendBuiltAsync(
+        SendArguments parsed, CliHost host, RequestSpec request, SendOptions options, CancellationToken cancellationToken, ResultSecrets? secrets = null)
     {
         // A body over 8 MB goes to a temporary file, not memory (decision 69). Any file a power cut
         // left behind goes first; with nothing there, that is one check that the folder is missing.
@@ -84,7 +86,7 @@ internal static class SendCommand
         int exitCode;
         try
         {
-            exitCode = Report(parsed, host, result, saved?.Result.Id);
+            exitCode = Report(parsed, host, result, saved?.Result.Id, secrets ?? ResultSecrets.None);
         }
         catch (IOException e)
         {
@@ -154,7 +156,7 @@ internal static class SendCommand
         }
     }
 
-    private static int Report(SendArguments args, CliHost host, SendResult result, string? historyId)
+    private static int Report(SendArguments args, CliHost host, SendResult result, string? historyId, ResultSecrets secrets)
     {
         if (result.Outcome == SendOutcome.Cancelled)
         {
@@ -192,7 +194,7 @@ internal static class SendCommand
         if (args.JsonResult)
         {
             // One line for a pipe (a log or jq); indented for a person at a terminal, unless --raw.
-            var json = ResultJson.Write(result, historyId);
+            var json = ResultJson.Write(result, historyId, secrets);
             if (host.StdoutIsTerminal && !args.Raw && JsonPrettyPrinter.TryFormat(json, UseColor(host), out var pretty))
             {
                 host.Stdout.Write(pretty.WrittenSpan);
@@ -342,6 +344,8 @@ internal static class SendCommand
               --data-raw <data>        Body, with no @file handling.
               --data-binary <data>     Body. @file reads a file exactly; @- reads stdin.
           -u, --user <user:password>   Basic auth.
+              --bearer <token>         Bearer auth: Authorization: Bearer <token>. curl's
+                                       --oauth2-bearer is the same option.
               --compressed             Ask for {RequestBuilder.AcceptEncoding}, and decode the body.
           -L, --location               Follow redirects, up to 50.
           -k, --insecure               Accept an invalid TLS certificate.

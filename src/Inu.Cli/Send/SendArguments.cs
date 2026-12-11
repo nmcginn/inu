@@ -37,6 +37,12 @@ internal sealed class SendArguments
 
     public string? User { get; set; }
 
+    /// <summary><c>--bearer</c> (curl's <c>--oauth2-bearer</c>): the token for <c>Authorization: Bearer</c>. A secret, never echoed.</summary>
+    public string? Bearer { get; set; }
+
+    /// <summary>How <c>--bearer</c> was spelled, so messages name the option the user typed.</summary>
+    public string? BearerSpelling { get; set; }
+
     public bool FollowRedirects { get; set; }
 
     public bool Insecure { get; set; }
@@ -267,6 +273,10 @@ internal sealed class SendArguments
             case SendOption.User:
                 User = value;
                 break;
+            case SendOption.Bearer:
+                Bearer = value;
+                BearerSpelling = spelled;
+                break;
             case SendOption.Location:
                 FollowRedirects = true;
                 break;
@@ -361,6 +371,7 @@ internal sealed class SendArguments
         SendOption.Request => $"{spelled} needs a method, such as {spelled} POST.",
         SendOption.Header => $"{spelled} needs a header, such as {spelled} 'Accept: application/json'.",
         SendOption.User => $"{spelled} needs a user and password, such as {spelled} admin:secret.",
+        SendOption.Bearer => $"{spelled} needs a token, such as {spelled} eyJhbGciOi…",
         SendOption.Output => $"{spelled} needs a file name, such as {spelled} body.json.",
         SendOption.MaxTime => $"{spelled} needs a number of seconds, such as {spelled} 30.",
         _ => $"{spelled} needs a value: the body, or @file to read it from a file.",

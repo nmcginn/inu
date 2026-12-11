@@ -380,7 +380,12 @@ public enum CollectionParamKind
 
 public sealed record CollectionParam(string Name, string Value, CollectionParamKind Kind, bool Enabled);
 
-/// <summary>An auth mode as written: <c>none</c>, <c>inherit</c>, <c>basic</c>, <c>bearer</c>, and so on.</summary>
+/// <summary>
+/// An auth mode as written: <c>none</c>, <c>inherit</c>, <c>basic</c>, <c>bearer</c>, and so on, with
+/// the fields of the three INU applies (decision 130) as Bruno reads them: <c>null</c> where Bruno's
+/// reading leaves <c>null</c> (a YAML file's empty or missing value), <c>""</c> where it leaves an
+/// empty string (a <c>.bru</c> file's missing one). Other modes' fields stay in the file's text.
+/// </summary>
 public sealed record CollectionAuth(string Mode)
 {
     public static CollectionAuth None { get; } = new("none");
@@ -390,6 +395,27 @@ public sealed record CollectionAuth(string Mode)
     public bool IsNone => Mode == "none";
 
     public bool IsInherit => Mode == "inherit";
+
+    /// <summary>Basic auth's username, as written, <c>{{variables}}</c> and all.</summary>
+    public string? Username { get; init; }
+
+    /// <summary>Basic auth's password, as written.</summary>
+    public string? Password { get; init; }
+
+    /// <summary>Bearer auth's token, as written.</summary>
+    public string? Token { get; init; }
+
+    /// <summary>An API key's name: the header's, or the query parameter's.</summary>
+    public string? Key { get; init; }
+
+    /// <summary>An API key's value.</summary>
+    public string? Value { get; init; }
+
+    /// <summary>
+    /// Where an API key goes, as Bruno holds it: <c>header</c> or <c>queryparams</c> (a YAML file's
+    /// <c>query</c>); anything else a <c>.bru</c> file says, as written, which Bruno applies nowhere.
+    /// </summary>
+    public string? Placement { get; init; }
 }
 
 public enum CollectionBodyKind

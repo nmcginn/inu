@@ -21,6 +21,9 @@ public enum PreparedHeaderRole
 
     /// <summary><c>Content-Length</c>, following the body.</summary>
     ContentLength,
+
+    /// <summary>The header the request's auth adds (decision 130): Basic, Bearer, or an API key's.</summary>
+    Auth,
 }
 
 public sealed record PreparedHeader(string Name, string Value, bool Enabled, PreparedHeaderRole Role);
@@ -67,6 +70,15 @@ public sealed record PreparedRequest
     public UndefinedReferences UndefinedReferences { get; init; } = UndefinedReferences.None;
 
     /// <summary>
+    /// The headers the request's auth adds, whose values are secrets: output that travels further
+    /// than the user's machine, such as <c>--json-result</c>, leaves their values out (PLAN §4.3).
+    /// </summary>
+    public IReadOnlyList<string> SecretHeaders { get; init; } = [];
+
+    /// <summary>The query parameter an API key's auth adds to the URL, whose value is a secret, as <see cref="SecretHeaders"/>.</summary>
+    public IReadOnlyList<string> SecretQueryParameters { get; init; } = [];
+
+    /// <summary>
     /// Whether a tab opened from <paramref name="other"/> would show and send exactly what one
     /// opened from this does: the method, URL, every row, the body, and the options. The name,
     /// where it came from, and the notes aren't compared; a tab takes those without a reload (decision 96).
@@ -109,6 +121,9 @@ public sealed record PreparedRequest
 /// <param name="Enabled">Off when turned off where it's set, or, for one INU adds, when the request's omitHeaders setting leaves it out.</param>
 public sealed record InheritedHeader(string Name, string Value, bool Enabled, string From, bool Replaced)
 {
+    /// <summary>The header the request's auth adds, its own or inherited (decision 130); sent in place of any header of its name.</summary>
+    public bool IsAuth { get; init; }
+
     /// <summary>Turned off, left out, or replaced: shown, and not sent.</summary>
     public bool NotSent => !Enabled || Replaced;
 }
@@ -192,9 +207,14 @@ public static class CollectionRequestPreparer
         var (body, bodyProblem, contentType) = await BodyAsync(collection, request, resolver, fileSystem, notes, cancellationToken).ConfigureAwait(false);
 
         // Headers are merged as written, then each one sent is filled in, its name too.
-        var written = MergeHeaders(collection, folders, request)
+        var merged = MergeHeaders(collection, folders, request);
+        var own = merged.Select(h => request.Headers.Any(r => ReferenceEquals(r, h))).ToList();
+        var written = merged
             .Select(h => h.Enabled ? h with { Name = resolver.Resolve(h.Name), Value = resolver.Resolve(h.Value) } : h)
             .ToList();
+        var authNotes = new List<string>();
+        var auth = ApplyAuth(EffectiveAuth(collection, folders, request), resolver, url, written, own, authNotes);
+        url = auth.Url;
         bool Names(string name) => written.Any(h => h.Enabled && h.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
         var authority = RequestUrl.TryParse(url, out var parsed, out _) ? parsed.Authority : "";
@@ -220,7 +240,7 @@ public static class CollectionRequestPreparer
         AddDefault("Host", authority, PreparedHeaderRole.Host);
         AddDefault("User-Agent", RequestDefaults.UserAgent, PreparedHeaderRole.Default, omittable: true);
         AddDefault("Accept", "*/*", PreparedHeaderRole.Default, omittable: true);
-        headers.AddRange(written.Select(h => new PreparedHeader(h.Name, h.Value, h.Enabled, PreparedHeaderRole.Written)));
+        headers.AddRange(written.Select(h => new PreparedHeader(h.Name, h.Value, h.Enabled, ReferenceEquals(h, auth.Header) ? PreparedHeaderRole.Auth : PreparedHeaderRole.Written)));
         AddDefault("Content-Length", body.Length.ToString(CultureInfo.InvariantCulture), PreparedHeaderRole.ContentLength);
         if (contentType is not null)
         {
@@ -229,6 +249,7 @@ public static class CollectionRequestPreparer
 
         AddVariableNotes(resolver, variables, dotEnvProblem, notes);
         AddOmitNotes(request, omitted, keepsContentLength: !body.IsEmpty && !Names("Content-Length") && Omits(request, "Content-Length"), notes);
+        notes.AddRange(authNotes);
         AddNotes(collection, folders, request, notes);
         var settings = request.Settings;
         return new PrepareResult(
@@ -252,8 +273,209 @@ public static class CollectionRequestPreparer
                 UndefinedVariables = resolver.Undefined,
                 EmptySecrets = resolver.EmptySecrets,
                 UndefinedReferences = new UndefinedReferences(resolver),
+                SecretHeaders = auth.Header is { } secret ? [secret.Name] : [],
+                SecretQueryParameters = auth.QueryParameter is { } parameter ? [parameter] : [],
             },
             null);
+    }
+
+    /// <summary>The auth a request is sent with, and where it's set when it's inherited: "the folder 'Users'" or "the collection".</summary>
+    /// <param name="FromName">The folder's or collection's own name, for a row's "from" column.</param>
+    private readonly record struct EffectiveAuthResult(CollectionAuth Auth, string? From, string? FromName);
+
+    /// <summary>
+    /// The auth Bruno sends a request with, as <c>@usebruno/cli</c> 4.4.0's <c>mergeAuth</c> works it
+    /// out: the request's own, unless it's <c>inherit</c>; then the deepest folder whose auth is
+    /// neither <c>none</c> nor <c>inherit</c>, else the collection's. A folder set to <c>none</c>
+    /// passes its parent's auth down; only the collection's <c>none</c> means none.
+    /// </summary>
+    private static EffectiveAuthResult EffectiveAuth(CollectionTree collection, IReadOnlyList<CollectionFolder> folders, CollectionRequest request)
+    {
+        if (!request.Auth.IsInherit)
+        {
+            return new(request.Auth, null, null);
+        }
+
+        foreach (var folder in folders.AsEnumerable().Reverse())
+        {
+            if (folder.Defaults.Auth is { IsNone: false, IsInherit: false } folderAuth)
+            {
+                return new(folderAuth, $"the folder '{folder.Name}'", folder.Name);
+            }
+        }
+
+        return collection.Defaults.Auth is { IsNone: false, IsInherit: false } collectionAuth
+            ? new(collectionAuth, "the collection", collection.Name)
+            : new(CollectionAuth.None, null, null);
+    }
+
+    private readonly record struct AppliedAuth(string Url, CollectionHeader? Header, string? QueryParameter);
+
+    /// <summary>
+    /// Adds what the request's auth sends, its fields' <c>{{variables}}</c> filled in as Bruno fills
+    /// them in (decision 130): Basic and Bearer as <c>Authorization</c>, an API key as a header or a
+    /// query parameter. The header goes in <paramref name="written"/>, in place of the first enabled
+    /// header of its name (any others of that name aren't sent), or after them all, as Bruno's
+    /// assignment to its headers puts it. Every other mode gets a note saying it isn't applied.
+    /// </summary>
+    private static AppliedAuth ApplyAuth(
+        EffectiveAuthResult effective, VariableResolver resolver, string url, List<CollectionHeader> written, List<bool> own, List<string> notes)
+    {
+        var (auth, from, _) = effective;
+        if (auth.IsNone || auth.IsInherit)
+        {
+            return new(url, null, null);
+        }
+
+        var name = AuthNames.GetValueOrDefault(auth.Mode, auth.Mode);
+        var its = $"Its {name} auth{(from is null ? "" : $" (set on {from})")}";
+        switch (auth.Mode)
+        {
+            case "basic":
+                // Bruno 4.4 fills in each field (missing is empty) and encodes "username:password" as UTF-8.
+                var credentials = resolver.Resolve(auth.Username ?? "") + ":" + resolver.Resolve(auth.Password ?? "");
+                return new(url, Place(new CollectionHeader("Authorization", "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)), true)), null);
+            case "bearer":
+                return new(url, Place(new CollectionHeader("Authorization", "Bearer " + resolver.Resolve(auth.Token ?? ""), true)), null);
+            case "apikey":
+                var key = resolver.Resolve(auth.Key ?? "");
+                if (auth.Placement is not ("header" or "queryparams"))
+                {
+                    notes.Add($"{its} doesn't say where its key goes{(auth.Placement is { Length: > 0 } placement ? $" ('{placement}' is neither header nor queryparams)" : "")}, so Bruno adds nothing for it, and neither does INU. Choose header or query parameter in Bruno, or set placement in the file.");
+                    return new(url, null, null);
+                }
+
+                if (key.Length == 0)
+                {
+                    notes.Add($"{its} names no key, so INU adds nothing for it. Give it a key in Bruno or the file.");
+                    return new(url, null, null);
+                }
+
+                if (auth.Placement == "header")
+                {
+                    if (auth.Value is null)
+                    {
+                        // filestore reads a YAML file's empty value as null, and axios leaves a null header out.
+                        notes.Add($"{its} has no value, so {key} isn't sent, as Bruno leaves it out. Give it a value in Bruno or the file.");
+                        return new(url, null, null);
+                    }
+
+                    return new(url, Place(new CollectionHeader(key, resolver.Resolve(auth.Value), true)), null);
+                }
+
+                // URLSearchParams.set turns a YAML file's empty value, null, into the text "null".
+                var value = auth.Value is null ? "null" : resolver.Resolve(auth.Value);
+                notes.Add(auth.Value is null
+                    ? $"{its} has no value, so {key}=null is added to the URL's query, as Bruno adds it. Give it a value in Bruno or the file."
+                    : $"{its} adds {key} to the URL's query when it's sent, as Bruno does.");
+                return new(SetQueryParameter(url, key, value), null, key);
+            default:
+                var instead = auth.Mode switch
+                {
+                    "oauth2" => "; add an Authorization header to send it",
+                    // Signatures and challenge-response schemes can't be typed in by hand.
+                    _ => "",
+                };
+                notes.Add($"Bruno would add its {name} auth{(from is null ? "" : $", set on {from}")}. INU doesn't apply {name} auth yet, so it's sent without it{instead}.");
+                return new(url, null, null);
+        }
+
+        CollectionHeader Place(CollectionHeader header)
+        {
+            var first = -1;
+            var replacesOwn = false;
+            for (var i = 0; i < written.Count; i++)
+            {
+                if (!written[i].Enabled || !written[i].Name.Equals(header.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                replacesOwn |= own[i];
+                if (first < 0)
+                {
+                    first = i;
+                    written[i] = header;
+                    own[i] = false;
+                }
+                else
+                {
+                    written.RemoveAt(i);
+                    own.RemoveAt(i);
+                    i--;
+                }
+            }
+
+            if (first < 0)
+            {
+                written.Add(header);
+                own.Add(false);
+            }
+
+            if (replacesOwn)
+            {
+                notes.Add($"{its} sends {header.Name} in place of the request's own {header.Name} header, as Bruno does.");
+            }
+
+            return header;
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="url"/> with the query parameter <paramref name="name"/> set as
+    /// <c>URLSearchParams.set</c> sets it: the first pair of that name (compared decoded) takes the
+    /// new value and the others go, or the pair is added at the end. The pair is form-encoded, as
+    /// Bruno's is; every other part of the URL stays as written (decision 83).
+    /// </summary>
+    internal static string SetQueryParameter(string url, string name, string value)
+    {
+        var pair = FormUrlEncoding.Encode([(name, value)]);
+        var fragment = url.IndexOf('#', StringComparison.Ordinal);
+        var end = fragment < 0 ? url.Length : fragment;
+        var question = url.IndexOf('?', StringComparison.Ordinal);
+        if (question < 0 || question > end)
+        {
+            return url[..end] + "?" + pair + url[end..];
+        }
+
+        var query = url[(question + 1)..end];
+        if (query.Length == 0)
+        {
+            return url[..end] + pair + url[end..];
+        }
+
+        var kept = new List<string>();
+        var set = false;
+        foreach (var segment in query.Split('&'))
+        {
+            var equals = segment.IndexOf('=', StringComparison.Ordinal);
+            if (segment.Length > 0 && FormUrlEncoding.Decode(equals < 0 ? segment : segment[..equals]) == name)
+            {
+                if (!set)
+                {
+                    kept.Add(pair);
+                    set = true;
+                }
+
+                continue;
+            }
+
+            kept.Add(segment);
+        }
+
+        if (!set)
+        {
+            if (kept.Count > 0 && kept[^1].Length == 0)
+            {
+                kept[^1] = pair;
+            }
+            else
+            {
+                kept.Add(pair);
+            }
+        }
+
+        return url[..(question + 1)] + string.Join('&', kept) + url[end..];
     }
 
     /// <summary>
@@ -267,7 +489,9 @@ public static class CollectionRequestPreparer
         ArgumentNullException.ThrowIfNull(request);
         var folders = request.Parent?.PathFromRoot().Skip(1).ToList() ?? [];
         var merged = MergeHeaders(collection, folders, request);
-        bool Names(string name) => merged.Any(h => h.Enabled && h.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var authRow = AuthRow(collection, folders, request);
+        bool Names(string name) => merged.Any(h => h.Enabled && h.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            || authRow?.Name.Equals(name, StringComparison.OrdinalIgnoreCase) == true;
 
         var rows = new List<InheritedHeader>();
         void AddDefault(string name, string value, bool omittable = false)
@@ -288,8 +512,15 @@ public static class CollectionRequestPreparer
         {
             foreach (var header in headers.Where(h => h.Name.Length > 0 || h.Value.Length > 0))
             {
-                rows.Add(new InheritedHeader(header.Name, header.Value, header.Enabled, from, header.Enabled && !merged.Any(m => ReferenceEquals(m, header))));
+                var replaced = !merged.Any(m => ReferenceEquals(m, header))
+                    || authRow?.Name.Equals(header.Name, StringComparison.OrdinalIgnoreCase) == true;
+                rows.Add(new InheritedHeader(header.Name, header.Value, header.Enabled, from, header.Enabled && replaced));
             }
+        }
+
+        if (authRow is not null)
+        {
+            rows.Add(authRow);
         }
 
         AddDefault("Content-Length", "from the body; not sent without one");
@@ -299,6 +530,28 @@ public static class CollectionRequestPreparer
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// The header the request's auth adds, as written, for a collection tab to show: a Bearer
+    /// token or an API key as its file has it; Basic as sent when its fields are plain text, or as
+    /// <c>Basic base64(username:password)</c> while they hold <c>{{variables}}</c>, so they can be
+    /// seen and marked. <c>null</c> when the auth adds no header.
+    /// </summary>
+    private static InheritedHeader? AuthRow(CollectionTree collection, IReadOnlyList<CollectionFolder> folders, CollectionRequest request)
+    {
+        var (auth, _, fromName) = EffectiveAuth(collection, folders, request);
+        var name = AuthNames.GetValueOrDefault(auth.Mode, auth.Mode);
+        var source = fromName is null ? name + " auth" : $"{name} auth, {fromName}";
+        (string Name, string Value)? header = auth.Mode switch
+        {
+            "basic" when $"{auth.Username}{auth.Password}".Contains("{{", StringComparison.Ordinal) => ("Authorization", $"Basic base64({auth.Username}:{auth.Password})"),
+            "basic" => ("Authorization", "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{auth.Username}:{auth.Password}"))),
+            "bearer" => ("Authorization", "Bearer " + auth.Token),
+            "apikey" when auth.Placement == "header" && auth.Key is { Length: > 0 } key && auth.Value is { } value => (key, value),
+            _ => null,
+        };
+        return header is var (headerName, headerValue) ? new InheritedHeader(headerName, headerValue, true, source, false) { IsAuth = true } : null;
     }
 
     /// <summary>
@@ -553,42 +806,6 @@ public static class CollectionRequestPreparer
 
     private static void AddNotes(CollectionTree collection, IReadOnlyList<CollectionFolder> folders, CollectionRequest request, List<string> notes)
     {
-        // Auth: the request's own, or what it inherits from the nearest folder that sets one, then the collection.
-        var auth = request.Auth;
-        string? from = null;
-        if (auth.IsInherit)
-        {
-            auth = CollectionAuth.None;
-            foreach (var folder in folders.AsEnumerable().Reverse())
-            {
-                if (folder.Defaults.Auth is { IsInherit: false } folderAuth)
-                {
-                    auth = folderAuth;
-                    from = $"the folder '{folder.Name}'";
-                    break;
-                }
-            }
-
-            if (from is null && collection.Defaults.Auth is { IsInherit: false } collectionAuth)
-            {
-                auth = collectionAuth;
-                from = "the collection";
-            }
-        }
-
-        if (!auth.IsNone)
-        {
-            var name = AuthNames.GetValueOrDefault(auth.Mode, auth.Mode);
-            var instead = auth.Mode switch
-            {
-                "basic" or "bearer" or "oauth2" => "; add an Authorization header to send it",
-                "apikey" => "; add the key as a header or query parameter to send it",
-                // Signatures and challenge-response schemes can't be typed in by hand.
-                _ => "",
-            };
-            notes.Add($"Bruno would add its {name} auth{(from is null ? "" : $", set on {from}")}. INU doesn't apply collection auth yet, so it's sent without it{instead}.");
-        }
-
         var scripts = request.HasScripts || collection.Defaults.HasScripts || folders.Any(f => f.Defaults.HasScripts);
         if (scripts)
         {
@@ -761,6 +978,48 @@ public static class FormUrlEncoding
         }
 
         return text.ToString();
+    }
+
+    /// <summary>
+    /// A name or value as the <c>application/x-www-form-urlencoded</c> parser reads it: <c>+</c> as
+    /// a space, then percent-decoded, the bytes read as UTF-8 with what isn't as U+FFFD.
+    /// </summary>
+    public static string Decode(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.IndexOfAny(['+', '%']) < 0)
+        {
+            return text;
+        }
+
+        var bytes = new List<byte>(text.Length);
+        Span<byte> utf8 = stackalloc byte[4];
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '+')
+            {
+                bytes.Add((byte)' ');
+            }
+            else if (c == '%' && i + 2 < text.Length && char.IsAsciiHexDigit(text[i + 1]) && char.IsAsciiHexDigit(text[i + 2]))
+            {
+                bytes.Add(byte.Parse(text.AsSpan(i + 1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                i += 2;
+            }
+            else
+            {
+                var rune = char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])
+                    ? new Rune(c, text[++i])
+                    : Rune.IsValid(c) ? new Rune(c) : Rune.ReplacementChar;
+                var length = rune.EncodeToUtf8(utf8);
+                for (var b = 0; b < length; b++)
+                {
+                    bytes.Add(utf8[b]);
+                }
+            }
+        }
+
+        return Encoding.UTF8.GetString([.. bytes]);
     }
 
     private static void Append(StringBuilder text, string value)

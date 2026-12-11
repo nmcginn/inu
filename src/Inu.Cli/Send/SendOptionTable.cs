@@ -9,6 +9,7 @@ internal enum SendOption
     DataRaw,
     DataBinary,
     User,
+    Bearer,
     Location,
     Insecure,
     Include,
@@ -52,6 +53,8 @@ internal static class SendOptionTable
         new(SendOption.DataRaw, null, "--data-raw", "<data>"),
         new(SendOption.DataBinary, null, "--data-binary", "<data>"),
         new(SendOption.User, 'u', "--user", "<user:password>"),
+        new(SendOption.Bearer, null, "--bearer", "<token>"),
+        new(SendOption.Bearer, null, "--oauth2-bearer", "<token>"),
         new(SendOption.Location, 'L', "--location", null),
         new(SendOption.Insecure, 'k', "--insecure", null),
         new(SendOption.Include, 'i', "--include", null),
@@ -182,8 +185,7 @@ internal static class SendOptionTable
         Add("The PROXY protocol header isn't supported.", "--haproxy-protocol", "--haproxy-clientip");
         Add("inu sends the path exactly as typed already, so remove it.", "--path-as-is");
         Add("-u already sends Basic auth, so remove it.", "--basic");
-        Add("Only Basic auth (-u user:password) is supported; for anything else, set -H 'Authorization: <scheme> <credentials>' yourself.", "--digest", "--ntlm", "--negotiate", "--anyauth", "--aws-sigv4");
-        Add("Use -H 'Authorization: Bearer <token>' instead.", "--oauth2-bearer");
+        Add("Only Basic (-u user:password) and Bearer (--bearer <token>) auth are supported; for anything else, set -H 'Authorization: <scheme> <credentials>' yourself.", "--digest", "--ntlm", "--negotiate", "--anyauth", "--aws-sigv4");
         Add("Use -u user:password instead.", "-n", "--netrc", "--netrc-file", "--netrc-optional");
         Add("Use -H 'Range: bytes=<from>-<to>' instead.", "-r", "--range");
         Add("Use -H 'If-Modified-Since: <date>' instead.", "-z", "--time-cond");
