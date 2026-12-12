@@ -74,6 +74,18 @@ public static class CollectionEditor
     }
 
     /// <summary>
+    /// <paramref name="auth"/> as <paramref name="request"/>'s file would read it back once saved
+    /// (decision 135): a YAML file reads an empty field as no value, which an API key's header
+    /// leaves out, so a tab sends what <c>inu run</c> would send for the saved file.
+    /// </summary>
+    public static CollectionAuth AuthAsSaved(CollectionRequest request, CollectionAuth auth)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(auth);
+        return RequestFiles.For(request) == RequestFiles.Bru ? CollectionAuthModes.AsBruReads(auth) : CollectionAuthModes.AsYamlReads(auth);
+    }
+
+    /// <summary>
     /// A new HTTP request in <paramref name="folder"/> of <paramref name="collection"/>, as Bruno's
     /// "New Request" makes one: last in the folder, its auth inherited, its URL encoded before sending,
     /// and Bruno's settings otherwise. Never replaces a file.
@@ -253,6 +265,11 @@ public static class CollectionEditor
             return "the URL has a line break or another control character in it. Paste it again on one line.";
         }
 
+        if (content.Auth != request.Auth && !CollectionAuthModes.IsEditable(content.Auth.Mode))
+        {
+            return $"INU can't write {CollectionAuthModes.Label(content.Auth.Mode)} auth yet, only keep it as the file has it. Choose another auth for this request, or set it in Bruno.";
+        }
+
         // Only rows the tab added or changed: one the file already holds (a .bru ''' value, say) is the file's to keep.
         var edited = content.Headers.Where(h => !request.Headers.Contains(h)).ToList();
         if (edited.FirstOrDefault(h => h.Name.Trim().Length == 0 && h.Value.Length > 0) is { } unnamed)
@@ -426,7 +443,7 @@ public static class CollectionEditor
         }
 
         var same = after.Kind == before.Kind
-            && after.Auth == before.Auth
+            && (content is not null || after.Auth == before.Auth)
             && after.HasScripts == before.HasScripts
             && after.HasVariables == before.HasVariables
             && after.Variables.SequenceEqual(before.Variables)

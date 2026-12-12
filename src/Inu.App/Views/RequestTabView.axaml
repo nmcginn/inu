@@ -174,6 +174,48 @@
           </ItemsControl>
         </DockPanel>
       </TabItem>
+      <!-- Decision 135: a collection request's own auth, chosen and edited as Bruno's auth pane edits it. -->
+      <TabItem x:Name="AuthTab" Header="Auth" FontSize="14" IsVisible="{Binding IsCollectionRequest}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" Margin="0,4,0,0">
+            <ComboBox x:Name="AuthModeBox" ItemsSource="{Binding AuthModes}" SelectedItem="{Binding SelectedAuthMode}" MinWidth="200"
+                      AutomationProperties.Name="Auth mode" />
+            <TextBlock x:Name="InheritedAuthText" Text="{Binding InheritedAuth}" IsVisible="{Binding ShowsInheritedAuth}" TextWrapping="Wrap" Opacity="0.8" />
+            <TextBlock Text="No auth is sent with this request." IsVisible="{Binding ShowsNoAuth}" Opacity="0.6" />
+            <TextBlock x:Name="KeptAuthText" Classes="notice" Text="{Binding KeptAuthDescription}" IsVisible="{Binding ShowsKeptAuth}" />
+            <Grid IsVisible="{Binding ShowsBasicAuth}" ColumnDefinitions="90,*" RowDefinitions="Auto,Auto" RowSpacing="6">
+              <TextBlock Text="Username" VerticalAlignment="Center" />
+              <TextBox x:Name="AuthUsernameBox" Grid.Column="1" Text="{Binding AuthUsername}" FontFamily="{StaticResource MonoFont}"
+                       AutomationProperties.Name="Username" views:ReferenceMarks.IsMarked="True" />
+              <TextBlock Grid.Row="1" Text="Password" VerticalAlignment="Center" />
+              <TextBox x:Name="AuthPasswordBox" Grid.Row="1" Grid.Column="1" Text="{Binding AuthPassword}" FontFamily="{StaticResource MonoFont}"
+                       PasswordChar="●" RevealPassword="{Binding RevealsAuthSecrets}"
+                       AutomationProperties.Name="Password" views:ReferenceMarks.IsMarked="True" />
+            </Grid>
+            <Grid IsVisible="{Binding ShowsBearerAuth}" ColumnDefinitions="90,*">
+              <TextBlock Text="Token" VerticalAlignment="Center" />
+              <TextBox x:Name="AuthTokenBox" Grid.Column="1" Text="{Binding AuthToken}" FontFamily="{StaticResource MonoFont}"
+                       PasswordChar="●" RevealPassword="{Binding RevealsAuthSecrets}"
+                       AutomationProperties.Name="Token" views:ReferenceMarks.IsMarked="True" />
+            </Grid>
+            <Grid IsVisible="{Binding ShowsApiKeyAuth}" ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+              <TextBlock Text="Key" VerticalAlignment="Center" />
+              <TextBox x:Name="AuthKeyBox" Grid.Column="1" Text="{Binding AuthKey}" FontFamily="{StaticResource MonoFont}"
+                       AutomationProperties.Name="Key" views:ReferenceMarks.IsMarked="True" />
+              <TextBlock Grid.Row="1" Text="Value" VerticalAlignment="Center" />
+              <TextBox x:Name="AuthValueBox" Grid.Row="1" Grid.Column="1" Text="{Binding AuthValue}" FontFamily="{StaticResource MonoFont}"
+                       PasswordChar="●" RevealPassword="{Binding RevealsAuthSecrets}"
+                       AutomationProperties.Name="Value" views:ReferenceMarks.IsMarked="True" />
+              <TextBlock Grid.Row="2" Text="Add to" VerticalAlignment="Center" />
+              <ComboBox x:Name="ApiKeyPlacementBox" Grid.Row="2" Grid.Column="1" MinWidth="200"
+                        ItemsSource="{Binding ApiKeyPlacements}" SelectedItem="{Binding SelectedApiKeyPlacement}"
+                        AutomationProperties.Name="Add the key to" />
+            </Grid>
+            <CheckBox x:Name="RevealAuthSecretsBox" Content="Show secrets" IsChecked="{Binding RevealsAuthSecrets}"
+                      IsVisible="{Binding ShowsAuthSecrets}" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem x:Name="BodyTab" Header="Body" FontSize="14">
         <DockPanel>
           <ComboBox x:Name="BodyKindBox" DockPanel.Dock="Top" ItemsSource="{Binding BodyKinds}" SelectedItem="{Binding SelectedBodyKind}"

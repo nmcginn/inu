@@ -5,8 +5,8 @@ namespace Inu.Core.Collections;
 /// <summary>
 /// The part of a request file a collection tab edits (decision 105): the method, the URL as written
 /// (<c>:params</c> and <c>{{variables}}</c> kept), the request's own headers and parameters, its
-/// body by type, and its settings. Everything else in the file (its name, order, auth, scripts,
-/// docs, and blocks INU doesn't understand) isn't here, so saving can't change it.
+/// body by type, its auth (decision 135), and its settings. Everything else in the file (its name,
+/// order, scripts, docs, and blocks INU doesn't understand) isn't here, so saving can't change it.
 /// </summary>
 /// <remarks>Two contents are equal when every row and field is, in order.</remarks>
 public sealed record CollectionRequestContent
@@ -21,6 +21,12 @@ public sealed record CollectionRequestContent
 
     public CollectionBody Body { get; init; } = CollectionBody.None;
 
+    /// <summary>
+    /// The request's own auth, as its file's format reads it (decision 135). A tab edits none,
+    /// inherit, Basic, Bearer, and API key; any other mode is the file's, kept as read.
+    /// </summary>
+    public CollectionAuth Auth { get; init; } = CollectionAuth.None;
+
     public CollectionRequestSettings Settings { get; init; } = CollectionRequestSettings.Default;
 
     /// <summary>What <paramref name="request"/>'s file holds, as read.</summary>
@@ -34,6 +40,7 @@ public sealed record CollectionRequestContent
             Headers = request.Headers,
             Params = request.Params,
             Body = request.Body,
+            Auth = request.Auth,
             Settings = request.Settings,
         };
     }
@@ -45,9 +52,10 @@ public sealed record CollectionRequestContent
         && Headers.SequenceEqual(other.Headers)
         && Params.SequenceEqual(other.Params)
         && Body == other.Body
+        && Auth == other.Auth
         && Settings == other.Settings;
 
-    public override int GetHashCode() => HashCode.Combine(Method, Url, Headers.Count, Params.Count, Body, Settings);
+    public override int GetHashCode() => HashCode.Combine(Method, Url, Headers.Count, Params.Count, Body, Auth, Settings);
 }
 
 /// <summary>

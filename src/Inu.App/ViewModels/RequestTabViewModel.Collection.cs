@@ -68,7 +68,7 @@ public sealed partial class ParamRowViewModel : ObservableObject
 /// saved back to that file with Ctrl+S, while sending prepares it as INU sends a collection request
 /// (decision 83). Its own headers are the editable rows; what INU, the collection, and its folders
 /// add is shown read-only above them. The URL keeps its <c>:params</c>, with a parameters table in
-/// step with it, and the body is edited by its type.
+/// step with it, the body is edited by its type, and the auth by its mode (decision 135).
 /// </summary>
 public sealed partial class RequestTabViewModel
 {
@@ -356,6 +356,7 @@ public sealed partial class RequestTabViewModel
                 ? [.. HttpBodyKinds, new(request.Body.Kind, request.Body.Kind == CollectionBodyKind.File ? "File" : "Multipart form")]
                 : HttpBodyKinds;
         SelectedBodyKind = BodyKinds.FirstOrDefault(k => k.Kind == request.Body.Kind) ?? BodyKinds[0];
+        ShowFileAuth(collection, request, fields: true);
 
         Params.CollectionChanged += (_, e) =>
         {
@@ -421,6 +422,9 @@ public sealed partial class RequestTabViewModel
                 break;
             case nameof(CollectionPath):
                 OnPropertyChanged(nameof(SaveHint));
+                break;
+            case var name when IsAuthProperty(name):
+                FollowEdits();
                 break;
         }
     }
@@ -572,6 +576,7 @@ public sealed partial class RequestTabViewModel
             { } kind => new CollectionBody(kind),
             null => CollectionBody.None,
         },
+        Auth = AuthShape(),
         Settings = FileRequest!.Settings,
     };
 
@@ -728,6 +733,7 @@ public sealed partial class RequestTabViewModel
         OpenedFrom = prepared;
         CollectionPath = request.Path;
         TakeNameAndNotes(request, prepared);
+        ShowFileAuth(collection, request, fields: false);
         SaveError = null;
         CollectionTaken();
         FollowEdits();

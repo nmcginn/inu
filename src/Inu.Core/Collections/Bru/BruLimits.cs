@@ -51,6 +51,26 @@ internal static class BruLimits
         return BodyProblem(content.Body);
     }
 
+    /// <summary>
+    /// Why an auth field can't be written as <paramref name="value"/>, or <c>null</c>. <c>jsonToBru</c>
+    /// writes an auth's fields as they are, after <c>name: </c>, so a value Bruno would read back
+    /// otherwise (a line break, or spaces at either end, which it trims) can't be kept.
+    /// </summary>
+    public static string? AuthFieldProblem(string mode, string key, string value)
+    {
+        if (ReadsBack("auth:" + mode, $"{key}: {value}") is { } pair && pair.Key == key && pair.Text == value)
+        {
+            return null;
+        }
+
+        var label = CollectionAuthModes.Label(mode);
+        return value.Contains('\n', StringComparison.Ordinal) || value.Contains('\r', StringComparison.Ordinal)
+            ? $"a .bru file can't hold a line break in the {label}'s {key}: Bruno writes it on one line. Take the line break out."
+            : JsText.Trim(value) != value
+                ? $"a .bru file can't keep spaces at the start or end of the {label}'s {key}: Bruno trims them. Take them out."
+                : $"a .bru file can't hold the {label}'s {key} exactly as it is: Bruno would read it back differently.";
+    }
+
     /// <summary>Whether <paramref name="body"/> reads back from a <c>.bru</c> file exactly, for saving a history entry.</summary>
     public static bool Holds(CollectionBody body) => BodyProblem(body) is null;
 
@@ -62,7 +82,8 @@ internal static class BruLimits
     {
         ArgumentNullException.ThrowIfNull(content);
         var ordered = content.Params.Where(p => p.Kind != CollectionParamKind.Path).Concat(content.Params.Where(p => p.Kind == CollectionParamKind.Path)).ToList();
-        return ordered.SequenceEqual(content.Params) ? content : content with { Params = ordered };
+        var auth = CollectionAuthModes.AsBruReads(content.Auth);
+        return ordered.SequenceEqual(content.Params) && auth == content.Auth ? content : content with { Params = ordered, Auth = auth };
     }
 
     private static string? BodyProblem(CollectionBody body)
