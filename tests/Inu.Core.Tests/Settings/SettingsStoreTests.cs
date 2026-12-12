@@ -1,4 +1,5 @@
 using System.Text;
+using Inu.Core.Auth;
 using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
@@ -237,6 +238,37 @@ public sealed class SettingsStoreTests
         Assert.Equal("{\"/work/a\":\"local\",\"C:\\\\Work\\\\B\":\"prod\"}", rows["chosenEnvironments"]);
     }
 
+    private static readonly OAuth2Profile[] Profiles =
+    [
+        new() { Name = "staging", TokenUrl = "https://auth.example.test/oauth/token", ClientId = "shop", ClientSecret = "s3cr3t \"quoted\" 犬", Scope = "orders:read orders:write" },
+        new() { Name = "dev box", TokenUrl = "http://[::1]:8080/token?realm=dev", ClientId = "柴", CredentialsInHeader = true },
+    ];
+
+    [Fact]
+    public async Task OAuth2_profiles_are_kept_in_order_exactly_as_typed_in_one_row_of_their_own()
+    {
+        var directory = NewDirectory();
+        var saved = new AppSettings { Proxy = "http://p.test:1", OAuth2Profiles = Profiles };
+
+        Assert.Null(await Settings(directory).SaveAsync(saved, Token));
+        var loaded = await Settings(directory).LoadAsync(Token);
+        var read = await Settings(directory).ReadAsync(Token);
+
+        Assert.Null(loaded.Error);
+        Assert.Equal(saved, loaded.Settings);
+        Assert.Equal(saved, read.Settings);
+        Assert.Equal(Profiles, loaded.Settings.OAuth2Profiles);
+        Assert.Equal(
+            "[{\"name\":\"staging\",\"tokenUrl\":\"https://auth.example.test/oauth/token\",\"clientId\":\"shop\",\"clientSecret\":\"s3cr3t \\u0022quoted\\u0022 \\u72AC\",\"scope\":\"orders:read orders:write\",\"credentialsPlacement\":\"body\"},"
+            + "{\"name\":\"dev box\",\"tokenUrl\":\"http://[::1]:8080/token?realm=dev\",\"clientId\":\"\\u67F4\",\"clientSecret\":\"\",\"scope\":\"\",\"credentialsPlacement\":\"basic_auth_header\"}]",
+            (await RowsAsync(directory))["oauth2Profiles"]);
+
+        // Saving none keeps the row, empty, so an older INU's defaults never come back.
+        Assert.Null(await Settings(directory).SaveAsync(saved with { OAuth2Profiles = [] }, Token));
+        Assert.Empty((await Settings(directory).LoadAsync(Token)).Settings.OAuth2Profiles);
+        Assert.Equal("[]", (await RowsAsync(directory))["oauth2Profiles"]);
+    }
+
     public static TheoryData<string, string> DamagedRows() => new()
     {
         { "keepFullHistoryBodies", "\"yes\"" },
@@ -258,6 +290,10 @@ public sealed class SettingsStoreTests
         { "globalVariables", "[{\"name\": \"a\", \"value\": 1, \"enabled\": true, \"secret\": false}]" },
         { "environmentSecrets", "[{\"collection\": \"/work/a\", \"environment\": \"local\"}]" },
         { "environmentSecrets", "[{\"collection\": \"/work/a\", \"environment\": \"local\", \"values\": {\"token\": null}}]" },
+        { "oauth2Profiles", "{\"name\": \"staging\"}" },
+        { "oauth2Profiles", "[{\"name\": \"staging\", \"tokenUrl\": \"http://a/t\", \"clientId\": \"c\", \"clientSecret\": \"\", \"scope\": \"\"}]" },
+        { "oauth2Profiles", "[{\"name\": \"staging\", \"tokenUrl\": \"http://a/t\", \"clientId\": \"c\", \"clientSecret\": null, \"scope\": \"\", \"credentialsPlacement\": \"body\"}]" },
+        { "oauth2Profiles", "[{\"name\": \"staging\", \"tokenUrl\": \"http://a/t\", \"clientId\": \"c\", \"clientSecret\": \"\", \"scope\": \"\", \"credentialsPlacement\": \"header\"}]" },
     };
 
     [Theory]
@@ -274,6 +310,7 @@ public sealed class SettingsStoreTests
             Theme = ThemePreference.Dark,
             ChosenEnvironments = new Dictionary<string, string> { ["/work/a"] = "local" },
             Variables = Variables,
+            OAuth2Profiles = Profiles,
         };
         Assert.Null(await Settings(directory).SaveAsync(saved, Token));
         await SetRowAsync(directory, name, value);
@@ -289,6 +326,7 @@ public sealed class SettingsStoreTests
             "chosenEnvironments" => saved with { ChosenEnvironments = new Dictionary<string, string>() },
             "globalVariables" => saved with { Variables = saved.Variables with { Globals = [] } },
             "environmentSecrets" => saved with { Variables = saved.Variables with { Secrets = [] } },
+            "oauth2Profiles" => saved with { OAuth2Profiles = [] },
             _ => saved with { Proxy = "" },
         };
         Assert.Equal(expected, loaded.Settings);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Inu.Cli.History;
+using Inu.Core.Auth;
 using Inu.Core.History;
 using Inu.Core.Http;
 
@@ -26,6 +27,35 @@ internal static class SendCommand
             return ExitCodes.Success;
         }
 
+        // The profile is found before anything else is read, so a name typed wrong costs nothing (decision 132).
+        OAuth2Profile? profile = null;
+        if (parsed.OAuth2Profile is { } profileName)
+        {
+            IReadOnlyList<OAuth2Profile> profiles;
+            string? readError;
+            try
+            {
+                (profiles, readError) = await CliHistory.ReadOAuth2ProfilesAsync(host, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return ExitCodes.Cancelled;
+            }
+
+            if (readError is not null)
+            {
+                Text.Error(host, $"{readError} So the OAuth 2.0 profile '{profileName}' can't be used, and the request wasn't sent.");
+                return ExitCodes.UsageError;
+            }
+
+            profile = OAuth2Profiles.Find(profiles, profileName);
+            if (profile is null)
+            {
+                Text.Error(host, OAuth2Profiles.Unknown(profiles, profileName));
+                return ExitCodes.UsageError;
+            }
+        }
+
         var outcome = await RequestBuilder.BuildAsync(parsed, host, cancellationToken).ConfigureAwait(false);
         if (outcome.Cancelled)
         {
@@ -43,7 +73,20 @@ internal static class SendCommand
             Text.Warning(host, note);
         }
 
-        return await SendBuiltAsync(parsed, host, built.Request, built.Options, cancellationToken).ConfigureAwait(false);
+        var request = built.Request;
+        if (profile is not null)
+        {
+            var token = await OAuth2Step.GetTokenAsync(
+                parsed, host, profile.ToClientCredentials(), built.Options, $"The profile '{profile.Name}' is under Settings → OAuth 2.0 profiles in INU's window.", cancellationToken).ConfigureAwait(false);
+            if (!token.Ready)
+            {
+                return token.ExitCode;
+            }
+
+            request = built.WithBearerToken(token.Token!);
+        }
+
+        return await SendBuiltAsync(parsed, host, request, built.Options, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -346,6 +389,12 @@ internal static class SendCommand
           -u, --user <user:password>   Basic auth.
               --bearer <token>         Bearer auth: Authorization: Bearer <token>. curl's
                                        --oauth2-bearer is the same option.
+              --oauth2-profile <name>  OAuth 2.0 client credentials: get a token with the
+                                       profile of this name, under Settings in INU's window,
+                                       and send Authorization: Bearer <token>. The token is
+                                       kept in INU's database, shared with the window, until
+                                       it expires; the token request goes through the same
+                                       proxy, -k, and -m, and -v shows it.
               --compressed             Ask for {RequestBuilder.AcceptEncoding}, and decode the body.
           -L, --location               Follow redirects, up to 50.
           -k, --insecure               Accept an invalid TLS certificate.
@@ -393,8 +442,9 @@ internal static class SendCommand
         A response body over 8 MB is held in a temporary file in the inu folder under
         TMPDIR (TEMP on Windows) while inu runs, not in memory, and removed when it ends.
 
-        Exit codes: 0 success, 1 usage error, 2 transport failure (DNS, connect, TLS,
-        timeout), 3 HTTP 4xx or 5xx with -f, 130 cancelled with Ctrl+C.
+        Exit codes: 0 success, 1 usage error (an unknown --oauth2-profile included),
+        2 transport failure (DNS, connect, TLS, timeout, or no OAuth 2.0 token to be
+        had), 3 HTTP 4xx or 5xx with -f, 130 cancelled with Ctrl+C.
 
         """;
 }

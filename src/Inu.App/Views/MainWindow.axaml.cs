@@ -8,6 +8,16 @@ namespace Inu.App.Views;
 
 public sealed partial class MainWindow : Window
 {
+    /// <summary>
+    /// The panel opens over the window and the flyout it was opened from goes, as a menu would. Not a
+    /// bound command: closing the flyout takes the button's DataContext with it before a command runs.
+    /// </summary>
+    private void OnOAuth2ProfilesClick(object? sender, RoutedEventArgs e)
+    {
+        SettingsButton.Flyout?.Hide();
+        ViewModel?.OpenOAuth2ProfilesCommand.Execute(null);
+    }
+
     public MainWindow()
     {
         InitializeComponent();

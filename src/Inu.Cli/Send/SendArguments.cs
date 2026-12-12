@@ -43,6 +43,12 @@ internal sealed class SendArguments
     /// <summary>How <c>--bearer</c> was spelled, so messages name the option the user typed.</summary>
     public string? BearerSpelling { get; set; }
 
+    /// <summary>
+    /// <c>--oauth2-profile</c>: the OAuth 2.0 profile, kept under Settings in INU's window, whose
+    /// client-credentials token goes in <c>Authorization: Bearer</c> (decision 132).
+    /// </summary>
+    public string? OAuth2Profile { get; set; }
+
     public bool FollowRedirects { get; set; }
 
     public bool Insecure { get; set; }
@@ -277,6 +283,21 @@ internal sealed class SendArguments
                 Bearer = value;
                 BearerSpelling = spelled;
                 break;
+            case SendOption.OAuth2Profile:
+                if (OAuth2Profile is not null && OAuth2Profile != value)
+                {
+                    error = $"{spelled} was given twice ('{OAuth2Profile}' and '{value}'). A request is sent with one token; keep one.";
+                    return false;
+                }
+
+                if (value!.Length == 0)
+                {
+                    error = $"{spelled} needs the name of a profile under Settings → OAuth 2.0 profiles in INU's window, such as {spelled} staging; it was given an empty one.";
+                    return false;
+                }
+
+                OAuth2Profile = value;
+                break;
             case SendOption.Location:
                 FollowRedirects = true;
                 break;
@@ -372,6 +393,7 @@ internal sealed class SendArguments
         SendOption.Header => $"{spelled} needs a header, such as {spelled} 'Accept: application/json'.",
         SendOption.User => $"{spelled} needs a user and password, such as {spelled} admin:secret.",
         SendOption.Bearer => $"{spelled} needs a token, such as {spelled} eyJhbGciOi…",
+        SendOption.OAuth2Profile => $"{spelled} needs the name of a profile under Settings → OAuth 2.0 profiles in INU's window, such as {spelled} staging.",
         SendOption.Output => $"{spelled} needs a file name, such as {spelled} body.json.",
         SendOption.MaxTime => $"{spelled} needs a number of seconds, such as {spelled} 30.",
         _ => $"{spelled} needs a value: the body, or @file to read it from a file.",

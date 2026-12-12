@@ -56,6 +56,12 @@ public sealed record OAuth2ClientCredentials
     /// <summary>Where it came from, for people: "the folder 'Users'", or <c>null</c> for the request's own.</summary>
     public string? From { get; init; }
 
+    /// <summary>
+    /// Where a person changes the auth, for the end of a message that says to: Bruno or the
+    /// collection's file. <c>null</c> when the caller says it, as <c>inu send</c> does for a profile.
+    /// </summary>
+    public string? ChangedIn { get; init; } = "Bruno or the file";
+
     public OAuth2TokenKey Key => new(TokenUrl, ClientId, Scope);
 
     public bool Equals(OAuth2ClientCredentials? other) =>
@@ -73,7 +79,8 @@ public sealed record OAuth2ClientCredentials
         && AutoRefreshToken == other.AutoRefreshToken
         && TokenParameters.SequenceEqual(other.TokenParameters)
         && RefreshParameters.SequenceEqual(other.RefreshParameters)
-        && From == other.From;
+        && From == other.From
+        && ChangedIn == other.ChangedIn;
 
     public override int GetHashCode() => HashCode.Combine(TokenUrl, ClientId, Scope, TokenPlacement, TokenParameters.Count);
 }

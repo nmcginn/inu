@@ -86,6 +86,7 @@ inu send -u admin:hunter2 -L -i https://internal.example/report
 | `--data-binary @file` | Request body from a file |
 | `-u/--user` | Basic auth |
 | `--oauth2-bearer` | Bearer auth; INU's `--bearer` is the same option (M11, decision 131) |
+| `--oauth2-profile <name>` | INU's own, not curl's: an OAuth 2.0 client-credentials token from a profile kept under Settings in the GUI, as `Authorization: Bearer` (M11c, decisions 132, 134) |
 | `-L/--location` | Follow redirects |
 | `-k/--insecure` | Accept invalid TLS certificates |
 | `-i/--include` | Print response headers |

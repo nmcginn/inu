@@ -1,0 +1,86 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             x:Class="Inu.App.Views.OAuth2ProfilesView"
+             x:DataType="vm:OAuth2ProfilesViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+  </UserControl.KeyBindings>
+  <!-- OAuth 2.0 profiles (decision 132): the client-credentials clients inu send gets a token
+       with by profile name, kept in INU's database, the secret as typed. Drawn and driven as the
+       Variables panel is (decision 127): Tab stays inside it while it's open, Enter saves, Escape
+       cancels. -->
+  <Border x:Name="OAuth2ProfilesPanel" Width="640" MaxWidth="640" Margin="16,56,16,16" Padding="16"
+          HorizontalAlignment="Center" VerticalAlignment="Top"
+          CornerRadius="6" BorderThickness="1"
+          Background="{DynamicResource FlyoutPresenterBackground}"
+          BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
+          KeyboardNavigation.TabNavigation="Cycle">
+    <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+        <CheckBox x:Name="ShowSecrets" DockPanel.Dock="Right" IsChecked="{Binding ShowSecrets}" Content="Show secrets"
+                  ToolTip.Tip="Show client secrets as typed, instead of as dots" />
+        <TextBlock Text="OAuth 2.0 profiles" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+      </DockPanel>
+
+      <StackPanel DockPanel.Dock="Bottom" Spacing="6">
+        <Button x:Name="AddProfile" Content="Add profile" Command="{Binding AddProfileCommand}" />
+        <TextBlock Classes="notice" FontSize="12" Opacity="0.75" TextWrapping="Wrap"
+                   Text="inu send --oauth2-profile &lt;name&gt; asks the token URL for a token with the client credentials grant and sends it as Authorization: Bearer. INU keeps the token in its database until it expires, shared with any collection whose OAuth 2.0 auth has the same token URL, client id, and scope. Profiles are kept in INU's database, the secret as typed." />
+        <Border Classes="error" IsVisible="{Binding HasError}">
+          <TextBlock x:Name="OAuth2ProfilesError" Classes="notice" Text="{Binding Error}" />
+        </Border>
+        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+          <Button x:Name="OAuth2ProfilesCancel" Content="Cancel" Command="{Binding CloseCommand}" ToolTip.Tip="Close without changing anything (Esc)" />
+          <Button x:Name="OAuth2ProfilesSave" Content="Save" Classes="accent" MinWidth="80" HorizontalContentAlignment="Center"
+                  Command="{Binding SaveCommand}" ToolTip.Tip="Keep these profiles (Enter)" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Several profiles outgrow the window: the list scrolls, the buttons stay. -->
+      <ScrollViewer MaxHeight="460" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="ProfileRows" ItemsSource="{Binding Profiles}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:OAuth2ProfileRowViewModel">
+              <Border Margin="0,0,0,8" Padding="8" CornerRadius="4" BorderThickness="1"
+                      BorderBrush="{DynamicResource SystemControlTransientBorderBrush}">
+                <Grid ColumnDefinitions="Auto,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
+                  <Grid.KeyBindings>
+                    <KeyBinding Gesture="Enter" Command="{Binding $parent[UserControl].((vm:OAuth2ProfilesViewModel)DataContext).SaveCommand}" />
+                  </Grid.KeyBindings>
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="Name" VerticalAlignment="Center" />
+                  <DockPanel Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2">
+                    <Button DockPanel.Dock="Right" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this profile"
+                            Command="{Binding $parent[UserControl].((vm:OAuth2ProfilesViewModel)DataContext).RemoveProfileCommand}"
+                            CommandParameter="{Binding}" />
+                    <TextBox Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="staging"
+                             FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Profile name" />
+                  </DockPanel>
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="Token URL" VerticalAlignment="Center" />
+                  <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Theme="{StaticResource CellTextBox}" Text="{Binding TokenUrl}"
+                           PlaceholderText="https://auth.example.com/oauth/token" FontFamily="{StaticResource MonoFont}"
+                           AutomationProperties.Name="Token URL" />
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="Client" VerticalAlignment="Center" />
+                  <TextBox Grid.Row="2" Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding ClientId}"
+                           PlaceholderText="Client id" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Client id" />
+                  <TextBox Grid.Row="2" Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding ClientSecret}"
+                           PlaceholderText="Client secret" PasswordChar="●" RevealPassword="{Binding RevealsSecret}"
+                           FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Client secret" />
+                  <TextBlock Grid.Row="3" Grid.Column="0" Text="Scope" VerticalAlignment="Center" />
+                  <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Theme="{StaticResource CellTextBox}" Text="{Binding Scope}"
+                           PlaceholderText="Optional, such as orders:read" FontFamily="{StaticResource MonoFont}"
+                           AutomationProperties.Name="Scope" />
+                  <CheckBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" IsChecked="{Binding CredentialsInHeader}" Content="Send the client as Basic auth"
+                            ToolTip.Tip="On, the client id and secret go in an Authorization: Basic header. Off, they go in the body as client_id and client_secret, Bruno's default." />
+                  <TextBlock Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Usage}" FontFamily="{StaticResource MonoFont}" FontSize="11"
+                             Opacity="0.75" TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding Usage}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
+  </Border>
+</UserControl>

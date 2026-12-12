@@ -171,6 +171,14 @@
                 </Border>
                 <TextBlock Classes="notice" Opacity="0.75" FontSize="12"
                            Text="The environment's proxy is the one inu send uses without -x: http_proxy, https_proxy, and ALL_PROXY, with no_proxy. Always, every request goes through the address, as with inu send -x, and hosts in no_proxy still go directly; credentials go in it, http://user:password@host:port, and are saved with your settings as typed. Never, every request goes directly." />
+                <!-- Decision 132: the clients inu send gets a token with, by profile name. -->
+                <TextBlock Classes="section" Text="OAuth 2.0" />
+                <Button x:Name="OAuth2ProfilesButton"
+                        Content="OAuth 2.0 profiles…"
+                        IsEnabled="{Binding Settings.CanSave}"
+                        Click="OnOAuth2ProfilesClick" />
+                <TextBlock Classes="notice" Opacity="0.75" FontSize="12"
+                           Text="Client credentials that inu send --oauth2-profile &lt;name&gt; gets a token with, sent as Authorization: Bearer." />
                 <TextBlock x:Name="SettingsNotice" Classes="notice"
                            IsVisible="{Binding Settings.HasNotice}"
                            Text="{Binding Settings.Notice}" />
@@ -233,6 +241,17 @@
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:VariablesViewModel">
           <views:VariablesView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Panel>
+
+  <!-- OAuth 2.0 profiles over the window, from Settings (decision 132). -->
+  <Panel x:Name="OAuth2ProfilesOverlay" Classes="scrim" IsVisible="{Binding IsOAuth2ProfilesOpen}">
+    <ContentControl Content="{Binding OAuth2Profiles}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:OAuth2ProfilesViewModel">
+          <views:OAuth2ProfilesView />
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>
