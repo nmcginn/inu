@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Inu.Core.Auth;
 using Inu.Core.Collections;
 using Inu.Core.Http;
 using Inu.Core.Settings;
@@ -123,6 +124,9 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
     /// <summary>INU's global variables and secrets' values (decisions 126, 127); read at each send.</summary>
     public StoredVariables Variables { get; private set; } = StoredVariables.None;
 
+    /// <summary>The OAuth 2.0 profiles <c>inu send --oauth2-profile</c> reads (decision 132).</summary>
+    public IReadOnlyList<OAuth2Profile> OAuth2Profiles { get; private set; } = [];
+
     /// <summary>The environment chosen for the collection at <paramref name="directory"/>, or <c>null</c> for none.</summary>
     public string? EnvironmentFor(string directory) => ChosenEnvironments.TryGetValue(directory, out var name) ? name : null;
 
@@ -159,6 +163,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
             Theme = loaded.Settings.Theme;
             ChosenEnvironments = loaded.Settings.ChosenEnvironments;
             Variables = loaded.Settings.Variables;
+            OAuth2Profiles = loaded.Settings.OAuth2Profiles;
         }
         finally
         {
@@ -246,6 +251,19 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
         SaveChange();
     }
 
+    /// <summary>Takes the profiles the OAuth 2.0 profiles panel saved, and saves them.</summary>
+    public void SaveOAuth2Profiles(IReadOnlyList<OAuth2Profile> profiles)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+        if (profiles.SequenceEqual(OAuth2Profiles))
+        {
+            return;
+        }
+
+        OAuth2Profiles = profiles;
+        SaveChange();
+    }
+
     private void SaveChange()
     {
         if (_loading || store is null)
@@ -265,6 +283,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
         Theme = Theme,
         ChosenEnvironments = ChosenEnvironments,
         Variables = Variables,
+        OAuth2Profiles = OAuth2Profiles,
     };
 
     private async Task SaveAsync(AppSettings settings)

@@ -63,7 +63,8 @@ src/
     Settings/               #   SettingsStore: a `settings` table in the history database, one JSON value per row
                             #   (decisions 100, 109): keep-full-bodies, open collections, the proxy mode and address,
                             #   the GUI's theme (ThemePreference: system, light, dark; decision 119); each collection's
-                            #   chosen environment, INU's global variables, and secrets' values (decision 127);
+                            #   chosen environment, INU's global variables, and secrets' values (decision 127); the
+                            #   OAuth 2.0 profiles `inu send --oauth2-profile` uses (decision 132);
                             #   an earlier INU's settings.json moved in once by the GUI, read where it is by the CLI
     Auth/                   #   OAuth 2.0's client-credentials grant, for both front ends (decision 133):
       OAuth2ClientCredentials.cs  # the grant filled in (token URL, client, scope, where the token goes), the
@@ -73,6 +74,8 @@ src/
       OAuth2TokenStore.cs   #     IOAuth2TokenCache, and the `oauth2_tokens` table in the history database beside
                             #     settings; OAuth2TokenCaches (none, and read-only for INU_NO_HISTORY)
       QueryStrings.cs       #     qs.stringify's form body, and URLSearchParams.append on a URL kept as written
+      OAuth2Profile.cs      #     a named client-credentials client kept in INU (decision 132), as the grant it asks
+                            #     with; OAuth2Profiles: finding one by name, the names there are, what can't be kept
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
       OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
@@ -165,20 +168,24 @@ src/
       SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
       SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
       RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-,
-                            #     -u and --bearer (curl's --oauth2-bearer) as Authorization (decision 131)
+                            #     -u and --bearer (curl's --oauth2-bearer) as Authorization (decision 131), and
+                            #     --oauth2-profile's place for its token (decision 132)
+      OAuth2Step.cs         #     an OAuth 2.0 token before the request, for `inu run` and `inu send --oauth2-profile`:
+                            #     the token cache, -v's trace of the token requests, exit 2 without one (133)
       SendCommand.cs        #     send through the engine, then the output rules and exit codes (shared with `inu run`); the help text
       Trace.cs              #     stderr for -i and -v (nothing by default, like curl)
       ResultJson.cs         #     --json-result, with sensitive header values redacted, and an auth's API key
                             #     (its header's value, or its value in the URL's query) left out (decision 131)
       JsonPrettyPrinter.cs  #     Core's JsonFormatter with jq's ANSI colours, for a terminal
     History/                #   `inu history` (decision 53), and how the commands open the store (CliHistory; a send's store honours the
-                            #   keep-full-bodies setting, decision 97; `inu run` reads INU's stored variables, decision 127)
+                            #   keep-full-bodies setting, decision 97; `inu run` reads INU's stored variables, decision 127;
+                            #   `inu send` its OAuth 2.0 profiles, decision 132)
     Open/                   #   `inu open` (decision 81): OpenCommand checks the entry and hands it over; GuiLaunch
                             #     builds each platform's launch command (decision 26) and runs it
     Save/                   #   `inu save` (decision 92): SaveCommand, arguments and output over Core's CollectionSaver
     Run/                    #   `inu run` (decision 123): --env and --env-var, send's output options, request options
-                            #     refused; Core's CollectionRun, an OAuth 2.0 token when the auth needs one (-v showing
-                            #     the token requests, decision 133), then SendCommand's send, print, and save
+                            #     refused; Core's CollectionRun, an OAuth 2.0 token when the auth needs one (OAuth2Step,
+                            #     decision 133), then SendCommand's send, print, and save
   Inu.App/                  # INU desktop app (AssemblyName INU; Avalonia 12, Fluent theme, compiled bindings, PublishAot;
                             #   CommunityToolkit.Mvvm and AvaloniaEdit, decision 57). References Core only.
     Program.cs              #   startup; starts reading the settings before Avalonia, so the window is made in its theme (decision 119)
@@ -233,12 +240,15 @@ src/
                               # collection tab with unsaved edits or quitting with any
       VariablesViewModel.cs   # the Variables panel (decision 127): INU's global variables, and the chosen environment's
                               # secrets (read off the UI thread) with the values typed in INU; nothing kept until Save
+      OAuth2ProfilesViewModel.cs # the OAuth 2.0 profiles panel, from Settings (decision 132): each profile's fields,
+                              # the secret as dots until asked; Save refuses what inu send couldn't use
       SettingsViewModel.cs    # the settings flyout over SettingsStore: the theme as three choices (decision 119), the
                               # proxy as three choices and an address (decisions 98, 110), and the message when an
-                              # earlier settings.json moved in
+                              # earlier settings.json moved in; the OAuth 2.0 profiles the panel saves (decision 132)
     Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
-                            #   Save to collection, request file, Variables, and unsaved-edits panels over it,
-                            #   SaveToCollectionView, RequestFileView, VariablesView, and UnsavedEditsView; the collections
+                            #   Save to collection, request file, Variables, OAuth 2.0 profiles, and unsaved-edits panels
+                            #   over it, SaveToCollectionView, RequestFileView, VariablesView, OAuth2ProfilesView, and
+                            #   UnsavedEditsView; the collections
                             #   list's menu and F2; a middle click closing a tab; closing the window asking first), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;

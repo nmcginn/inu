@@ -135,7 +135,7 @@ public static class OAuth2Tokens
             if (auth.AutoRefreshToken && kept.RefreshToken is { } refreshToken)
             {
                 var refreshUrl = auth.RefreshTokenUrl.Length > 0 ? auth.RefreshTokenUrl : auth.TokenUrl;
-                var refreshed = await AskAsync(engine, RefreshRequest(auth, refreshToken), options, "refreshing the token", refreshUrl, exchanges, cancellationToken).ConfigureAwait(false);
+                var refreshed = await AskAsync(engine, RefreshRequest(auth, refreshToken), options, "refreshing the token", refreshUrl, In(auth), exchanges, cancellationToken).ConfigureAwait(false);
                 if (refreshed.Cancelled)
                 {
                     return Failed(null, cancelled: true);
@@ -151,7 +151,7 @@ public static class OAuth2Tokens
 
                 if (!auth.AutoFetchToken)
                 {
-                    return Failed($"{refreshed.Error} Its auth doesn't fetch a new token when the old one has expired (autoFetchToken is off), so the request wasn't sent. Turn it on in Bruno or the file.");
+                    return Failed($"{refreshed.Error} Its auth doesn't fetch a new token when the old one has expired (autoFetchToken is off), so the request wasn't sent. Turn it on{In(auth)}.");
                 }
 
                 warnings.Add($"{refreshed.Error} INU asked for a new token instead.");
@@ -170,7 +170,7 @@ public static class OAuth2Tokens
             return Done(OAuth2TokenSource.None, null);
         }
 
-        var fetched = await AskAsync(engine, TokenRequest(auth), options, "asking for a token", auth.TokenUrl, exchanges, cancellationToken).ConfigureAwait(false);
+        var fetched = await AskAsync(engine, TokenRequest(auth), options, "asking for a token", auth.TokenUrl, In(auth), exchanges, cancellationToken).ConfigureAwait(false);
         if (fetched.Cancelled)
         {
             return Failed(null, cancelled: true);
@@ -185,6 +185,9 @@ public static class OAuth2Tokens
         await KeepAsync(cache, auth.Key, obtained, warnings).ConfigureAwait(false);
         return Done(OAuth2TokenSource.Fetched, obtained.AccessToken);
     }
+
+    /// <summary>" in Bruno or the file", or nothing when the caller says where.</summary>
+    private static string In(OAuth2ClientCredentials auth) => auth.ChangedIn is { } where ? $" in {where}" : "";
 
     private static OAuth2Token Token(TokenAnswer answer, TimeProvider time)
     {
@@ -207,11 +210,11 @@ public static class OAuth2Tokens
     private sealed record TokenAnswer(string AccessToken, string? RefreshToken, double? ExpiresInSeconds);
 
     private static async Task<Asked> AskAsync(
-        RequestEngine engine, RequestSpec request, SendOptions options, string what, string url, List<OAuth2Exchange> exchanges, CancellationToken cancellationToken)
+        RequestEngine engine, RequestSpec request, SendOptions options, string what, string url, string changedIn, List<OAuth2Exchange> exchanges, CancellationToken cancellationToken)
     {
         if (request.Headers.Count == 0)
         {
-            return new Asked(null, $"Getting an OAuth 2.0 token failed: its token URL '{url}' isn't one INU can send to. Check its access token URL in Bruno or the file.", false);
+            return new Asked(null, $"Getting an OAuth 2.0 token failed: its token URL '{url}' isn't one INU can send to. Check its access token URL{changedIn}.", false);
         }
 
         var result = await engine.SendAsync(request, options, cancellationToken).ConfigureAwait(false);

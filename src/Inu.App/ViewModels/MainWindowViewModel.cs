@@ -101,6 +101,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public bool IsVariablesOpen => Variables is not null;
 
+    /// <summary>The OAuth 2.0 profiles panel, while it's open over the window (decision 132).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOAuth2ProfilesOpen), nameof(IsPanelOpen))]
+    public partial OAuth2ProfilesViewModel? OAuth2Profiles { get; private set; }
+
+    public bool IsOAuth2ProfilesOpen => OAuth2Profiles is not null;
+
     /// <summary>"Save your edits?", while closing a tab or quitting asks it over the window (decision 124).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsUnsavedEditsOpen), nameof(IsPanelOpen))]
@@ -109,7 +116,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     public bool IsUnsavedEditsOpen => UnsavedEdits is not null;
 
     /// <summary>A panel over the window has the keyboard, so the window's shortcuts are off.</summary>
-    public bool IsPanelOpen => SaveToCollection is not null || RequestFile is not null || Variables is not null || UnsavedEdits is not null;
+    public bool IsPanelOpen =>
+        SaveToCollection is not null || RequestFile is not null || Variables is not null || OAuth2Profiles is not null || UnsavedEdits is not null;
 
     /// <summary>
     /// The person chose to quit, after saving or not saving whatever needed asking about: the window
@@ -237,6 +245,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             closed => Variables = Variables == closed ? null : Variables);
         Variables = panel;
         UiWork.Start(panel.LoadAsync);
+    }
+
+    /// <summary>"OAuth 2.0 profiles…" under Settings: the profiles <c>inu send --oauth2-profile</c> uses, over the window.</summary>
+    [RelayCommand]
+    public void OpenOAuth2Profiles()
+    {
+        if (IsPanelOpen)
+        {
+            return;
+        }
+
+        OAuth2Profiles = new OAuth2ProfilesViewModel(
+            Settings.OAuth2Profiles,
+            Settings.SaveOAuth2Profiles,
+            closed => OAuth2Profiles = OAuth2Profiles == closed ? null : OAuth2Profiles);
     }
 
     /// <summary>
@@ -775,6 +798,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
                 SaveToCollection?.CloseCommand.Execute(null);
                 RequestFile?.CloseCommand.Execute(null);
                 Variables?.CloseCommand.Execute(null);
+                OAuth2Profiles?.CloseCommand.Execute(null);
 
                 var choice = await AskAsync(edited, quitting: true).ConfigureAwait(true);
                 if (choice == UnsavedEditsChoice.Cancel)
@@ -990,6 +1014,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         SaveToCollection?.CloseCommand.Execute(null);
         RequestFile?.CloseCommand.Execute(null);
         Variables?.CloseCommand.Execute(null);
+        OAuth2Profiles?.CloseCommand.Execute(null);
         foreach (var tab in Tabs.Where(t => t.SendCancelCommand.CanExecute(null)))
         {
             tab.SendCancelCommand.Execute(null);

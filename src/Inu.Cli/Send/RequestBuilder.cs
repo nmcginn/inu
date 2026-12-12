@@ -6,7 +6,25 @@ using Inu.Core.Http;
 namespace Inu.Cli.Send;
 
 /// <summary>The request <c>inu send</c> will make, and anything worth telling the user before it goes.</summary>
-internal sealed record BuiltRequest(RequestSpec Request, SendOptions Options, IReadOnlyList<string> Notes);
+/// <param name="TokenHeaderIndex">
+/// Where <c>--oauth2-profile</c>'s <c>Authorization</c> header is in <see cref="RequestSpec.Headers"/>,
+/// waiting for its token; <c>null</c> without one.
+/// </param>
+internal sealed record BuiltRequest(RequestSpec Request, SendOptions Options, IReadOnlyList<string> Notes, int? TokenHeaderIndex = null)
+{
+    /// <summary>
+    /// The request with <c>Authorization: Bearer &lt;token&gt;</c> where <c>--oauth2-profile</c> put
+    /// its header: after Host, where curl puts <c>-u</c>'s and <c>--oauth2-bearer</c>'s.
+    /// </summary>
+    public RequestSpec WithBearerToken(string token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        var at = TokenHeaderIndex ?? throw new InvalidOperationException("The request has no place for a token.");
+        var headers = Request.Headers.ToList();
+        headers[at] = new HttpHeader("Authorization", "Bearer " + token);
+        return Request with { Headers = headers };
+    }
+}
 
 /// <summary>A built request, or why there isn't one: a usage error, or Ctrl+C while reading stdin.</summary>
 internal sealed record BuildOutcome(BuiltRequest? Built, string? Error, bool Cancelled)
@@ -149,6 +167,26 @@ internal static class RequestBuilder
             authorization = "Bearer " + token;
         }
 
+        if (args.OAuth2Profile is not null)
+        {
+            // A token got only to be dropped, or two auths with one of them silently lost: neither is what was asked for.
+            var other = args.User is not null ? "-u" : args.Bearer is not null ? args.BearerSpelling : null;
+            if (other is not null)
+            {
+                error = $"{other} and --oauth2-profile both set the Authorization header. Give one: --oauth2-profile <name> gets a token with a profile kept in INU, {(other == "-u" ? "-u user:password sends Basic auth" : $"{other} <token> sends a token you have")}.";
+                return false;
+            }
+
+            if (custom.Any(c => c.Name.Equals("Authorization", StringComparison.OrdinalIgnoreCase)))
+            {
+                error = "-H 'Authorization…' and --oauth2-profile both set the Authorization header. Give one: --oauth2-profile <name> sends 'Authorization: Bearer <token>' with the profile's token, or -H sets the header as you type it.";
+                return false;
+            }
+
+            // Filled in once the token is got, which happens with these options (its proxy, -k, and -m).
+            authorization = "Bearer";
+        }
+
         // A -H with a default's name replaces it (sent in the -H position, as curl does) or, with no
         // value, removes it; either way the default doesn't go out.
         var named = new HashSet<string>(custom.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
@@ -168,8 +206,10 @@ internal static class RequestBuilder
         }
 
         AddDefault("Host", parsedUrl.Authority);
+        int? tokenHeaderIndex = null;
         if (authorization is not null)
         {
+            tokenHeaderIndex = args.OAuth2Profile is null ? null : headers.Count;
             AddDefault("Authorization", authorization);
         }
 
@@ -227,7 +267,7 @@ internal static class RequestBuilder
                 + "if that's your shell, write them as \\\" or put the body in a file and use --data-binary @file.");
         }
 
-        built = new BuiltRequest(new RequestSpec(method, url, headers, body), options, notes);
+        built = new BuiltRequest(new RequestSpec(method, url, headers, body), options, notes, tokenHeaderIndex);
         error = null;
         return true;
     }

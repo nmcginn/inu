@@ -86,7 +86,26 @@ internal static class CliHistory
     }
 
     /// <summary>
-    /// Where <c>inu run</c> keeps OAuth 2.0 tokens: the history database, shared with the window
+    /// The OAuth 2.0 profiles kept under Settings in INU's window (decision 132), for
+    /// <c>inu send --oauth2-profile</c>; never written. None when there's no history directory or no
+    /// database yet. When they can't be read, there are none and the error says why, for the caller
+    /// to stop on: a request sent without the auth it asked for is a request the user didn't specify.
+    /// </summary>
+    public static async Task<(IReadOnlyList<OAuth2Profile> Profiles, string? Error)> ReadOAuth2ProfilesAsync(CliHost host, CancellationToken cancellationToken)
+    {
+        if (host.HistoryDirectory is not { } directory)
+        {
+            return ([], null);
+        }
+
+        var settings = await new SettingsStore(Options(directory, host)).ReadAsync(cancellationToken).ConfigureAwait(false);
+        return settings.Error is { } error && settings.Unread.Contains(SettingNames.OAuth2Profiles)
+            ? ([], error)
+            : (settings.Settings.OAuth2Profiles, null);
+    }
+
+    /// <summary>
+    /// Where <c>inu run</c> and <c>inu send --oauth2-profile</c> keep OAuth 2.0 tokens: the history database, shared with the window
     /// (decision 133). With <c>INU_NO_HISTORY</c> it reads them and keeps none, since that writes
     /// nothing to the database; with no history directory, there are none.
     /// </summary>

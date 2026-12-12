@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using Inu.Core.Auth;
 using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
@@ -53,6 +54,12 @@ public sealed record AppSettings
     /// </summary>
     public StoredVariables Variables { get; init; } = StoredVariables.None;
 
+    /// <summary>
+    /// The OAuth 2.0 profiles <c>inu send --oauth2-profile</c> names, in the order they were added,
+    /// their secrets kept as typed (decision 132), edited in the window and read by the CLI.
+    /// </summary>
+    public IReadOnlyList<OAuth2Profile> OAuth2Profiles { get; init; } = [];
+
     public bool Equals(AppSettings? other) =>
         other is not null
         && KeepFullHistoryBodies == other.KeepFullHistoryBodies
@@ -62,9 +69,10 @@ public sealed record AppSettings
         && Theme == other.Theme
         && ChosenEnvironments.Count == other.ChosenEnvironments.Count
         && ChosenEnvironments.All(c => other.ChosenEnvironments.TryGetValue(c.Key, out var name) && string.Equals(c.Value, name, StringComparison.Ordinal))
-        && Variables.Equals(other.Variables);
+        && Variables.Equals(other.Variables)
+        && OAuth2Profiles.SequenceEqual(other.OAuth2Profiles);
 
-    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy, Theme, ChosenEnvironments.Count, Variables);
+    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy, Theme, ChosenEnvironments.Count, Variables, OAuth2Profiles.Count);
 }
 
 /// <summary>
@@ -94,9 +102,10 @@ public static class SettingNames
     public const string ChosenEnvironments = "chosenEnvironments";
     public const string GlobalVariables = "globalVariables";
     public const string EnvironmentSecrets = "environmentSecrets";
+    public const string OAuth2Profiles = "oauth2Profiles";
 
     /// <summary>Every setting this version knows.</summary>
-    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy, Theme, ChosenEnvironments, GlobalVariables, EnvironmentSecrets];
+    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy, Theme, ChosenEnvironments, GlobalVariables, EnvironmentSecrets, OAuth2Profiles];
 }
 
 /// <summary>
@@ -129,6 +138,7 @@ public sealed class SettingsStore
     private const string ChosenEnvironmentsName = SettingNames.ChosenEnvironments;
     private const string GlobalVariablesName = SettingNames.GlobalVariables;
     private const string EnvironmentSecretsName = SettingNames.EnvironmentSecrets;
+    private const string OAuth2ProfilesName = SettingNames.OAuth2Profiles;
 
     private const string CreateTable =
         "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) WITHOUT ROWID;";
@@ -420,7 +430,7 @@ public sealed class SettingsStore
         var unreadable = new List<string>();
         foreach (var (name, json) in rows)
         {
-            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName or ThemeName or ChosenEnvironmentsName or GlobalVariablesName or EnvironmentSecretsName))
+            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName or ThemeName or ChosenEnvironmentsName or GlobalVariablesName or EnvironmentSecretsName or OAuth2ProfilesName))
             {
                 // A newer INU's setting: kept, untouched.
                 continue;
@@ -491,6 +501,9 @@ public sealed class SettingsStore
             case EnvironmentSecretsName when ParseSecrets(value) is { } secrets:
                 applied = settings with { Variables = settings.Variables with { Secrets = secrets } };
                 return true;
+            case OAuth2ProfilesName when ParseProfiles(value) is { } profiles:
+                applied = settings with { OAuth2Profiles = profiles };
+                return true;
             default:
                 return false;
         }
@@ -549,6 +562,50 @@ public sealed class SettingsStore
         }
 
         return secrets;
+    }
+
+    /// <summary>
+    /// <c>[{"name", "tokenUrl", "clientId", "clientSecret", "scope", "credentialsPlacement"}]</c>, every
+    /// field there and a string, the placement in Bruno's words (<c>body</c> or <c>basic_auth_header</c>);
+    /// <c>null</c> otherwise.
+    /// </summary>
+    private static List<OAuth2Profile>? ParseProfiles(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        static string? Text(JsonElement item, string name) =>
+            item.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+
+        var profiles = new List<OAuth2Profile>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object
+                || Text(item, "name") is not { } name
+                || Text(item, "tokenUrl") is not { } tokenUrl
+                || Text(item, "clientId") is not { } clientId
+                || Text(item, "clientSecret") is not { } clientSecret
+                || Text(item, "scope") is not { } scope
+                || Text(item, "credentialsPlacement") is not { } placement
+                || placement is not ("body" or "basic_auth_header"))
+            {
+                return null;
+            }
+
+            profiles.Add(new OAuth2Profile
+            {
+                Name = name,
+                TokenUrl = tokenUrl,
+                ClientId = clientId,
+                ClientSecret = clientSecret,
+                Scope = scope,
+                CredentialsInHeader = placement == "basic_auth_header",
+            });
+        }
+
+        return profiles;
     }
 
     private static ProxyMode? ParseMode(string value) => value switch
@@ -638,6 +695,23 @@ public sealed class SettingsStore
                 }
 
                 w.WriteEndObject();
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        })),
+        (OAuth2ProfilesName, Json(w =>
+        {
+            w.WriteStartArray();
+            foreach (var profile in settings.OAuth2Profiles)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", profile.Name);
+                w.WriteString("tokenUrl", profile.TokenUrl);
+                w.WriteString("clientId", profile.ClientId);
+                w.WriteString("clientSecret", profile.ClientSecret);
+                w.WriteString("scope", profile.Scope);
+                w.WriteString("credentialsPlacement", profile.CredentialsInHeader ? "basic_auth_header" : "body");
                 w.WriteEndObject();
             }
 
