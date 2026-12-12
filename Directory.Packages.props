@@ -8,7 +8,7 @@
   <ItemGroup Label="Core (Inu.Core)">
     <!-- The history store (decision 48). The 10.0.x line tracks .NET 10; it brings SQLitePCLRaw 2.1.13
          and the native e_sqlite3 library, which ships beside each binary. -->
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="GUI (Inu.App)">
@@ -25,7 +25,7 @@
   <ItemGroup Label="Analyzers (build time only, in every project, never shipped)">
     <!-- Async-correctness rules, configured in Analyzers.globalconfig (decision 115). -->
     <GlobalPackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" />
-    <GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.346" />
+    <GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.354" />
   </ItemGroup>
 
   <ItemGroup Label="Benchmarks only (bench/Inu.Bench, never shipped)">
@@ -33,7 +33,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Tests only">
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <!-- 3.2.x, not 4.x: Avalonia.Headless.XUnit 12.2.1 is built against xunit.v3 3.2.2 (decision 22). -->
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
