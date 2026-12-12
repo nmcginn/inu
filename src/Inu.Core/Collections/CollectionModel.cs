@@ -263,7 +263,7 @@ public sealed class CollectionRequest : CollectionItem
             Headers = content.Headers,
             Params = content.Params,
             Body = content.Body,
-            Auth = Auth,
+            Auth = content.Auth,
             Settings = content.Settings,
             OmitHeaders = OmitHeaders,
             HasScripts = HasScripts,

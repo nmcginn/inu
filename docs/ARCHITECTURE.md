@@ -120,8 +120,10 @@ src/
       DotEnv.cs             #     a collection's .env, as dotenv 16 reads it, for {{process.env.NAME}} (decision 123)
       CollectionRun.cs      #     `inu run` in Core: the collection above a file, its environment, the request prepared (123)
       CollectionRequestContent.cs  # what a collection tab edits and Save writes: method, URL, own headers and
-                            #     parameters, body by type, settings (decision 105); CollectionParams, the parameters
-                            #     table and the URL kept in step as Bruno's pane keeps them (decision 117)
+                            #     parameters, body by type, auth, settings (decisions 105, 135); CollectionParams, the
+                            #     parameters table and the URL kept in step as Bruno's pane keeps them (decision 117)
+      CollectionAuthModes.cs  #   the auth modes a tab edits (none, inherit, Basic, Bearer, API key) and Bruno's names for
+                            #     every mode; what each format reads back for a tab's auth (decision 135)
       NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91),
                             #     or a new request's inherited auth (decision 95)
       HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, and omitHeaders for those it went
@@ -221,6 +223,8 @@ src/
                               # by type, unsaved edits, Save; sends prepared off the UI thread (decision 83); the
                               # collection's environment list, listed off the UI thread, and notes that follow it (127);
                               # whether closing it loses edits, and its Save's content, built off the UI thread (129)
+      RequestTabViewModel.Auth.cs # a collection tab's Auth (decision 135): the mode, its fields, an API key's placement,
+                              # what inherit gets; another mode starts empty, the file's own comes back as written
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry

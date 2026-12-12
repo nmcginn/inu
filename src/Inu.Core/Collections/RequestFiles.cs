@@ -49,7 +49,10 @@ internal abstract class RequestFiles
     /// <summary>Whether a history entry's body can be kept in the request file exactly, or must go in a file of its own.</summary>
     public abstract bool Holds(CollectionBody body);
 
-    /// <summary><paramref name="content"/> as a file in this format would read back, where a format can only hold one order.</summary>
+    /// <summary>
+    /// <paramref name="content"/> as a file in this format would read back: where a format can only
+    /// hold one order, and an auth's empty fields as the format reads them (decision 135).
+    /// </summary>
     public abstract CollectionRequestContent InFileOrder(CollectionRequestContent content);
 
     private sealed class YamlFiles : RequestFiles
@@ -76,7 +79,12 @@ internal abstract class RequestFiles
 
         public override bool Holds(CollectionBody body) => true;
 
-        public override CollectionRequestContent InFileOrder(CollectionRequestContent content) => content;
+        public override CollectionRequestContent InFileOrder(CollectionRequestContent content)
+        {
+            ArgumentNullException.ThrowIfNull(content);
+            var auth = CollectionAuthModes.AsYamlReads(content.Auth);
+            return auth == content.Auth ? content : content with { Auth = auth };
+        }
     }
 
     private sealed class BruFiles : RequestFiles

@@ -356,11 +356,12 @@ public static class CollectionRequestPreparer
     /// </summary>
     private static EffectiveAuthResult EffectiveAuth(CollectionTree collection, IReadOnlyList<CollectionFolder> folders, CollectionRequest request)
     {
-        if (!request.Auth.IsInherit)
-        {
-            return new(request.Auth, null, null);
-        }
+        return request.Auth.IsInherit ? InheritedAuth(collection, folders) : new(request.Auth, null, null);
+    }
 
+    /// <summary>The auth a request set to <c>inherit</c> gets, as <see cref="EffectiveAuth"/> finds it.</summary>
+    private static EffectiveAuthResult InheritedAuth(CollectionTree collection, IReadOnlyList<CollectionFolder> folders)
+    {
         foreach (var folder in folders.AsEnumerable().Reverse())
         {
             if (folder.Defaults.Auth is { IsNone: false, IsInherit: false } folderAuth)
@@ -664,6 +665,28 @@ public static class CollectionRequestPreparer
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// What a request in <paramref name="request"/>'s folder gets when its auth is <c>inherit</c>,
+    /// for a collection tab's Auth to say (decision 135): the mode and where it's set, or that
+    /// nothing above it sets one.
+    /// </summary>
+    public static string InheritedAuthSummary(CollectionTree collection, CollectionRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(request);
+        var folders = request.Parent?.PathFromRoot().Skip(1).ToList() ?? [];
+        var (auth, from, _) = InheritedAuth(collection, folders);
+        if (auth.IsNone)
+        {
+            return "Nothing to inherit: neither the collection nor a folder above this request sets auth, so none is sent.";
+        }
+
+        var name = AuthNames.GetValueOrDefault(auth.Mode, auth.Mode);
+        return CollectionAuthModes.IsEditable(auth.Mode) || auth.Mode == "oauth2"
+            ? $"Uses the {name} auth set on {from}."
+            : $"Uses the {name} auth set on {from}, which INU doesn't apply yet: it's sent without it.";
     }
 
     /// <summary>

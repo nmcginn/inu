@@ -501,6 +501,7 @@ public sealed class UiStallTests(ServerFixture fixture)
 
         Assert.Contains(format == "bru" ? "url: {{baseUrl}}/items/:item?expand=owner&page=2\n" : "url: \"{{baseUrl}}/items/:item?expand=owner&page=2\"", text, StringComparison.Ordinal);
         Assert.Contains(format == "bru" ? "body: formUrlEncoded" : "type: form-urlencoded", text, StringComparison.Ordinal);
+        Assert.Contains(format == "bru" ? "auth:bearer {\n  token: {{token}}\n}" : "type: bearer\n    token: \"{{token}}\"", text, StringComparison.Ordinal);
         Report($"Edit and Save: 2,000-request collection ({format}), the last of a 1,500-request folder", probe);
         Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
         AssertNoStall(probe);
@@ -526,6 +527,10 @@ public sealed class UiStallTests(ServerFixture fixture)
         probe?.Mark("edit a header and the body");
         tab.Headers[1].Value = "edited";
         tab.Body.Insert(1, "\n  \"edited\": true,");
+        await SettleAsync();
+        probe?.Mark("choose Bearer Token auth and type a token (decision 135)");
+        tab.SelectedAuthMode = tab.AuthModes.Single(m => m.Mode == "bearer");
+        tab.AuthToken = "{{token}}";
         await SettleAsync();
         Assert.True(tab.HasUnsavedChanges);
 
