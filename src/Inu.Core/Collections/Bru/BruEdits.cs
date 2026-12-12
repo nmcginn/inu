@@ -93,7 +93,7 @@ internal static class BruEdits
         var edits = new Edits(source);
         var blocks = document.Blocks;
         var methodBlocks = blocks.Where(b => MethodBlocks.Contains(b.Name)).ToList();
-        var requestChanged = before.Method != after.Method || before.Url != after.Url || before.Body.Kind != after.Body.Kind;
+        var requestChanged = before.Method != after.Method || before.Url != after.Url || before.Body.Kind != after.Body.Kind || before.Auth.Mode != after.Auth.Mode;
         if (requestChanged && methodBlocks.Count == 0)
         {
             return (null, "it has no method block (get { … }, post { … }) to save the request into.");
@@ -120,6 +120,11 @@ internal static class BruEdits
             SetInMethodBlocks(edits, methodBlocks, "body", BruWriter.BodyMode(after.Body.Kind), after: ["url", "method"]);
         }
 
+        if (before.Auth.Mode != after.Auth.Mode)
+        {
+            SetInMethodBlocks(edits, methodBlocks, "auth", after.Auth.Mode, after: ["body", "url", "method"]);
+        }
+
         // In jsonToBru's order, so blocks added at one place land in the order Bruno writes them.
         static IEnumerable<CollectionParam> Of(IEnumerable<CollectionParam> all, CollectionParamKind kind) => all.Where(p => p.Kind == kind);
         if (!Of(before.Params, CollectionParamKind.Query).SequenceEqual(Of(after.Params, CollectionParamKind.Query)))
@@ -135,6 +140,11 @@ internal static class BruEdits
         if (!before.Headers.SequenceEqual(after.Headers))
         {
             SetRows(edits, blocks, ["headers"], "headers", [.. after.Headers.Select(h => new Row(h.Name, h.Value, h.Enabled))], path: false);
+        }
+
+        if (before.Auth != after.Auth && SetAuth(edits, blocks, before.Auth, after.Auth) is { } authError)
+        {
+            return (null, authError);
         }
 
         if (before.Body != after.Body && SetBody(edits, blocks, after.Body) is { } bodyError)
@@ -182,6 +192,66 @@ internal static class BruEdits
     {
         var holder = methodBlocks.LastOrDefault(b => b.Pairs.Any(p => p.Key == key)) ?? methodBlocks[^1];
         new Block(edits, holder).Set(key, value, after);
+    }
+
+    /// <summary>
+    /// An auth's blocks (decision 135), as Bruno's app saves them. A changed mode keeps no other
+    /// mode's block: Bruno's <c>updateRequestAuthMode</c> starts the new mode afresh, so every
+    /// <c>auth:</c> block goes and the new mode's is written as <c>jsonToBru</c> writes it, unless
+    /// every field is empty (Bruno writes none until one is typed). The same mode's fields are set
+    /// in its last block, the one Bruno reads, each only where its first pair (the one Bruno reads)
+    /// differs, or added after the field before it; other blocks stay, as Bruno keeps them.
+    /// </summary>
+    private static string? SetAuth(Edits edits, IReadOnlyList<BruBlock> blocks, CollectionAuth before, CollectionAuth after)
+    {
+        var fields = CollectionAuthModes.Fields(after);
+        var name = "auth:" + after.Mode;
+        var modeChanged = before.Mode != after.Mode;
+        var existing = modeChanged ? null : blocks.LastOrDefault(b => b.Name == name);
+        var changed = fields.Where(f => (existing?.Pairs.FirstOrDefault(p => p.Key == f.Key)?.Text ?? "") != f.Value).ToList();
+        foreach (var (key, value) in changed)
+        {
+            if (BruLimits.AuthFieldProblem(after.Mode, key, value) is { } problem)
+            {
+                return problem;
+            }
+        }
+
+        if (modeChanged)
+        {
+            RemoveBlocks(edits, blocks, blocks.Where(b => b.Name.StartsWith("auth:", StringComparison.Ordinal)));
+        }
+
+        if (existing is null)
+        {
+            if (changed.Count > 0)
+            {
+                AddBlock(edits, blocks, name, $"{name} {{\n{BruWriter.Indent(string.Join('\n', fields.Select(f => $"{f.Key}: {f.Value}")), 1)}\n}}");
+            }
+
+            return null;
+        }
+
+        var block = new Block(edits, existing);
+        var previous = new List<string>();
+        foreach (var (key, value) in fields)
+        {
+            if (changed.Any(c => c.Key == key))
+            {
+                if (existing.Pairs.FirstOrDefault(p => p.Key == key) is { } pair)
+                {
+                    edits.Replace(pair.ValueOffset, pair.End - pair.ValueOffset, value);
+                }
+                else
+                {
+                    block.Set(key, value, after: [.. Enumerable.Reverse(previous)]);
+                }
+            }
+
+            previous.Add(key);
+        }
+
+        return null;
     }
 
     /// <summary>The blocks that hold <paramref name="body"/>, where they differ from what the file has.</summary>

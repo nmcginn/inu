@@ -159,6 +159,55 @@ public static class OpenCollectionWriter
         }
     }
 
+    /// <summary>
+    /// An <c>auth:</c> entry with its key at <paramref name="indent"/>, as filestore 0.15.0's
+    /// <c>toOpenCollectionAuth</c> writes it (decision 135): nothing for none, <c>inherit</c>, or the
+    /// mode's <c>type</c> and fields in its order, an empty field as <c>""</c> (Bruno's app holds a
+    /// field it has shown as a string), and an API key's placement as <c>header</c> or <c>query</c>
+    /// when it's either. Only the modes a tab edits are written.
+    /// </summary>
+    internal static void AppendAuth(StringBuilder yaml, string indent, CollectionAuth auth)
+    {
+        if (auth.IsNone)
+        {
+            return;
+        }
+
+        if (auth.IsInherit)
+        {
+            yaml.Append(indent).Append("auth: inherit\n");
+            return;
+        }
+
+        if (!CollectionAuthModes.IsEditable(auth.Mode))
+        {
+            throw new ArgumentException($"INU doesn't write {auth.Mode} auth; it keeps it as the file has it.", nameof(auth));
+        }
+
+        var inner = indent + "  ";
+        yaml.Append(indent).Append("auth:\n");
+        yaml.Append(inner).Append("type: ").Append(auth.Mode).Append('\n');
+        foreach (var (key, value) in CollectionAuthModes.Fields(auth))
+        {
+            if (key != "placement")
+            {
+                Pair(yaml, inner, key, value);
+            }
+            else if (YamlPlacement(value) is { } placement)
+            {
+                yaml.Append(inner).Append("placement: ").Append(placement).Append('\n');
+            }
+        }
+    }
+
+    /// <summary>An API key's placement as a YAML file says it (<c>query</c> for Bruno's <c>queryparams</c>), or <c>null</c> for neither, which filestore leaves out.</summary>
+    internal static string? YamlPlacement(string placement) => placement switch
+    {
+        "header" => "header",
+        "queryparams" => "query",
+        _ => null,
+    };
+
     /// <summary>A <c>- name: … value: …</c> entry of a sequence under a key at <paramref name="depth"/> - 1.</summary>
     private static void Entry(StringBuilder yaml, int depth, string name, string value, bool enabled) =>
         AppendRow(yaml, new string(' ', depth * 2), name, value, type: null, enabled);

@@ -61,7 +61,8 @@ internal static class OpenCollectionEdits
         var edits = new TextEdits(document.Source);
         var blockKey = kind == CollectionRequestKind.GraphQL ? "graphql" : "http";
         var requestChanged = before.Method != after.Method || before.Url != after.Url
-            || !before.Headers.SequenceEqual(after.Headers) || !before.Params.SequenceEqual(after.Params) || before.Body != after.Body;
+            || !before.Headers.SequenceEqual(after.Headers) || !before.Params.SequenceEqual(after.Params) || before.Body != after.Body
+            || before.Auth != after.Auth;
         if (requestChanged)
         {
             if (root[blockKey] is not YamlMapping block)
@@ -92,6 +93,11 @@ internal static class OpenCollectionEdits
             if (before.Body != after.Body && edits.SetBody(block, before.Body, after.Body) is { } bodyError)
             {
                 return (null, bodyError);
+            }
+
+            if (before.Auth != after.Auth)
+            {
+                edits.SetAuth(block, before.Auth, after.Auth);
             }
         }
 
@@ -574,6 +580,111 @@ internal static class OpenCollectionEdits
             return null;
         }
 
+        /// <summary>
+        /// The request's auth (decision 135). The same mode's fields are changed in place, each only
+        /// when it differs, so keys INU doesn't know in it stay; another mode is written whole, as
+        /// filestore writes it, after the body (Bruno's key order); none takes the key out, as
+        /// Bruno leaves it out. An empty field is written <c>""</c>, as Bruno writes a field once
+        /// it's been typed in and cleared; both read back as no value.
+        /// </summary>
+        public void SetAuth(YamlMapping block, CollectionAuth before, CollectionAuth now)
+        {
+            var entry = block.Find("auth");
+            var preceding = AuthAfter.Select(block.Find).FirstOrDefault(e => e is not null);
+            if (now.IsNone)
+            {
+                if (entry is null)
+                {
+                    return;
+                }
+
+                if (!block.IsFlow && preceding is not null && EndsInKeptBlankLines(preceding.Value))
+                {
+                    // After a |+ block, the blank line before the next top-level key was there only for
+                    // this entry: with it gone, it would be read as part of the block's text.
+                    var start = LineStart(entry.Key.Start.Offset);
+                    var end = LineEndAfter(End(entry));
+                    if (BlankLineEnd(end) is { } blankEnd && TopLevelAt(blankEnd))
+                    {
+                        end = blankEnd;
+                    }
+
+                    Remove(start, end);
+                    return;
+                }
+
+                RemoveEntry(block, entry);
+                return;
+            }
+
+            if (before.Mode == now.Mode && !now.IsInherit && entry?.Value is YamlMapping auth
+                && auth["type"] is YamlScalar type && type.AsBrunoString() == now.Mode)
+            {
+                var previous = new List<string> { "type" };
+                var old = CollectionAuthModes.Fields(before);
+                var fields = CollectionAuthModes.Fields(now);
+                for (var i = 0; i < fields.Count; i++)
+                {
+                    var (key, value) = fields[i];
+                    if (old[i].Value != value)
+                    {
+                        if (key == "placement")
+                        {
+                            if (OpenCollectionWriter.YamlPlacement(value) is { } placement)
+                            {
+                                SetRaw(auth, key, placement, after: [.. Enumerable.Reverse(previous)]);
+                            }
+                            else if (auth.Find(key) is { } placementEntry)
+                            {
+                                RemoveEntry(auth, placementEntry);
+                            }
+                        }
+                        else
+                        {
+                            SetScalar(auth, key, value, after: [.. Enumerable.Reverse(previous)]);
+                        }
+                    }
+
+                    previous.Add(key);
+                }
+
+                return;
+            }
+
+            var written = new StringBuilder();
+            OpenCollectionWriter.AppendAuth(written, Indent(block), now);
+            var text = written.ToString();
+            var flow = FlowAuth(now);
+            if (entry is null && !block.IsFlow && preceding is not null && EndsInKeptBlankLines(preceding.Value))
+            {
+                // A |+ block's trailing blank lines are its text: the entry goes after them, and the
+                // next top-level key gets the blank line Bruno puts before it.
+                var at = LineEndAfter(End(preceding));
+                while (BlankLineEnd(at) is { } blankEnd)
+                {
+                    at = blankEnd;
+                }
+
+                Insert(at, at == source.Length && !EndsWithLineBreak() ? "\n" + text.TrimEnd('\n') : text + (TopLevelAt(at) ? "\n" : ""));
+            }
+            else if (entry is null)
+            {
+                InsertEntry(block, "auth", text[(text.IndexOf(':', StringComparison.Ordinal) + 1)..].TrimEnd('\n'), flow, after: AuthAfter);
+            }
+            else if (block.IsFlow)
+            {
+                Replace(entry.Value.Start.Offset, entry.Value.EndOffset - entry.Value.Start.Offset, flow);
+            }
+            else
+            {
+                var start = LineStart(entry.Key.Start.Offset);
+                Replace(start, LineEndAfter(End(entry)) - start, text);
+            }
+        }
+
+        /// <summary>The keys Bruno writes before <c>auth</c>, nearest first.</summary>
+        private static readonly string[] AuthAfter = ["body", "params", "headers", "url", "method"];
+
         /// <summary>The timeout, following redirects, and the redirect ceiling, each set only when it changed, in Bruno's order.</summary>
         public void SetSettings(YamlMapping root, CollectionRequestSettings before, CollectionRequestSettings now)
         {
@@ -627,6 +738,31 @@ internal static class OpenCollectionEdits
         }
 
         private void Remove(int start, int end) => Replace(start, end - start, "");
+
+        /// <summary>Whether <paramref name="node"/> ends in a <c>|+</c> or <c>&gt;+</c> block whose text ends in blank lines.</summary>
+        private static bool EndsInKeptBlankLines(YamlNode node) => node switch
+        {
+            YamlScalar { Style: YamlScalarStyle.Literal or YamlScalarStyle.Folded } scalar => TrailingLineBreaks(scalar.Value) >= 2,
+            YamlMapping { Entries.Count: > 0 } mapping => EndsInKeptBlankLines(mapping.Entries[^1].Value),
+            YamlSequence { Items.Count: > 0 } sequence => EndsInKeptBlankLines(sequence.Items[^1]),
+            _ => false,
+        };
+
+        /// <summary>When the line at <paramref name="offset"/> is blank, where it ends, after its line break.</summary>
+        private int? BlankLineEnd(int offset)
+        {
+            var at = offset;
+            while (at < source.Length && source[at] is ' ' or '\t' or '\r')
+            {
+                at++;
+            }
+
+            return at < source.Length && source[at] == '\n' ? at + 1 : null;
+        }
+
+        /// <summary>Whether a top-level key starts at <paramref name="offset"/>.</summary>
+        private bool TopLevelAt(int offset) =>
+            offset < source.Length && source[offset] is not (' ' or '\t' or '#' or '\r' or '\n') && !source.AsSpan(offset).StartsWith("...");
 
         private static int End(YamlEntry entry) => Math.Max(entry.Value.EndOffset, entry.Key.EndOffset);
 
@@ -717,6 +853,21 @@ internal static class OpenCollectionEdits
         CollectionBodyKind.File => $"{{ type: file, data: [{string.Join(", ", body.Files.Select(f => $"{{ filePath: {FlowString(f.FilePath)}, contentType: {FlowString(f.ContentType)}, selected: {(f.Selected ? "true" : "false")} }}"))}] }}",
         _ => $"{{ type: {BodyType(body.Kind)}, data: {FlowString(body.Data)} }}",
     };
+
+    private static string FlowAuth(CollectionAuth auth)
+    {
+        if (auth.IsInherit)
+        {
+            return "inherit";
+        }
+
+        var fields = CollectionAuthModes.Fields(auth)
+            .Select(f => f.Key == "placement"
+                ? OpenCollectionWriter.YamlPlacement(f.Value) is { } placement ? $"placement: {placement}" : null
+                : $"{f.Key}: {FlowString(f.Value)}")
+            .OfType<string>();
+        return $"{{ type: {auth.Mode}{string.Concat(fields.Select(f => ", " + f))} }}";
+    }
 
     private static string BodyType(CollectionBodyKind kind) => kind switch
     {
