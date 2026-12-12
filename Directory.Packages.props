@@ -36,7 +36,7 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <!-- 3.2.x, not 4.x: Avalonia.Headless.XUnit 12.2.1 is built against xunit.v3 3.2.2 (decision 22). -->
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
     <PackageVersion Include="Avalonia.Headless.XUnit" Version="12.2.1" />
     <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
   </ItemGroup>
