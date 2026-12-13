@@ -192,7 +192,7 @@ public sealed class OAuth2Tests(ServerFixture fixture)
         Assert.True(run.ExitCode == 0, run.ToString());
         Assert.DoesNotContain("Authorization", run.Stdout, StringComparison.Ordinal);
         Assert.Equal(0, endpoint.Count);
-        Assert.Equal($"inu: warning: its OAuth 2.0 auth doesn't fetch a token (autoFetchToken is off) and INU keeps none for {endpoint.Url}, so it's sent without one, as Bruno sends it. INU fetches a token only when autoFetchToken is on.\n", run.Stderr);
+        Assert.Equal($"inu: warning: its OAuth 2.0 auth doesn't fetch a token (autoFetchToken is off) and INU keeps none for {endpoint.Url}, so it's sent without one, as Bruno sends it. Get a token on the request's Auth tab in INU's window, or turn autoFetchToken on in Bruno or the file.\n", run.Stderr);
     }
 
     [Fact]

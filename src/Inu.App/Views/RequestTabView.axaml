@@ -183,6 +183,21 @@
             <TextBlock x:Name="InheritedAuthText" Text="{Binding InheritedAuth}" IsVisible="{Binding ShowsInheritedAuth}" TextWrapping="Wrap" Opacity="0.8" />
             <TextBlock Text="No auth is sent with this request." IsVisible="{Binding ShowsNoAuth}" Opacity="0.6" />
             <TextBlock x:Name="KeptAuthText" Classes="notice" Text="{Binding KeptAuthDescription}" IsVisible="{Binding ShowsKeptAuth}" />
+            <!-- Decision 136: the OAuth 2.0 token INU keeps for this auth, never its value; got anew or forgotten here. -->
+            <StackPanel x:Name="OAuth2TokenPanel" Spacing="6" IsVisible="{Binding ShowsOAuth2Token}">
+              <TextBlock Text="OAuth 2.0 token" FontWeight="SemiBold" />
+              <TextBlock x:Name="TokenStatusText" Text="{Binding TokenStatus}" TextWrapping="Wrap" Opacity="0.8" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="GetTokenButton" Content="Get access token" Command="{Binding GetTokenCommand}" IsVisible="{Binding IsNotGettingToken}"
+                        ToolTip.Tip="Ask the token endpoint for a new token now, and keep it for the sends that follow" />
+                <Button x:Name="CancelGetTokenButton" Content="Cancel" Command="{Binding GetTokenCancelCommand}" IsVisible="{Binding IsGettingToken}" />
+                <Button x:Name="ForgetTokenButton" Content="Forget token" Command="{Binding ForgetTokenCommand}"
+                        ToolTip.Tip="Drop the token INU keeps, here and for inu run, so the next send asks for one" />
+              </StackPanel>
+              <Border Classes="error" IsVisible="{Binding HasTokenMessage}">
+                <TextBlock x:Name="TokenMessageText" Classes="notice" Text="{Binding TokenMessage}" />
+              </Border>
+            </StackPanel>
             <Grid IsVisible="{Binding ShowsBasicAuth}" ColumnDefinitions="90,*" RowDefinitions="Auto,Auto" RowSpacing="6">
               <TextBlock Text="Username" VerticalAlignment="Center" />
               <TextBox x:Name="AuthUsernameBox" Grid.Column="1" Text="{Binding AuthUsername}" FontFamily="{StaticResource MonoFont}"

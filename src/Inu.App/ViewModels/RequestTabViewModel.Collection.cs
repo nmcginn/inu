@@ -179,6 +179,8 @@ public sealed partial class RequestTabViewModel
         {
             Notes = prepared.Notes.Count == 0 ? null : string.Join("\n", prepared.Notes);
             VariableMarks = prepared.UndefinedReferences;
+            // Another environment may fill the token URL, client, or scope in differently.
+            await ShowTokenAsync(prepared.OAuth2).ConfigureAwait(true);
         }
 
         if (file.Request is { } opened)
@@ -357,6 +359,7 @@ public sealed partial class RequestTabViewModel
                 : HttpBodyKinds;
         SelectedBodyKind = BodyKinds.FirstOrDefault(k => k.Kind == request.Body.Kind) ?? BodyKinds[0];
         ShowFileAuth(collection, request, fields: true);
+        UiWork.Start(() => ShowTokenAsync(prepared.OAuth2));
 
         Params.CollectionChanged += (_, e) =>
         {
@@ -738,6 +741,8 @@ public sealed partial class RequestTabViewModel
         CollectionTaken();
         FollowEdits();
         UiWork.Start(RefreshEnvironmentsAsync);
+        // What the file now holds was prepared already; preparing it again would only make garbage.
+        UiWork.Start(() => ShowTokenAsync(prepared.OAuth2));
     }
 
     private void TakeNameAndNotes(CollectionRequest request, PreparedRequest prepared)

@@ -70,9 +70,10 @@ src/
       OAuth2ClientCredentials.cs  # the grant filled in (token URL, client, scope, where the token goes), the
                             #     token cache's key, and a token as kept
       OAuth2Tokens.cs       #     a kept token, a refresh, or a new one, through the engine with the request's
-                            #     proxy and -k; the token and refresh requests as Bruno builds them; failures as values
-      OAuth2TokenStore.cs   #     IOAuth2TokenCache, and the `oauth2_tokens` table in the history database beside
-                            #     settings; OAuth2TokenCaches (none, and read-only for INU_NO_HISTORY)
+                            #     proxy and -k; the token and refresh requests as Bruno builds them; failures as values;
+                            #     FetchAsync, a new token on request, and Describe, what's kept in words (decision 136)
+      OAuth2TokenStore.cs   #     IOAuth2TokenCache (get, save, forget), and the `oauth2_tokens` table in the history
+                            #     database beside settings; OAuth2TokenCaches (none, and read-only for INU_NO_HISTORY)
       QueryStrings.cs       #     qs.stringify's form body, and URLSearchParams.append on a URL kept as written
       OAuth2Profile.cs      #     a named client-credentials client kept in INU (decision 132), as the grant it asks
                             #     with; OAuth2Profiles: finding one by name, the names there are, what can't be kept
@@ -225,6 +226,7 @@ src/
                               # whether closing it loses edits, and its Save's content, built off the UI thread (129)
       RequestTabViewModel.Auth.cs # a collection tab's Auth (decision 135): the mode, its fields, an API key's placement,
                               # what inherit gets; another mode starts empty, the file's own comes back as written
+                              # the OAuth 2.0 token kept for its own or inherited auth, got anew or forgotten (136)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
