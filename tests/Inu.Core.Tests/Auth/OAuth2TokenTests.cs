@@ -245,7 +245,7 @@ public sealed class OAuth2TokenTests(ServerFixture fixture)
         Assert.False(second.Succeeded);
         Assert.Null(second.Token);
         Assert.Equal(
-            $"Refreshing the OAuth 2.0 token from {endpoint.Url} failed: it answered 401 Unauthorized (invalid_grant: Token is not active). Check the client id, client secret, and scope its auth sends. Its auth doesn't fetch a new token when the old one has expired (autoFetchToken is off), so the request wasn't sent. Turn it on in Bruno or the file.",
+            $"Refreshing the OAuth 2.0 token from {endpoint.Url} failed: it answered 401 Unauthorized (invalid_grant: Token is not active). Check the client id, client secret, and scope its auth sends. Its auth doesn't fetch a new token when the old one has expired (autoFetchToken is off), so the request wasn't sent. Get a new token on the request's Auth tab in INU's window, or turn autoFetchToken on in Bruno or the file.",
             second.Error);
         Assert.Equal(2, endpoint.Count);
     }
@@ -265,9 +265,9 @@ public sealed class OAuth2TokenTests(ServerFixture fixture)
 
         Assert.Equal((null, OAuth2TokenSource.None), (none.Token, none.Source));
         Assert.True(none.Succeeded);
-        Assert.Equal([$"its OAuth 2.0 auth doesn't fetch a token (autoFetchToken is off) and INU keeps none for {endpoint.Url}, so it's sent without one, as Bruno sends it. INU fetches a token only when autoFetchToken is on."], none.Warnings);
+        Assert.Equal([$"its OAuth 2.0 auth doesn't fetch a token (autoFetchToken is off) and INU keeps none for {endpoint.Url}, so it's sent without one, as Bruno sends it. Get a token on the request's Auth tab in INU's window, or turn autoFetchToken on in Bruno or the file."], none.Warnings);
         Assert.Equal(("tok-1", OAuth2TokenSource.KeptExpired), (expired.Token, expired.Source));
-        Assert.Equal([$"the OAuth 2.0 token INU keeps for {endpoint.Url} expired at 2026-12-11 10:00:00Z, and its auth doesn't fetch a new one (autoFetchToken is off), so it's sent with the expired token, as Bruno sends it."], expired.Warnings);
+        Assert.Equal([$"the OAuth 2.0 token INU keeps for {endpoint.Url} expired at 2026-12-11 10:00:00Z, and its auth doesn't fetch a new one (autoFetchToken is off), so it's sent with the expired token, as Bruno sends it. Get a new token on the request's Auth tab in INU's window."], expired.Warnings);
         Assert.Equal(1, endpoint.Count);
     }
 
@@ -407,6 +407,133 @@ public sealed class OAuth2TokenTests(ServerFixture fixture)
         Assert.DoesNotContain("\"t\"", saved, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Getting_a_token_asks_anew_whatever_is_kept_and_whatever_autoFetchToken_says_and_keeps_it()
+    {
+        var endpoint = new FakeTokenEndpoint(Server);
+        var auth = Auth(endpoint.Url) with { AutoFetchToken = false };
+        var cache = new MemoryCache();
+        var now = DateTimeOffset.UtcNow;
+        cache.Saved[auth.Key] = new OAuth2Token("still-good", "ref", now, now.AddHours(1));
+
+        using var result = await OAuth2Tokens.FetchAsync(auth, Send.Engine(), SendOptions.Default, cache, TimeProvider.System, Token);
+
+        Assert.Equal(("tok-1", OAuth2TokenSource.Fetched, true), (result.Token, result.Source, result.Succeeded));
+        Assert.StartsWith("grant_type=client_credentials&", Body(endpoint.Requests.Single()), StringComparison.Ordinal);
+        Assert.Equal("tok-1", cache.Saved[auth.Key].AccessToken);
+        Assert.Null(cache.Saved[auth.Key].RefreshToken);
+        Assert.Empty(result.Warnings);
+    }
+
+    [Fact]
+    public async Task Getting_a_token_the_endpoint_refuses_says_what_it_answered_and_leaves_the_kept_one()
+    {
+        var endpoint = new FakeTokenEndpoint(Server) { Answer = _ => (401, "{\"error\":\"invalid_client\"}") };
+        var auth = Auth(endpoint.Url);
+        var cache = new MemoryCache();
+        var kept = new OAuth2Token("kept", null, DateTimeOffset.UtcNow, null);
+        cache.Saved[auth.Key] = kept;
+
+        using var result = await OAuth2Tokens.FetchAsync(auth, Send.Engine(), SendOptions.Default, cache, TimeProvider.System, Token);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal($"Getting an OAuth 2.0 token from {endpoint.Url} failed: it answered 401 Unauthorized (invalid_client). Check the client id, client secret, and scope its auth sends.", result.Error);
+        Assert.DoesNotContain("s3cr", result.Error, StringComparison.Ordinal);
+        Assert.Same(kept, cache.Saved[auth.Key]);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_token_being_got_is_cancelled_not_a_failure()
+    {
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        cancel.CancelAfter(TimeSpan.FromMilliseconds(200));
+
+        using var result = await OAuth2Tokens.FetchAsync(Auth(Server.Url("/never")), Send.Engine(), SendOptions.Default, new MemoryCache(), TimeProvider.System, cancel.Token);
+
+        Assert.True(result.Cancelled);
+        Assert.Null(result.Error);
+    }
+
+    [Fact]
+    public async Task The_database_forgets_one_token_and_forgetting_where_none_is_kept_makes_nothing()
+    {
+        var directory = NewDirectory();
+        var options = new Inu.Core.History.HistoryStoreOptions { Directory = directory };
+        var store = new OAuth2TokenStore(options, TimeProvider.System);
+        var a = new OAuth2TokenKey("http://auth.test/t", "a", "");
+        var b = new OAuth2TokenKey("http://auth.test/t", "b", "");
+
+        Assert.Null(await store.ForgetAsync(a, Token));
+        Assert.False(Directory.Exists(directory));
+
+        Assert.Null(await store.SaveAsync(a, new OAuth2Token("ta", null, DateTimeOffset.UtcNow, null), Token));
+        Assert.Null(await store.SaveAsync(b, new OAuth2Token("tb", null, DateTimeOffset.UtcNow, null), Token));
+        Assert.Null(await store.ForgetAsync(a, Token));
+        Assert.Null(await store.ForgetAsync(a, Token));
+
+        var again = new OAuth2TokenStore(options, TimeProvider.System);
+        Assert.Null((await again.GetAsync(a, Token)).Token);
+        Assert.Equal("tb", (await again.GetAsync(b, Token)).Token!.AccessToken);
+    }
+
+    [Fact]
+    public async Task Forgetting_in_a_database_that_isn_t_one_is_a_message_not_an_exception()
+    {
+        var directory = Directory.CreateDirectory(NewDirectory()).FullName;
+        var options = new Inu.Core.History.HistoryStoreOptions { Directory = directory };
+        var store = new OAuth2TokenStore(options, TimeProvider.System);
+        await File.WriteAllTextAsync(store.DatabasePath, new string('x', 4096), Token);
+
+        var forgot = await store.ForgetAsync(new OAuth2TokenKey("u", "c", ""), Token);
+
+        Assert.NotNull(forgot);
+        Assert.StartsWith($"couldn't forget the OAuth 2.0 token kept in '{store.DatabasePath}': ", forgot, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string, bool, bool, string> Descriptions => new()
+    {
+        { "none", true, false, "INU keeps no token for this auth. The next send asks for one." },
+        { "none", false, false, "INU keeps no token for this auth, and the auth doesn't fetch one (autoFetchToken is off), so it's sent without one until you get one here." },
+        { "good", true, false, "INU keeps a token for this auth, got 2026-12-13 10:00:00. It expires at 2026-12-13 11:00:00. It came with a refresh token." },
+        { "forever", true, false, "INU keeps a token for this auth, got 2026-12-13 10:00:00. It doesn't expire: the token endpoint gave no expires_in." },
+        { "expired", true, true, "INU keeps a token for this auth, got 2026-12-13 10:00:00, which expired at 2026-12-13 11:00:00. The next send refreshes it with its refresh token." },
+        { "expired", true, false, "INU keeps a token for this auth, got 2026-12-13 10:00:00, which expired at 2026-12-13 11:00:00. The next send asks for a new one." },
+        { "expired", false, false, "INU keeps a token for this auth, got 2026-12-13 10:00:00, which expired at 2026-12-13 11:00:00. The auth doesn't fetch a new one (autoFetchToken is off), so it's sent as it is until you get a new one here." },
+        { "expired-no-refresh", true, true, "INU keeps a token for this auth, got 2026-12-13 10:00:00, which expired at 2026-12-13 11:00:00. The next send asks for a new one." },
+    };
+
+    [Theory]
+    [MemberData(nameof(Descriptions))]
+    public void What_is_kept_is_said_with_when_it_expires_and_what_the_next_send_does_never_the_token(string kept, bool autoFetch, bool autoRefresh, string said)
+    {
+        var got = new DateTimeOffset(2026, 12, 13, 10, 0, 0, TimeSpan.Zero);
+        var token = kept switch
+        {
+            "good" => new OAuth2Token("secret-token", "secret-refresh", got, got.AddHours(1)),
+            "forever" => new OAuth2Token("secret-token", null, got, null),
+            "expired" => new OAuth2Token("secret-token", "secret-refresh", got, got.AddHours(1)),
+            "expired-no-refresh" => new OAuth2Token("secret-token", null, got, got.AddHours(1)),
+            _ => null,
+        };
+        var now = kept.StartsWith("expired", StringComparison.Ordinal) ? got.AddHours(2) : got.AddMinutes(5);
+
+        var text = OAuth2Tokens.Describe(token, Auth("http://auth.test/t") with { AutoFetchToken = autoFetch, AutoRefreshToken = autoRefresh }, now, TimeZoneInfo.Utc);
+
+        Assert.Equal(said, text);
+        Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Times_are_said_in_the_local_time_zone()
+    {
+        var got = new DateTimeOffset(2026, 12, 13, 10, 0, 0, TimeSpan.Zero);
+        var tokyo = TimeZoneInfo.CreateCustomTimeZone("Test+9", TimeSpan.FromHours(9), "Test+9", "Test+9");
+
+        var text = OAuth2Tokens.Describe(new OAuth2Token("t", null, got, got.AddHours(1)), Auth("http://auth.test/t"), got, tokyo);
+
+        Assert.Equal("INU keeps a token for this auth, got 2026-12-13 19:00:00. It expires at 2026-12-13 20:00:00.", text);
+    }
+
     /// <summary>A cache in memory: what was saved, and an error to give instead when a test wants one.</summary>
     private sealed class MemoryCache : IOAuth2TokenCache
     {
@@ -425,6 +552,12 @@ public sealed class OAuth2TokenTests(ServerFixture fixture)
             }
 
             return Task.FromResult(SaveError);
+        }
+
+        public Task<string?> ForgetAsync(OAuth2TokenKey key, CancellationToken cancellationToken)
+        {
+            Saved.TryRemove(key, out _);
+            return Task.FromResult<string?>(null);
         }
     }
 }

@@ -612,6 +612,8 @@ public sealed partial class RequestTabViewModel : ObservableObject
             Notes = string.Join("\n", Notes is null ? warnings : warnings.Prepend(Notes));
         }
 
+        // What's kept may have changed: a token got, refreshed, or kept for the first time.
+        UiWork.Start(() => ShowTokenAsync(oauth));
         if (token.Cancelled)
         {
             return null;

@@ -697,6 +697,81 @@ public sealed class UiStallTests(ServerFixture fixture)
         return (unchanged, changed);
     }
 
+    /// <summary>
+    /// M11e (decision 136): a collection tab's Auth reads the token INU keeps, gets a new one from an
+    /// endpoint that takes its time, and forgets it, and choosing another auth and back prepares the
+    /// request again; all of it off the UI thread.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Getting_and_forgetting_an_OAuth2_token_in_a_collection_tab_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var path = $"/stall-token/{Guid.NewGuid():N}";
+        var asked = 0;
+        fixture.Server.Route(path, async context =>
+        {
+            // An authorization server that thinks for a while, so the wait is the tab's, not the server's.
+            await Task.Delay(300, context.RequestAborted);
+            var body = Encoding.UTF8.GetBytes(FakeTokenEndpoint.Token($"tok-{Interlocked.Increment(ref asked)}", expiresIn: 3600, refreshToken: "ref"));
+            context.Response.ContentType = "application/json";
+            context.Response.ContentLength = body.Length;
+            await context.Response.Body.WriteAsync(body, context.RequestAborted);
+        });
+        var directory = NewDirectory();
+        Directory.CreateDirectory(Path.Combine(directory, "users"));
+        await File.WriteAllTextAsync(Path.Combine(directory, "opencollection.yml"), "opencollection: 1.0.0\n\ninfo:\n  name: Shop\n", Token);
+        await File.WriteAllTextAsync(Path.Combine(directory, "users", "folder.yml"), $"info:\n  name: Users\n  type: folder\n\nrequest:\n  auth:\n    type: oauth2\n    flow: client_credentials\n    accessTokenUrl: \"{fixture.Server.Url(path)}\"\n    credentials:\n      clientId: shop\n      clientSecret: s3cr3t\n    tokenConfig:\n      placement:\n        header: Bearer\n", Token);
+        await File.WriteAllTextAsync(Path.Combine(directory, "users", "get.yml"), $"info:\n  name: Get user\n  type: http\n  seq: 1\n\nhttp:\n  method: GET\n  url: \"{fixture.Server.Url("/echo")}\"\n  auth: inherit\n", Token);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warmed = await CollectionWindowAsync())
+        {
+            await TokenStepsAsync(warmed, directory, probe: null);
+        }
+
+        await using var shown = await CollectionWindowAsync();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var tab = await TokenStepsAsync(shown, directory, probe);
+        probe.Dispose();
+
+        Assert.Null(tab.TokenMessage);
+        Assert.Contains("\r\nAuthorization: Bearer tok-", Encoding.UTF8.GetString(tab.Response!.Snapshot.Body.ReadAll().Span), StringComparison.Ordinal);
+        Report("OAuth 2.0 token: read, got from a 300 ms endpoint, sent, forgotten, auth changed and back", probe);
+        Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    private static async Task<RequestTabViewModel> TokenStepsAsync(CollectionWindow shown, string directory, DispatcherStallProbe? probe)
+    {
+        var (vm, window) = shown;
+        await vm.Collections.OpenAsync(directory, save: false);
+        vm.Collections.Toggle(vm.Collections.Rows.Single(r => r.Name == "Users"));
+        probe?.Mark("open the request, and read the token kept for its auth");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(vm.Collections.Rows.Single(r => r.Name == "Get user"));
+        var tab = vm.SelectedTab!;
+        await SettleAsync();
+        window.Named<TabItem>("AuthTab").IsSelected = true;
+        await WaitUntilAsync(() => tab.TokenStatus is not null, because: "the token's status");
+        await SettleAsync();
+        probe?.Mark("get a token (the endpoint takes 300 ms)");
+        await tab.GetTokenCommand.ExecuteAsync(null);
+        await SettleAsync();
+        probe?.Mark("send with it");
+        await tab.SendCommand.ExecuteAsync(null);
+        await SettleAsync();
+        probe?.Mark("forget it");
+        await tab.ForgetTokenCommand.ExecuteAsync(null);
+        await SettleAsync();
+        probe?.Mark("choose Bearer Token, then inherit again (prepared again)");
+        tab.SelectedAuthMode = tab.AuthModes.Single(m => m.Mode == "bearer");
+        await SettleAsync();
+        tab.SelectedAuthMode = tab.AuthModes.Single(m => m.Mode == "inherit");
+        await WaitUntilAsync(() => tab.ShowsOAuth2Token, because: "inherit's token to show again");
+        await SettleAsync();
+        probe?.Mark("done");
+        return tab;
+    }
+
     private sealed record CollectionWindow(MainWindowViewModel Vm, MainWindow Window) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()

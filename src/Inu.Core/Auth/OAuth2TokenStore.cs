@@ -14,6 +14,9 @@ public interface IOAuth2TokenCache
 
     /// <summary>Keeps <paramref name="token"/> in place of any under <paramref name="key"/>. Returns why it couldn't, or <c>null</c>.</summary>
     Task<string?> SaveAsync(OAuth2TokenKey key, OAuth2Token token, CancellationToken cancellationToken);
+
+    /// <summary>Drops the token kept under <paramref name="key"/>, if any, so the next send asks again. Returns why it couldn't, or <c>null</c>.</summary>
+    Task<string?> ForgetAsync(OAuth2TokenKey key, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -73,9 +76,7 @@ public sealed class OAuth2TokenStore : IOAuth2TokenCache
                 return new OAuth2CacheRead(null, null);
             }
 
-            await using var exists = connection.CreateCommand();
-            exists.CommandText = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'oauth2_tokens'";
-            if ((long)(await exists.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))! == 0)
+            if (!await HasTableAsync(connection, cancellationToken).ConfigureAwait(false))
             {
                 return new OAuth2CacheRead(null, null);
             }
@@ -138,6 +139,37 @@ public sealed class OAuth2TokenStore : IOAuth2TokenCache
         }
     }
 
+    public async Task<string?> ForgetAsync(OAuth2TokenKey key, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The read connection can write, and never makes a database or a table that isn't there:
+            // with neither, nothing is kept, so there's nothing to forget.
+            await using var connection = await _history.OpenForReadAsync(cancellationToken).ConfigureAwait(false);
+            if (connection is null || !await HasTableAsync(connection, cancellationToken).ConfigureAwait(false))
+            {
+                return null;
+            }
+
+            await using var delete = connection.CreateCommand();
+            delete.CommandText = "DELETE FROM oauth2_tokens WHERE token_url = $url AND client_id = $client AND scope = $scope";
+            AddKey(delete, key);
+            await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception e) when (HistoryStore.IsStoreFailure(e))
+        {
+            return $"couldn't forget the OAuth 2.0 token kept in '{DatabasePath}': {_history.Describe(e)}";
+        }
+    }
+
+    private static async Task<bool> HasTableAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var exists = connection.CreateCommand();
+        exists.CommandText = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'oauth2_tokens'";
+        return (long)(await exists.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))! > 0;
+    }
+
     private static void AddKey(SqliteCommand command, OAuth2TokenKey key)
     {
         command.Parameters.AddWithValue("$url", key.TokenUrl);
@@ -173,5 +205,7 @@ public static class OAuth2TokenCaches
             inner?.GetAsync(key, cancellationToken) ?? Task.FromResult(new OAuth2CacheRead(null, null));
 
         public Task<string?> SaveAsync(OAuth2TokenKey key, OAuth2Token token, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+        public Task<string?> ForgetAsync(OAuth2TokenKey key, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 }

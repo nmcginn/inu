@@ -96,13 +96,7 @@ public static class OAuth2Tokens
 
         var warnings = new List<string>();
         var exchanges = new List<OAuth2Exchange>();
-        var options = requestOptions with
-        {
-            FollowRedirects = false,
-            KeepMethodOnRedirect = false,
-            DecodeContent = true,
-            DefaultHeaderNames = new HashSet<string>(["Host", "User-Agent", "Content-Length"], StringComparer.OrdinalIgnoreCase),
-        };
+        var options = TokenOptions(requestOptions);
         OAuth2TokenResult Done(OAuth2TokenSource source, string? token) =>
             new() { Token = token, Source = source, Exchanges = exchanges, Warnings = warnings };
         OAuth2TokenResult Failed(string? error, bool cancelled = false) =>
@@ -151,7 +145,7 @@ public static class OAuth2Tokens
 
                 if (!auth.AutoFetchToken)
                 {
-                    return Failed($"{refreshed.Error} Its auth doesn't fetch a new token when the old one has expired (autoFetchToken is off), so the request wasn't sent. Turn it on{In(auth)}.");
+                    return Failed($"{refreshed.Error} Its auth doesn't fetch a new token when the old one has expired (autoFetchToken is off), so the request wasn't sent. Get a new token on the request's Auth tab in INU's window, or turn autoFetchToken on{In(auth)}.");
                 }
 
                 warnings.Add($"{refreshed.Error} INU asked for a new token instead.");
@@ -159,31 +153,114 @@ public static class OAuth2Tokens
             else if (!auth.AutoFetchToken)
             {
                 warnings.Add(
-                    $"the OAuth 2.0 token INU keeps for {auth.TokenUrl} expired at {kept.ExpiresAt!.Value.ToString("u", CultureInfo.InvariantCulture)}, and its auth doesn't fetch a new one (autoFetchToken is off), so it's sent with the expired token, as Bruno sends it.");
+                    $"the OAuth 2.0 token INU keeps for {auth.TokenUrl} expired at {kept.ExpiresAt!.Value.ToString("u", CultureInfo.InvariantCulture)}, and its auth doesn't fetch a new one (autoFetchToken is off), so it's sent with the expired token, as Bruno sends it. Get a new token on the request's Auth tab in INU's window.");
                 return Done(OAuth2TokenSource.KeptExpired, kept.AccessToken);
             }
         }
         else if (!auth.AutoFetchToken)
         {
             warnings.Add(
-                $"its OAuth 2.0 auth doesn't fetch a token (autoFetchToken is off) and INU keeps none for {auth.TokenUrl}, so it's sent without one, as Bruno sends it. INU fetches a token only when autoFetchToken is on.");
+                $"its OAuth 2.0 auth doesn't fetch a token (autoFetchToken is off) and INU keeps none for {auth.TokenUrl}, so it's sent without one, as Bruno sends it. Get a token on the request's Auth tab in INU's window, or turn autoFetchToken on{In(auth)}.");
             return Done(OAuth2TokenSource.None, null);
         }
 
+        return await FetchAsync(auth, engine, options, cache, time, " The request wasn't sent.", exchanges, warnings, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A new token for <paramref name="auth"/>, asked for with the client's credentials whatever the
+    /// cache keeps and whatever <c>autoFetchToken</c> says, and kept in place of any kept token: Bruno's
+    /// app's Get Access Token, which INU's window offers on a collection tab's Auth (decision 136).
+    /// The token request goes as <see cref="GetAsync"/> sends it; a failure says what the endpoint said.
+    /// </summary>
+    public static Task<OAuth2TokenResult> FetchAsync(
+        OAuth2ClientCredentials auth,
+        RequestEngine engine,
+        SendOptions requestOptions,
+        IOAuth2TokenCache cache,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(auth);
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(requestOptions);
+        ArgumentNullException.ThrowIfNull(cache);
+        ArgumentNullException.ThrowIfNull(time);
+        return FetchAsync(auth, engine, TokenOptions(requestOptions), cache, time, "", [], [], cancellationToken);
+    }
+
+    private static async Task<OAuth2TokenResult> FetchAsync(
+        OAuth2ClientCredentials auth,
+        RequestEngine engine,
+        SendOptions options,
+        IOAuth2TokenCache cache,
+        TimeProvider time,
+        string failedSuffix,
+        List<OAuth2Exchange> exchanges,
+        List<string> warnings,
+        CancellationToken cancellationToken)
+    {
         var fetched = await AskAsync(engine, TokenRequest(auth), options, "asking for a token", auth.TokenUrl, In(auth), exchanges, cancellationToken).ConfigureAwait(false);
         if (fetched.Cancelled)
         {
-            return Failed(null, cancelled: true);
+            return new() { Cancelled = true, Exchanges = exchanges, Warnings = warnings };
         }
 
         if (fetched.Answer is not { } given)
         {
-            return Failed($"{fetched.Error} The request wasn't sent.");
+            return new() { Error = fetched.Error + failedSuffix, Exchanges = exchanges, Warnings = warnings };
         }
 
         var obtained = Token(given, time);
         await KeepAsync(cache, auth.Key, obtained, warnings).ConfigureAwait(false);
-        return Done(OAuth2TokenSource.Fetched, obtained.AccessToken);
+        return new() { Token = obtained.AccessToken, Source = OAuth2TokenSource.Fetched, Exchanges = exchanges, Warnings = warnings };
+    }
+
+    /// <summary>The request's proxy, <c>-k</c>, and timeout, and nothing else of its options: a token request follows no redirect and adds only Host, User-Agent, and Content-Length.</summary>
+    private static SendOptions TokenOptions(SendOptions requestOptions) => requestOptions with
+    {
+        FollowRedirects = false,
+        KeepMethodOnRedirect = false,
+        DecodeContent = true,
+        DefaultHeaderNames = new HashSet<string>(["Host", "User-Agent", "Content-Length"], StringComparer.OrdinalIgnoreCase),
+    };
+
+    /// <summary>
+    /// What INU keeps for <paramref name="auth"/>, for a collection tab (decision 136): whether a token
+    /// is kept, when it was got and when it expires, in <paramref name="zone"/>'s time, and what the
+    /// next send does with it. Never the token itself.
+    /// </summary>
+    public static string Describe(OAuth2Token? kept, OAuth2ClientCredentials auth, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(auth);
+        ArgumentNullException.ThrowIfNull(zone);
+        string At(DateTimeOffset when) => TimeZoneInfo.ConvertTime(when, zone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+
+        if (kept is null)
+        {
+            return auth.AutoFetchToken
+                ? "INU keeps no token for this auth. The next send asks for one."
+                : "INU keeps no token for this auth, and the auth doesn't fetch one (autoFetchToken is off), so it's sent without one until you get one here.";
+        }
+
+        var got = $"got {At(kept.ObtainedAt)}";
+        var refresh = kept.RefreshToken is null ? "" : " It came with a refresh token.";
+        if (kept.ExpiresAt is not { } expires)
+        {
+            return $"INU keeps a token for this auth, {got}. It doesn't expire: the token endpoint gave no expires_in.{refresh}";
+        }
+
+        if (!kept.IsExpiredAt(now))
+        {
+            return $"INU keeps a token for this auth, {got}. It expires at {At(expires)}.{refresh}";
+        }
+
+        var next = auth.AutoRefreshToken && kept.RefreshToken is not null
+            ? "The next send refreshes it with its refresh token."
+            : auth.AutoFetchToken
+                ? "The next send asks for a new one."
+                : "The auth doesn't fetch a new one (autoFetchToken is off), so it's sent as it is until you get a new one here.";
+        return $"INU keeps a token for this auth, {got}, which expired at {At(expires)}. {next}";
     }
 
     /// <summary>" in Bruno or the file", or nothing when the caller says where.</summary>
