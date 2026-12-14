@@ -1,4 +1,4 @@
-using Inu.Cli.Send;
+using Inu.Core.Curl;
 
 namespace Inu.Cli.Tests;
 
@@ -42,8 +42,8 @@ public sealed class UnsupportedOptionTests(ServerFixture fixture)
     {
         foreach (var spec in SendOptionTable.Supported)
         {
-            Assert.DoesNotContain(spec.Long, SendOptionTable.Unsupported.Keys);
-            if (spec.Short is char c)
+            Assert.DoesNotContain(spec.LongName, SendOptionTable.Unsupported.Keys);
+            if (spec.Letter is char c)
             {
                 Assert.DoesNotContain($"-{c}", SendOptionTable.Unsupported.Keys);
             }

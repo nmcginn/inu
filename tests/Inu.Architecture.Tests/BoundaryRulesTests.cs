@@ -184,6 +184,28 @@ public sealed class BoundaryRulesTests
         Assert.Contains(core.TypeUsages, u => u.User.StartsWith(HandoffNamespace + "OpenClient", StringComparison.Ordinal) && u.Used == "System.IO.Pipes.NamedPipeClientStream");
     }
 
+    // Decision 41: curl's arguments are read in one place, so `inu send` and a curl command pasted
+    // into the window mean the same request (decision 138).
+    private const string CurlNamespace = "Inu.Core.Curl.";
+
+    private static readonly string[] CurlParserTypes = ["SendArguments", "SendOptionTable", "RequestBuilder", "ShellWords", "CurlPaste"];
+
+    [Fact]
+    public void Both_front_ends_read_curls_arguments_with_Cores_one_parser()
+    {
+        var cli = AssemblyMetadata.Load(Cli);
+        var app = AssemblyMetadata.Load(App);
+
+        Assert.Contains(cli.TypeUsages, u => u.Used == CurlNamespace + "SendArguments");
+        Assert.Contains(cli.TypeUsages, u => u.Used == CurlNamespace + "RequestBuilder");
+        Assert.Contains(app.TypeUsages, u => u.Used == CurlNamespace + "CurlPaste");
+        AssertNone(
+            cli.TypeUsages.Concat(app.TypeUsages)
+                .Select(u => u.User)
+                .Where(user => CurlParserTypes.Any(name => user.EndsWith("." + name, StringComparison.Ordinal))),
+            "A front end defines its own curl parser; read curl's arguments with Inu.Core.Curl's");
+    }
+
     private static bool IsUiAssembly(string assembly) =>
         UiAssemblyPrefixes.Any(prefix => assembly.StartsWith(prefix, StringComparison.Ordinal));
 

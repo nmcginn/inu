@@ -18,10 +18,10 @@ In this order, when they conflict:
 
 ## Architecture
 
-**`Inu.Core` is pure, and both front ends are thin shells over it.** Core holds the models, the request engine, variables, the history store, Bruno I/O, and GraphQL schema logic. It references no UI or console assembly, holds no static mutable state, and reaches the filesystem, the OS secret store, and the clock only through injected abstractions. This is what makes the hard parts (wire fidelity, history concurrency, round-tripping) testable against an in-process Kestrel server with fakes, with no window, no terminal, and no network beyond loopback.
+**`Inu.Core` is pure, and both front ends are thin shells over it.** Core holds the models, the request engine, variables, the history store, Bruno I/O, GraphQL schema logic, and the curl-subset parser. It references no UI or console assembly, holds no static mutable state, and reaches the filesystem, the OS secret store, and the clock only through injected abstractions. This is what makes the hard parts (wire fidelity, history concurrency, round-tripping) testable against an in-process Kestrel server with fakes, with no window, no terminal, and no network beyond loopback.
 
 - `src/Inu.Core/`: everything with behaviour worth testing. Depends on the BCL and AOT-clean libraries only.
-- `src/Inu.Cli/`: the `inu` console app. Argument parsing, the curl-subset parser, output formatting, exit codes. References Core only, never Avalonia.
+- `src/Inu.Cli/`: the `inu` console app. Argument parsing, output formatting, exit codes. References Core only, never Avalonia. The curl-subset parser is Core's (`Inu.Core.Curl`, decision 41), so a curl command pasted into the GUI means what it means to `inu send`.
 - `src/Inu.App/`: the Avalonia desktop app. Views and thin CommunityToolkit.Mvvm view-models over Core.
 - The CLI and the GUI never talk to each other directly. They share state through the history store; the only exception is the `inu open` named-pipe handoff, which accepts exactly one message type.
 

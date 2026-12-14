@@ -2,6 +2,7 @@ using Inu.Cli.History;
 using Inu.Cli.Send;
 using Inu.Core.Auth;
 using Inu.Core.Collections;
+using Inu.Core.Curl;
 using Inu.Core.Http;
 
 namespace Inu.Cli.Run;
@@ -77,7 +78,7 @@ internal static class RunCommand
             overrides.Add(new(value[..equals], value[(equals + 1)..]));
         }
 
-        if (!SendArguments.TryParse(rest, forRun: true, out var parsed, out var usageError))
+        if (!SendArguments.TryParse(rest, ArgumentsFor.Run, out var parsed, out var usageError))
         {
             Text.Error(host, usageError);
             return ExitCodes.UsageError;

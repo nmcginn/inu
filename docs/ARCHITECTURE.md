@@ -77,6 +77,18 @@ src/
       QueryStrings.cs       #     qs.stringify's form body, and URLSearchParams.append on a URL kept as written
       OAuth2Profile.cs      #     a named client-credentials client kept in INU (decision 132), as the grant it asks
                             #     with; OAuth2Profiles: finding one by name, the names there are, what can't be kept
+    Curl/                   #   curl's arguments, for `inu send` and a command pasted into the window (decisions 41, 138):
+      SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
+      SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name), for
+                            #     inu send, inu run, or a paste (ArgumentsFor), whose messages differ
+      RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-,
+                            #     -u and --bearer (curl's --oauth2-bearer) as Authorization (decision 131), and
+                            #     --oauth2-profile's place for its token (decision 132); @file through IFileSystem,
+                            #     @- from stdin the caller read (CurlInputs)
+      ShellWords.cs         #     a pasted command split as bash or zsh, PowerShell 7.3, or Command Prompt and the C
+                            #     runtime would split it; nothing expanded or run; where the command ends
+      CurlPaste.cs          #     pasted text -> the request inu send would build, and a note for each thing a tab
+                            #     does differently from a terminal
     GraphQL/                #   GraphQL for the query editor (PLAN §4.8, decision 137), hand-written, no dependency:
       GraphQLLexer.cs       #     the spec's tokens for an editor: never throws, reads any text, a bad token is a token
                             #     saying why; Bruno's {{variables}} as placeholders where a value goes
@@ -180,12 +192,8 @@ src/
     WindowsConsole.cs       #   a Windows console: ANSI colour on, and the code page UTF-8 while inu runs
                             #   (LibraryImport, so AllowUnsafeBlocks)
     Utf8ConsoleOutput.cs    #   switching the code page and putting it back exactly once (decisions 42, 74)
-    Send/                   #   `inu send` (decisions 32-34):
-      SendOptionTable.cs    #     the supported subset, and every refused curl option with its hint
-      SendArguments.cs      #     argv -> what each option said (bundles, attached values, refusals by name)
-      RequestBuilder.cs     #     -> RequestSpec + SendOptions: curl's defaults and order, -H forms, -d/@file/@-,
-                            #     -u and --bearer (curl's --oauth2-bearer) as Authorization (decision 131), and
-                            #     --oauth2-profile's place for its token (decision 132)
+    Send/                   #   `inu send` (decisions 32-34), over Core's Curl/ parser and builder (decision 41):
+      StdinRequest.cs       #     the current directory, the environment, and stdin for @-, read on a thread of its own
       OAuth2Step.cs         #     an OAuth 2.0 token before the request, for `inu run` and `inu send --oauth2-profile`:
                             #     the token cache, -v's trace of the token requests, exit 2 without one (133)
       SendCommand.cs        #     send through the engine, then the output rules and exit codes (shared with `inu run`); the help text
@@ -259,6 +267,9 @@ src/
       RequestFileViewModel.cs # New request, Rename, and Move in the collections sidebar (decision 95), through Core's
                               # CollectionEditor off the UI thread; the collection read again either way, the request
                               # revealed, and the window told, so a new request opens and open tabs follow a move
+      PasteCurlViewModel.cs   # "Paste curl" (decision 138): a command typed, pasted, or offered from the clipboard, a
+                              # large one kept out of the text box; read by Core's CurlPaste off the UI thread and
+                              # opened in a tab (RequestTabViewModel.FromCurlAsync), or why not, the panel left open
       UnsavedEditsViewModel.cs # "Save your edits?" (decision 129): Save (Save all), Don't save, or Cancel, closing a
                               # collection tab with unsaved edits or quitting with any
       VariablesViewModel.cs   # the Variables panel (decision 127): INU's global variables, and the chosen environment's
@@ -269,9 +280,9 @@ src/
                               # proxy as three choices and an address (decisions 98, 110), and the message when an
                               # earlier settings.json moved in; the OAuth 2.0 profiles the panel saves (decision 132)
     Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
-                            #   Save to collection, request file, Variables, OAuth 2.0 profiles, and unsaved-edits panels
-                            #   over it, SaveToCollectionView, RequestFileView, VariablesView, OAuth2ProfilesView, and
-                            #   UnsavedEditsView; the collections
+                            #   Save to collection, request file, Variables, OAuth 2.0 profiles, Paste curl, and
+                            #   unsaved-edits panels over it, SaveToCollectionView, RequestFileView, VariablesView,
+                            #   OAuth2ProfilesView, PasteCurlView, and UnsavedEditsView; the collections
                             #   list's menu and F2; a middle click closing a tab; closing the window asking first), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;
@@ -302,7 +313,9 @@ tests/
                             #   Collections/: the YAML and .bru readers and writers, every fixtures/bruno collection,
                             #   prepared requests on /echo; Auth/: the OAuth 2.0 token flow against FakeTokenEndpoint
                             #   GraphQL/: the lexer and parser (against Hot Chocolate's), validation, completion at
-                            #   fixed cursor positions, and introspection against GraphQLFixtureServer
+                            #   fixed cursor positions, and introspection against GraphQLFixtureServer;
+                            #   Curl/: pasted commands split as each shell would (bash itself checks the POSIX
+                            #   cases), and every fixtures/curl command pasted building what its argv builds
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT);
                             #   on Windows, the built inu on a real console through WindowsPseudoConsole (ConPTY):
@@ -348,7 +361,7 @@ fixtures/
 There are three layers, and only one of them has logic worth testing on its own.
 
 - **`Inu.Core`** owns behaviour: what a request is, how it goes over the wire, what came back, how it's stored, how variables resolve, how collection files are read and written. It may use the BCL and AOT-clean libraries. It may not reference Avalonia or any UI assembly, write to `System.Console`, hold static mutable state, or touch the filesystem, the OS secret store, or the clock except through abstractions passed in (`TimeProvider`, a file-system interface, an `ISecretStore`). Expected failures come back as values.
-- **`Inu.Cli`** owns the terminal: argv in, bytes out, exit code. It parses curl-style flags into a Core request, calls the engine, and formats the result under the PLAN §4.3 output rules. Its entry point takes its stdout, stderr, TTY flags, environment, and history directory as parameters so tests can run it in-process. It may not reference Avalonia.
+- **`Inu.Cli`** owns the terminal: argv in, bytes out, exit code. It hands curl-style flags to Core's curl parser and builder (decision 41), calls the engine, and formats the result under the PLAN §4.3 output rules. Its entry point takes its stdout, stderr, TTY flags, environment, and history directory as parameters so tests can run it in-process. It may not reference Avalonia.
 - **`Inu.App`** owns the window: views, view-models, dispatching. View-models call Core off the UI thread and marshal results back; they hold UI state, not behaviour.
 
 The CLI and the GUI never call each other. They meet in the history store (SQLite WAL, polled via `PRAGMA data_version`), and in exactly one other place: the `inu open` named pipe, which carries a single well-formed "open this history id" message and rejects anything else.
@@ -363,6 +376,7 @@ This boundary is load-bearing because it is what makes the first two priorities 
 - Core and the CLI each reference only the shared framework plus an explicit allow-list of packages (`Microsoft.Data.Sqlite` for Core; `Inu.Core` for the CLI). Adding a package to either list is the visible half of a `docs/DECISIONS.md` entry.
 - The CLI references no UI assembly, and the CLI and the GUI never reference each other.
 - Core touches the filesystem (`File`, `Directory`, `FileInfo`, `DirectoryInfo`, `FileSystemInfo`, `FileStream`, `RandomAccess`) only inside `PhysicalFileSystem`, read from method-body IL so lambdas and async methods count (decision 50). SQLite opening its own database file is the one exception.
+- Both front ends read curl's arguments with `Inu.Core.Curl` (the CLI's `SendArguments` and `RequestBuilder`, the window's `CurlPaste`), and neither defines a parser of its own (decisions 41, 138).
 - Only `Inu.Core.Handoff` uses `System.IO.Pipes`; neither front end does, so the `inu open` pipe stays the one direct channel between them (decision 81). On macOS and Linux the pipe is a socket file in the data directory, which .NET creates and deletes itself; the listener makes the directory through `IFileSystem`.
 
 ## Testing

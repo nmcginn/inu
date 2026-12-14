@@ -1155,6 +1155,51 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     /// <summary>
+    /// M13 (decision 138): a curl command with a 5 MB body pasted into the Paste curl panel is kept
+    /// out of its text box, read off the UI thread, and opened in a tab with the body kept as pasted.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Pasting_a_5_MB_curl_command_and_opening_it_in_a_tab_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var body = "{\"items\":[" + string.Join(",", Enumerable.Repeat("\"shiba\"", 700_000)) + "]}";
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await PasteCurlAsync($"curl '{fixture.Server.Url("/echo")}' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{body[..(body.Length / 4)]}]}}' --compressed", probe: null);
+
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > 5, because: "the probe to start");
+        await PasteCurlAsync($"curl '{fixture.Server.Url("/echo")}' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{body}' --compressed", probe);
+        probe.Dispose();
+
+        Report("pasting a 5 MB curl command and opening it in a tab", probe);
+        AssertNoStall(probe);
+    }
+
+    private static async Task PasteCurlAsync(string command, DispatcherStallProbe? probe)
+    {
+        await using var vm = new MainWindowViewModel(Services());
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
+        window.Show();
+        await SettleAsync();
+        await TopLevel.GetTopLevel(window)!.Clipboard!.SetTextAsync("not a curl command");
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control | RawInputModifiers.Shift);
+        await WaitUntilAsync(() => vm.PasteCurl is not null, because: "the panel");
+        await SettleAsync();
+        window.Named<TextBox>("PasteCurlText").Focus();
+        await TopLevel.GetTopLevel(window)!.Clipboard!.SetTextAsync(command);
+        probe?.Mark("paste");
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        await WaitUntilAsync(() => vm.PasteCurl!.HasKeptCommand, because: "the paste");
+        await SettleAsync();
+        probe?.Mark("open");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control);
+        await WaitUntilAsync(() => vm.PasteCurl is null && vm.SelectedTab!.HasKeptBody, because: "the tab");
+        probe?.Mark("opened");
+        await SettleAsync();
+        window.Close();
+    }
+
+    /// <summary>
     /// M28 (decision 128): a collection tab marks the references nothing sets as it's edited. The
     /// body editor asks only about the lines it draws, so a body at the editable limit with
     /// references on every line costs what's on screen: opening it, scrolling, typing a reference,

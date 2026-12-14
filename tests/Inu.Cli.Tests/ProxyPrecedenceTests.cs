@@ -1,4 +1,4 @@
-using Inu.Cli.Send;
+using Inu.Core.Curl;
 using Inu.Core.Http;
 
 namespace Inu.Cli.Tests;
