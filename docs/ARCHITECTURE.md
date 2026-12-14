@@ -151,7 +151,7 @@ src/
       CollectionAuthModes.cs  #   the auth modes a tab edits (none, inherit, Basic, Bearer, API key) and Bruno's names for
                             #     every mode; what each format reads back for a tab's auth (decision 135)
       NewHttpRequest.cs     #     a request to write as a new file: what a saved history entry can hold (decision 91),
-                            #     or a new request's inherited auth (decision 95)
+                            #     or a new request's inherited auth (decision 95), HTTP or GraphQL (decision 139)
       HistoryPromotion.cs   #     a history entry -> NewHttpRequest: defaults left out, and omitHeaders for those it went
                             #     without (decision 122), the body type whose bytes match (a file body for bytes that
                             #     aren't UTF-8, decision 107), secrets as {{variables}}, notes for what a collection
@@ -160,9 +160,9 @@ src/
                             #     that isn't text under the root's data/, taken back if the save fails, 107), read it
                             #     back, prepare it, and list every difference from the entry (decision 92); a name's
                             #     problems and a suggested name, for the GUI (decision 94); a name's file name (95)
-      CollectionEditor.cs   #     create, rename, move, and save a request, one file each: a file changed on disk since
-                            #     it was read, or not UTF-8, is left alone; an edit is read back before it counts, and
-                            #     a move undone if the write after it fails (decisions 95, 117)
+      CollectionEditor.cs   #     create (HTTP or GraphQL), rename, move, and save a request, one file each: a file
+                            #     changed on disk since it was read, or not UTF-8, is left alone; an edit is read back
+                            #     before it counts, and a move undone if the write after it fails (decisions 95, 117, 139)
       RequestFiles.cs       #     the format's half of writing, for the editor and saver: a new file, a name or seq
                             #     set, a tab's edits, reading back, and what the format can't hold (YAML or .bru, 121)
       RowAlignment.cs       #     the longest run of rows that read the same, for both formats' edits in place (117)
@@ -264,9 +264,10 @@ src/
       SaveToCollectionViewModel.cs # "Save to collection" (decision 94): a history entry into a folder of an open
                               # collection through Core's CollectionSaver; the entry read, compared with the tab's
                               # editor, and the file written off the UI thread; the new request revealed in the sidebar
-      RequestFileViewModel.cs # New request, Rename, and Move in the collections sidebar (decision 95), through Core's
-                              # CollectionEditor off the UI thread; the collection read again either way, the request
-                              # revealed, and the window told, so a new request opens and open tabs follow a move
+      RequestFileViewModel.cs # New request (HTTP or GraphQL, decision 139), Rename, and Move in the collections sidebar
+                              # (decision 95), through Core's CollectionEditor off the UI thread; the collection read
+                              # again either way, the request revealed, and the window told, so a new request opens (a
+                              # GraphQL one in its query editor) and open tabs follow a move
       PasteCurlViewModel.cs   # "Paste curl" (decision 138): a command typed, pasted, or offered from the clipboard, a
                               # large one kept out of the text box; read by Core's CurlPaste off the UI thread and
                               # opened in a tab (RequestTabViewModel.FromCurlAsync), or why not, the panel left open

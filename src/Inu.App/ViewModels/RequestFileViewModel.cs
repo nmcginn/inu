@@ -20,7 +20,8 @@ public sealed record RequestFileChange(RequestFileAction Action, string? OldPath
 
 /// <summary>
 /// New request, Rename, and Move in the collections sidebar (M9, decision 95), through Core's
-/// <see cref="CollectionEditor"/>, which changes one request file and no other. The file is written
+/// <see cref="CollectionEditor"/>, which changes one request file and no other. A new request is
+/// HTTP or GraphQL, as Bruno's New Request names them (M12b). The file is written
 /// and the collection read again off the UI thread; afterwards the sidebar shows the request,
 /// selected, and the window opens a new one or moves the tabs of a renamed or moved one.
 /// </summary>
@@ -90,6 +91,32 @@ public sealed partial class RequestFileViewModel : ObservableObject
     public bool IsMove => Action == RequestFileAction.Move;
 
     public bool HasNames => Action != RequestFileAction.Move;
+
+    /// <summary>
+    /// A new request is GraphQL rather than HTTP. Choosing GraphQL makes the method POST, as
+    /// Bruno's New Request does, and choosing HTTP again makes it GET; a method typed in is kept.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHttp), nameof(UrlPlaceholder))]
+    public partial bool IsGraphQL { get; set; }
+
+    /// <summary>The other side of <see cref="IsGraphQL"/>, for the HTTP choice's radio button.</summary>
+    public bool IsHttp
+    {
+        get => !IsGraphQL;
+        set => IsGraphQL = !value;
+    }
+
+    public string UrlPlaceholder => IsGraphQL ? "{{baseUrl}}/graphql (optional)" : "{{baseUrl}}/users (optional)";
+
+    partial void OnIsGraphQLChanged(bool value)
+    {
+        var (from, to) = value ? ("GET", "POST") : ("POST", "GET");
+        if (string.Equals(Method.Trim(), from, StringComparison.OrdinalIgnoreCase))
+        {
+            Method = to;
+        }
+    }
 
     /// <summary>Which request, or which folder a new one goes in.</summary>
     [ObservableProperty]
@@ -241,10 +268,11 @@ public sealed partial class RequestFileViewModel : ObservableObject
             var collection = _collection;
             var item = _item;
             var (name, fileName, method, url, folder) = (Name, FileName, Method.Trim(), Url, SelectedFolder?.Folder);
+            var kind = IsGraphQL ? CollectionRequestKind.GraphQL : CollectionRequestKind.Http;
             var files = _files;
             var result = await Task.Run(() => Action switch
             {
-                RequestFileAction.Create => CollectionEditor.CreateRequestAsync(collection, (CollectionFolder)item, name, fileName, method, url, files, CancellationToken.None),
+                RequestFileAction.Create => CollectionEditor.CreateRequestAsync(collection, (CollectionFolder)item, kind, name, fileName, method, url, files, CancellationToken.None),
                 RequestFileAction.Rename => CollectionEditor.RenameRequestAsync((CollectionRequest)item, name, fileName, files, CancellationToken.None),
                 _ => CollectionEditor.MoveRequestAsync(collection, (CollectionRequest)item, folder!, files, CancellationToken.None),
             }).ConfigureAwait(true);

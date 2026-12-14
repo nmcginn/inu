@@ -471,6 +471,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         if (change.OldPath is null)
         {
             await OpenCollectionRequestAsync(change.Collection, request).ConfigureAwait(true);
+
+            // A new GraphQL request opens in its query editor, as Bruno opens one on its query (M12b).
+            if (request.Kind == CollectionRequestKind.GraphQL && SelectedTab is { } tab && tab.CollectionPath == request.Path)
+            {
+                tab.StartsInQuery = true;
+            }
+
             return;
         }
 

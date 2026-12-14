@@ -9,7 +9,9 @@ namespace Inu.Core.Collections.OpenCollection;
 /// <c>@usebruno/filestore</c> 0.15.0's <c>stringifyHttpRequest</c> builds, in its key order, laid
 /// out as its <c>stringifyYml</c> lays it out (two-space indentation, sequences indented under their
 /// key, a blank line before each top-level block), with every string as <see cref="YamlScalarWriter"/>
-/// writes it. A file Bruno then opens and saves comes back unchanged.
+/// writes it. A file Bruno then opens and saves comes back unchanged. A GraphQL request is
+/// <c>stringifyGraphQLRequest</c>'s: <c>type: graphql</c>, a <c>graphql</c> block whose method is
+/// POST unless given, and the same settings (M12b).
 /// </summary>
 public static class OpenCollectionWriter
 {
@@ -17,18 +19,20 @@ public static class OpenCollectionWriter
     public static string HttpRequest(NewHttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var graphql = IsGraphQL(request);
         var yaml = new StringBuilder();
 
         yaml.Append("info:\n");
         Pair(yaml, 1, "name", request.Name.Trim().Length > 0 ? request.Name : "Untitled Request");
-        yaml.Append("  type: http\n");
+        yaml.Append(graphql ? "  type: graphql\n" : "  type: http\n");
         if (request.Seq != 0)
         {
             Number(yaml, 1, "seq", request.Seq);
         }
 
-        Block(yaml, "http");
-        Pair(yaml, 1, "method", request.Method.Trim().Length > 0 ? request.Method : "GET");
+        // stringifyGraphQLRequest's block is named for its type, and its method falls back to POST.
+        Block(yaml, graphql ? "graphql" : "http");
+        Pair(yaml, 1, "method", request.Method.Trim().Length > 0 ? request.Method : graphql ? "POST" : "GET");
         Pair(yaml, 1, "url", request.Url.Trim().Length > 0 ? request.Url : "");
         if (request.Headers.Count > 0)
         {
@@ -40,6 +44,7 @@ public static class OpenCollectionWriter
         }
 
         Body(yaml, request.Body);
+
         if (request.InheritAuth)
         {
             yaml.Append("  auth: inherit\n");
@@ -66,6 +71,33 @@ public static class OpenCollectionWriter
         }
 
         return yaml.ToString();
+    }
+
+    /// <summary>
+    /// Whether <paramref name="request"/> is written as GraphQL; refuses what neither writer writes,
+    /// and what a GraphQL file can't hold, so nothing is quietly left out of a file.
+    /// </summary>
+    internal static bool IsGraphQL(NewHttpRequest request)
+    {
+        switch (request.Kind)
+        {
+            case CollectionRequestKind.Http:
+                if (request.Body.Kind == CollectionBodyKind.GraphQL)
+                {
+                    throw new ArgumentException("An HTTP request's file can't hold a GraphQL body; make it a GraphQL request.", nameof(request));
+                }
+
+                return false;
+            case CollectionRequestKind.GraphQL:
+                if (request.Body.Kind is not (CollectionBodyKind.None or CollectionBodyKind.GraphQL) || request.OmitHeaders.Count > 0)
+                {
+                    throw new ArgumentException($"A GraphQL request's file holds a query and its variables, and no omitHeaders; not a {request.Body.Kind} body.", nameof(request));
+                }
+
+                return true;
+            default:
+                throw new ArgumentException($"INU makes HTTP and GraphQL requests, not {request.Kind}.", nameof(request));
+        }
     }
 
     /// <summary>The names of a request's <c>omitHeaders</c> as Bruno writes them: trimmed, and the empty ones left out.</summary>
@@ -97,7 +129,8 @@ public static class OpenCollectionWriter
 
     /// <summary>
     /// A <c>body:</c> entry with its key at <paramref name="indent"/>, as filestore writes it; nothing
-    /// for no body. A GraphQL body is its query and variables, as a GraphQL request's file has them.
+    /// for no body. A GraphQL body is its query and variables, each only when it has text, as
+    /// <c>stringifyGraphQLRequest</c> writes them; nothing when neither has.
     /// </summary>
     internal static void AppendBody(StringBuilder yaml, string indent, CollectionBody body)
     {
@@ -119,13 +152,27 @@ public static class OpenCollectionWriter
         }
 
         var inner = indent + "  ";
-        yaml.Append(indent).Append("body:\n");
         if (body.Kind == CollectionBodyKind.GraphQL)
         {
-            Pair(yaml, inner, "query", body.GraphQLQuery);
-            Pair(yaml, inner, "variables", body.GraphQLVariables);
+            // stringifyGraphQLRequest: each only when it has text, and no body when neither has.
+            if (body.GraphQLQuery.Length > 0 || body.GraphQLVariables.Length > 0)
+            {
+                yaml.Append(indent).Append("body:\n");
+                if (body.GraphQLQuery.Length > 0)
+                {
+                    Pair(yaml, inner, "query", body.GraphQLQuery);
+                }
+
+                if (body.GraphQLVariables.Length > 0)
+                {
+                    Pair(yaml, inner, "variables", body.GraphQLVariables);
+                }
+            }
+
             return;
         }
+
+        yaml.Append(indent).Append("body:\n");
 
         yaml.Append(inner).Append("type: ").Append(type).Append('\n');
         if (body.Kind == CollectionBodyKind.File)

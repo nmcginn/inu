@@ -442,7 +442,8 @@ public sealed class UiStallTests(ServerFixture fixture)
     /// <summary>
     /// M9's New request, Rename, and Move (decision 95) in a 2,000-request collection: renaming the
     /// last of the 1,500 requests in its expanded folder, moving it to another folder, and creating
-    /// one there, each with the collection read again and the request revealed, with no stall. In
+    /// an HTTP request and a GraphQL one there (M12b, opening in its query editor), each with the
+    /// collection read again and the request revealed, with no stall. In
     /// YAML and in <c>.bru</c> (M23, decision 121).
     /// </summary>
     [AvaloniaTheory]
@@ -467,8 +468,8 @@ public sealed class UiStallTests(ServerFixture fixture)
 
         Assert.Equal(Path.Combine(large, "folder-01", $"Created.{format}"), created);
         Assert.True(File.Exists(Path.Combine(large, "folder-01", $"Renamed.{format}")));
-        Assert.Equal(2_001, shown.Vm.Collections.Open.Single().RequestCount);
-        Report($"New request, Rename, Move: 2,000-request collection ({format}), the last of a 1,500-request folder", probe);
+        Assert.Equal(2_002, shown.Vm.Collections.Open.Single().RequestCount);
+        Report($"New request (HTTP and GraphQL), Rename, Move: 2,000-request collection ({format}), the last of a 1,500-request folder", probe);
         Assert.True(probe.Samples > 50, $"only {probe.Samples} samples");
         AssertNoStall(probe);
     }
@@ -556,7 +557,7 @@ public sealed class UiStallTests(ServerFixture fixture)
 
     /// <summary>
     /// Opens the collection, opens the bulk folder's last request, renames it, moves it to
-    /// folder-01, and creates a request there. Returns the new request's file.
+    /// folder-01, and creates an HTTP request and a GraphQL one there. Returns the HTTP request's file.
     /// </summary>
     private static async Task<string> RequestFileStepsAsync(CollectionWindow shown, string directory, DispatcherStallProbe? probe)
     {
@@ -601,8 +602,23 @@ public sealed class UiStallTests(ServerFixture fixture)
         await panel.CommitCommand.ExecuteAsync(null);
         Assert.Null(panel.Error);
         await SettleAsync();
+        var created = vm.SelectedTab!.CollectionPath!;
+
+        // M12b: a GraphQL request, which opens on its query editor with the caret in it.
+        probe?.Mark("open New request, GraphQL");
+        vm.NewRequestCommand.Execute(null);
+        panel = vm.RequestFile!;
+        panel.IsGraphQL = true;
+        panel.Name = "Created GraphQL";
+        await SettleAsync();
+        probe?.Mark("create GraphQL, read again, reveal, and open it in the query editor");
+        await panel.CommitCommand.ExecuteAsync(null);
+        Assert.Null(panel.Error);
+        await SettleAsync();
+        Assert.True(vm.SelectedTab!.ShowsGraphQLBody);
+        Assert.False(vm.SelectedTab.StartsInQuery);
         probe?.Mark("done");
-        return vm.SelectedTab!.CollectionPath!;
+        return created;
     }
 
     /// <summary>

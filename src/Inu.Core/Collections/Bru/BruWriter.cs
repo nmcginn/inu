@@ -9,7 +9,8 @@ namespace Inu.Core.Collections.Bru;
 /// <c>@usebruno/lang</c> 0.42.0's <c>jsonToBru</c>: <c>meta</c>, the method block (<c>get {</c>, or
 /// <c>http {</c> with a <c>method:</c> for one Bruno doesn't name), <c>headers</c> (enabled rows, then
 /// disabled ones), the body's block, and <c>settings</c>, a blank line after each block, and the
-/// file ending in one line break after the last <c>}</c>. The pieces are also what
+/// file ending in one line break after the last <c>}</c>. A GraphQL request (M12b) is the same
+/// file with <c>type: graphql</c> in <c>meta</c>, as filestore writes it. The pieces are also what
 /// <see cref="BruEdits"/> writes into an existing file.
 /// </summary>
 public static class BruWriter
@@ -21,16 +22,19 @@ public static class BruWriter
     public static string HttpRequest(NewHttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var graphql = OpenCollection.OpenCollectionWriter.IsGraphQL(request);
         var bru = new StringBuilder();
 
-        // filestore's meta: the name as given, type http, and seq (Number(seq), 1 when it isn't one); no tags.
+        // filestore's meta: the name as given, type http or graphql, and seq (Number(seq), 1 when it isn't one); no tags.
         bru.Append("meta {\n");
         bru.Append("  name: ").Append(request.Name.Trim().Length > 0 ? request.Name : "Untitled Request").Append('\n');
-        bru.Append("  type: http\n");
+        bru.Append(graphql ? "  type: graphql\n" : "  type: http\n");
         bru.Append("  seq: ").Append(request.Seq.ToString(CultureInfo.InvariantCulture)).Append('\n');
         bru.Append("}\n\n");
 
-        var method = (request.Method.Trim().Length > 0 ? request.Method : "GET").ToLowerInvariant();
+        // A GraphQL request's method block is the same as HTTP's (filestore writes both as `http`);
+        // only the fallback differs, POST as Bruno's GraphQL writer has it.
+        var method = (request.Method.Trim().Length > 0 ? request.Method : graphql ? "POST" : "GET").ToLowerInvariant();
         bru.Append(MethodBlockOpening(method));
         bru.Append("\n  url: ").Append(Url(request.Url));
         bru.Append("\n  body: ").Append(BodyMode(request.Body.Kind));

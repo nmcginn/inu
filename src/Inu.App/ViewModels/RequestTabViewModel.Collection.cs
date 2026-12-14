@@ -278,6 +278,14 @@ public sealed partial class RequestTabViewModel
         _ => null,
     };
 
+    /// <summary>
+    /// The tab's view is to show the query editor, with the caret in it, the next time it's on
+    /// screen: a GraphQL request just made with New request (M12b), which has nothing yet but a
+    /// query to write. The view clears it once done, so the tab opens there only the once.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool StartsInQuery { get; set; }
+
     /// <summary>The tab differs from its file: Save would write something.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]

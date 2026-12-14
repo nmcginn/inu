@@ -18,13 +18,18 @@
       <TextBlock x:Name="RequestFileHeading" Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" />
       <TextBlock x:Name="RequestFileWhere" Text="{Binding Where}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
 
-      <!-- A new request's method and URL, as Bruno's New Request asks for them. -->
-      <Grid ColumnDefinitions="110,*" ColumnSpacing="6" Margin="0,4,0,0" IsVisible="{Binding IsCreate}">
+      <!-- A new request's type, method, and URL, as Bruno's New Request asks for them (M12b). -->
+      <StackPanel x:Name="RequestFileType" Orientation="Horizontal" Spacing="16" Margin="0,4,0,0" IsVisible="{Binding IsCreate}">
+        <RadioButton x:Name="RequestFileHttp" GroupName="RequestType" Content="_HTTP" IsChecked="{Binding IsHttp}" />
+        <RadioButton x:Name="RequestFileGraphQL" GroupName="RequestType" Content="_GraphQL" IsChecked="{Binding IsGraphQL}"
+                     ToolTip.Tip="Opens in the query editor, with the schema's completion and checks" />
+      </StackPanel>
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="6" IsVisible="{Binding IsCreate}">
         <ComboBox x:Name="RequestFileMethod" Grid.Column="0" IsEditable="True" HorizontalAlignment="Stretch"
                   ItemsSource="{x:Static vm:RequestFileViewModel.CommonMethods}"
                   Text="{Binding Method}" FontFamily="{StaticResource MonoFont}" />
         <TextBox x:Name="RequestFileUrl" Grid.Column="1" Text="{Binding Url}"
-                 PlaceholderText="{}{{baseUrl}}/users (optional)" FontFamily="{StaticResource MonoFont}">
+                 PlaceholderText="{Binding UrlPlaceholder}" FontFamily="{StaticResource MonoFont}">
           <TextBox.KeyBindings>
             <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
           </TextBox.KeyBindings>

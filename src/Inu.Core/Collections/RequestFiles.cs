@@ -83,7 +83,11 @@ internal abstract class RequestFiles
         {
             ArgumentNullException.ThrowIfNull(content);
             var auth = CollectionAuthModes.AsYamlReads(content.Auth);
-            return auth == content.Auth ? content : content with { Auth = auth };
+
+            // A GraphQL body with neither a query nor variables is no body at all in a YAML file,
+            // as Bruno writes it (M12b); a .bru file keeps `body: graphql`.
+            var body = content.Body is { Kind: CollectionBodyKind.GraphQL, GraphQLQuery.Length: 0, GraphQLVariables.Length: 0 } ? CollectionBody.None : content.Body;
+            return auth == content.Auth && body == content.Body ? content : content with { Auth = auth, Body = body };
         }
     }
 
