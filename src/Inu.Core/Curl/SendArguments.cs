@@ -2,10 +2,10 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Inu.Core.Http;
 
-namespace Inu.Cli.Send;
+namespace Inu.Core.Curl;
 
 /// <summary>How a body argument is read, matching curl's three data options.</summary>
-internal enum DataKind
+public enum DataKind
 {
     /// <summary><c>-d</c>: literal, or <c>@file</c> read with its CR and LF bytes removed.</summary>
     Data,
@@ -17,13 +17,26 @@ internal enum DataKind
     Binary,
 }
 
-internal readonly record struct DataArgument(DataKind Kind, string Value, string Option);
+public readonly record struct DataArgument(DataKind Kind, string Value, string Option);
+
+/// <summary>Whose arguments these are, which decides what the one non-option argument is and how messages put things.</summary>
+public enum ArgumentsFor
+{
+    /// <summary><c>inu send</c>: the argument is the URL.</summary>
+    Send,
+
+    /// <summary><c>inu run</c>: the argument is a collection's request file.</summary>
+    Run,
+
+    /// <summary>A curl command pasted into INU's window (decision 138): the argument is the URL.</summary>
+    Paste,
+}
 
 /// <summary>
 /// <c>inu send</c>'s argv, sorted into what each option said, with nothing read or resolved yet.
 /// Building the request from this (files, stdin, defaults) is <see cref="RequestBuilder"/>'s job.
 /// </summary>
-internal sealed class SendArguments
+public sealed class SendArguments
 {
     public string? Url { get; set; }
 
@@ -104,6 +117,9 @@ internal sealed class SendArguments
     /// <summary>The command these are for, as messages name it.</summary>
     public string Command { get; init; } = "inu send";
 
+    /// <summary>Whose arguments these are.</summary>
+    public ArgumentsFor For { get; init; }
+
     /// <summary>
     /// Sorts argv the way curl does: options and the URL in any order, short switches bundled
     /// (<c>-fL</c>), a short option's value attached or separate (<c>-XPOST</c>, <c>-X POST</c>), a
@@ -114,21 +130,26 @@ internal sealed class SendArguments
         IReadOnlyList<string> args,
         [NotNullWhen(true)] out SendArguments? parsed,
         [NotNullWhen(false)] out string? error) =>
-        TryParse(args, forRun: false, out parsed, out error);
+        TryParse(args, ArgumentsFor.Send, out parsed, out error);
 
     /// <summary>
-    /// As <see cref="TryParse(IReadOnlyList{string}, out SendArguments?, out string?)"/>, for <c>inu run</c>
-    /// when <paramref name="forRun"/> is set: the one argument that isn't an option is the request
-    /// file (in <see cref="Url"/>), and messages say so.
+    /// As <see cref="TryParse(IReadOnlyList{string}, out SendArguments?, out string?)"/>, for
+    /// <paramref name="kind"/>: for <c>inu run</c> the one argument that isn't an option is the
+    /// request file (in <see cref="Url"/>), and messages say so; for a pasted command, messages
+    /// speak of the command rather than of <c>inu send</c>.
     /// </summary>
     public static bool TryParse(
         IReadOnlyList<string> args,
-        bool forRun,
+        ArgumentsFor kind,
         [NotNullWhen(true)] out SendArguments? parsed,
         [NotNullWhen(false)] out string? error)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var result = new SendArguments { Command = forRun ? "inu run" : "inu send" };
+        var result = new SendArguments
+        {
+            Command = kind switch { ArgumentsFor.Run => "inu run", ArgumentsFor.Paste => "the curl command", _ => "inu send" },
+            For = kind,
+        };
         parsed = null;
 
         for (var i = 0; i < args.Count; i++)
@@ -227,9 +248,12 @@ internal sealed class SendArguments
                     return false;
                 }
 
-                error = forRun
-                    ? $"inu run sends one request file, but got two: '{result.Url}' and '{arg}'. Quote a path that contains spaces, or run them one at a time."
-                    : $"inu send takes one URL, but got two: '{result.Url}' and '{arg}'. Quote an argument that contains spaces, or send them one at a time.";
+                error = kind switch
+                {
+                    ArgumentsFor.Run => $"inu run sends one request file, but got two: '{result.Url}' and '{arg}'. Quote a path that contains spaces, or run them one at a time.",
+                    ArgumentsFor.Paste => $"The curl command has two URLs, '{result.Url}' and '{arg}', and a tab sends one. Quote an argument that contains spaces, or open the URLs one at a time.",
+                    _ => $"inu send takes one URL, but got two: '{result.Url}' and '{arg}'. Quote an argument that contains spaces, or send them one at a time.",
+                };
                 return false;
             }
 
@@ -245,9 +269,12 @@ internal sealed class SendArguments
 
         if (result.Url is null)
         {
-            error = forRun
-                ? "inu run needs a request file from a Bruno collection, for example: inu run api/users/get-user.yml --env local"
-                : "inu send needs a URL, for example: inu send https://api.example.com/health";
+            error = kind switch
+            {
+                ArgumentsFor.Run => "inu run needs a request file from a Bruno collection, for example: inu run api/users/get-user.yml --env local",
+                ArgumentsFor.Paste => "The curl command has no URL. Add the one to send to, for example: curl https://api.example.com/health",
+                _ => "inu send needs a URL, for example: inu send https://api.example.com/health",
+            };
             return false;
         }
 

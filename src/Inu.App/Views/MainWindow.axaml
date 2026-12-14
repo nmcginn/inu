@@ -116,6 +116,8 @@
     <DockPanel Grid.Column="2" Margin="0,8,8,8">
       <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
         <Button Content="New tab" Command="{Binding NewTabCommand}" ToolTip.Tip="New request tab (Ctrl+T)" />
+        <Button x:Name="PasteCurlButton" Content="Paste curl…" Command="{Binding OpenPasteCurlCommand}"
+                ToolTip.Tip="Open a curl command in a new tab, as inu send would send it (Ctrl+Shift+V)" />
         <Button x:Name="VariablesButton" Content="Variables" Command="{Binding OpenVariablesCommand}"
                 ToolTip.Tip="INU's global variables, and the secrets of the selected collection tab's environment" />
         <Button x:Name="SettingsButton" Content="Settings">
@@ -252,6 +254,17 @@
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:OAuth2ProfilesViewModel">
           <views:OAuth2ProfilesView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Panel>
+
+  <!-- "Paste a curl command" over the window (decision 138). -->
+  <Panel x:Name="PasteCurlOverlay" Classes="scrim" IsVisible="{Binding IsPasteCurlOpen}">
+    <ContentControl Content="{Binding PasteCurl}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:PasteCurlViewModel">
+          <views:PasteCurlView />
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>

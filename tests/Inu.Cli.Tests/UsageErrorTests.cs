@@ -133,9 +133,9 @@ public sealed class UsageErrorTests
 
         Assert.Equal(ExitCodes.Success, run.ExitCode);
         Assert.Empty(run.StderrBytes);
-        foreach (var spec in Inu.Cli.Send.SendOptionTable.Supported)
+        foreach (var spec in Inu.Core.Curl.SendOptionTable.Supported)
         {
-            Assert.Contains(spec.Long, run.Stdout, StringComparison.Ordinal);
+            Assert.Contains(spec.LongName, run.Stdout, StringComparison.Ordinal);
         }
 
         Assert.Contains($"User-Agent: inu/{ProductInfo.Version}", run.Stdout, StringComparison.Ordinal);
@@ -144,7 +144,7 @@ public sealed class UsageErrorTests
     [Fact]
     public void Every_message_inu_send_can_print_is_ascii_so_a_legacy_windows_console_shows_it_intact()
     {
-        var messages = Inu.Cli.Send.SendOptionTable.Unsupported.Values.Append(Inu.Cli.Send.SendCommand.Help);
+        var messages = Inu.Core.Curl.SendOptionTable.Unsupported.Values.Append(Inu.Cli.Send.SendCommand.Help);
 
         foreach (var message in messages)
         {

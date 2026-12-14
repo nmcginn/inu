@@ -1,7 +1,7 @@
-namespace Inu.Cli.Send;
+namespace Inu.Core.Curl;
 
 /// <summary>An option <c>inu send</c> understands.</summary>
-internal enum SendOption
+public enum SendOption
 {
     Request,
     Header,
@@ -29,14 +29,14 @@ internal enum SendOption
     Help,
 }
 
-/// <param name="Short">The single-letter form, or <c>null</c> for long-only options.</param>
+/// <param name="Letter">The single-letter form, or <c>null</c> for long-only options.</param>
 /// <param name="ValueName">What the option takes, for messages; <c>null</c> for a switch.</param>
-internal sealed record SendOptionSpec(SendOption Id, char? Short, string Long, string? ValueName)
+public sealed record SendOptionSpec(SendOption Id, char? Letter, string LongName, string? ValueName)
 {
     public bool TakesValue => ValueName is not null;
 
     /// <summary><c>-X/--request</c>, or <c>--raw</c> for long-only options.</summary>
-    public string Names => Short is char c ? $"-{c}/{Long}" : Long;
+    public string Names => Letter is char c ? $"-{c}/{LongName}" : LongName;
 }
 
 /// <summary>
@@ -44,7 +44,7 @@ internal sealed record SendOptionSpec(SendOption Id, char? Short, string Long, s
 /// doesn't support, each with the nearest thing that does work (decision 8: refuse by name, never
 /// ignore).
 /// </summary>
-internal static class SendOptionTable
+public static class SendOptionTable
 {
     public static readonly IReadOnlyList<SendOptionSpec> Supported =
     [
@@ -76,10 +76,10 @@ internal static class SendOptionTable
     ];
 
     private static readonly Dictionary<string, SendOptionSpec> ByLong =
-        Supported.ToDictionary(o => o.Long, StringComparer.Ordinal);
+        Supported.ToDictionary(o => o.LongName, StringComparer.Ordinal);
 
     private static readonly Dictionary<char, SendOptionSpec> ByShort =
-        Supported.Where(o => o.Short is not null).ToDictionary(o => o.Short!.Value);
+        Supported.Where(o => o.Letter is not null).ToDictionary(o => o.Letter!.Value);
 
     /// <summary>
     /// curl options INU doesn't support, keyed by every spelling curl accepts, with what to do instead.
@@ -106,7 +106,7 @@ internal static class SendOptionTable
         if (option.StartsWith("--", StringComparison.Ordinal))
         {
             var nearest = Supported
-                .Select(o => (o.Long, Distance: EditDistance(option, o.Long)))
+                .Select(o => (Long: o.LongName, Distance: EditDistance(option, o.LongName)))
                 .OrderBy(c => c.Distance)
                 .First();
             if (nearest.Distance <= 2)
@@ -114,13 +114,13 @@ internal static class SendOptionTable
                 return $"Did you mean {nearest.Long}?";
             }
         }
-        else if (option.Length == 2 && FindShort(char.ToLowerInvariant(option[1])) is { } lower && lower.Short != option[1])
+        else if (option.Length == 2 && FindShort(char.ToLowerInvariant(option[1])) is { } lower && lower.Letter != option[1])
         {
-            return $"Options are case-sensitive; did you mean -{lower.Short} ({lower.Long})?";
+            return $"Options are case-sensitive; did you mean -{lower.Letter} ({lower.LongName})?";
         }
-        else if (option.Length == 2 && FindShort(char.ToUpperInvariant(option[1])) is { } upper && upper.Short != option[1])
+        else if (option.Length == 2 && FindShort(char.ToUpperInvariant(option[1])) is { } upper && upper.Letter != option[1])
         {
-            return $"Options are case-sensitive; did you mean -{upper.Short} ({upper.Long})?";
+            return $"Options are case-sensitive; did you mean -{upper.Letter} ({upper.LongName})?";
         }
 
         return "Run 'inu send --help' for the options inu supports.";

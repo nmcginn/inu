@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Inu.Core;
 using Inu.Core.Auth;
 using Inu.Core.Collections;
+using Inu.Core.Curl;
 using Inu.Core.GraphQL;
 using Inu.Core.Handoff;
 using Inu.Core.History;
@@ -109,6 +110,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public bool IsOAuth2ProfilesOpen => OAuth2Profiles is not null;
 
+    /// <summary>"Paste a curl command", while it's open over the window (decision 138).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPasteCurlOpen), nameof(IsPanelOpen))]
+    public partial PasteCurlViewModel? PasteCurl { get; private set; }
+
+    public bool IsPasteCurlOpen => PasteCurl is not null;
+
     /// <summary>"Save your edits?", while closing a tab or quitting asks it over the window (decision 124).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsUnsavedEditsOpen), nameof(IsPanelOpen))]
@@ -118,7 +126,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     /// <summary>A panel over the window has the keyboard, so the window's shortcuts are off.</summary>
     public bool IsPanelOpen =>
-        SaveToCollection is not null || RequestFile is not null || Variables is not null || OAuth2Profiles is not null || UnsavedEdits is not null;
+        SaveToCollection is not null || RequestFile is not null || Variables is not null || OAuth2Profiles is not null || PasteCurl is not null || UnsavedEdits is not null;
 
     /// <summary>
     /// The person chose to quit, after saving or not saving whatever needed asking about: the window
@@ -673,6 +681,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         }
     }
 
+    /// <summary>
+    /// "Paste curl…" (Ctrl+Shift+V, or Cmd+Shift+V on macOS): the panel for a curl command, which
+    /// opens it in a new tab as <c>inu send</c> would send it (decision 138).
+    /// </summary>
+    [RelayCommand]
+    private void OpenPasteCurl()
+    {
+        if (IsPanelOpen)
+        {
+            return;
+        }
+
+        PasteCurl = new PasteCurlViewModel(
+            _services.CollectionFiles,
+            OpenPastedAsync,
+            closed => PasteCurl = PasteCurl == closed ? null : PasteCurl);
+    }
+
+    /// <summary>A pasted command's request in a new tab, in place of an empty one nobody has typed into.</summary>
+    private async Task OpenPastedAsync(PastedCurl pasted)
+    {
+        var tab = await RequestTabViewModel.FromCurlAsync(this, pasted).ConfigureAwait(true);
+        if (SelectedTab is { } current && IsUntouched(current))
+        {
+            Tabs[Tabs.IndexOf(current)] = tab;
+        }
+        else
+        {
+            Tabs.Add(tab);
+        }
+
+        SelectedTab = tab;
+    }
+
     [RelayCommand]
     private void NewTab()
     {
@@ -802,6 +844,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
                 RequestFile?.CloseCommand.Execute(null);
                 Variables?.CloseCommand.Execute(null);
                 OAuth2Profiles?.CloseCommand.Execute(null);
+                PasteCurl?.CloseCommand.Execute(null);
 
                 var choice = await AskAsync(edited, quitting: true).ConfigureAwait(true);
                 if (choice == UnsavedEditsChoice.Cancel)
@@ -1018,6 +1061,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         RequestFile?.CloseCommand.Execute(null);
         Variables?.CloseCommand.Execute(null);
         OAuth2Profiles?.CloseCommand.Execute(null);
+        PasteCurl?.CloseCommand.Execute(null);
         foreach (var tab in Tabs.Where(t => t.SendCancelCommand.CanExecute(null)))
         {
             tab.SendCancelCommand.Execute(null);

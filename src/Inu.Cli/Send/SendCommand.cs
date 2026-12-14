@@ -1,6 +1,7 @@
 using System.Globalization;
 using Inu.Cli.History;
 using Inu.Core.Auth;
+using Inu.Core.Curl;
 using Inu.Core.History;
 using Inu.Core.Http;
 
@@ -56,7 +57,7 @@ internal static class SendCommand
             }
         }
 
-        var outcome = await RequestBuilder.BuildAsync(parsed, host, cancellationToken).ConfigureAwait(false);
+        var outcome = await StdinRequest.BuildAsync(parsed, host, cancellationToken).ConfigureAwait(false);
         if (outcome.Cancelled)
         {
             return ExitCodes.Cancelled;

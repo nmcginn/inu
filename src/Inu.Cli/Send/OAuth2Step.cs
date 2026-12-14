@@ -1,6 +1,7 @@
 using System.Text;
 using Inu.Cli.History;
 using Inu.Core.Auth;
+using Inu.Core.Curl;
 using Inu.Core.Http;
 
 namespace Inu.Cli.Send;

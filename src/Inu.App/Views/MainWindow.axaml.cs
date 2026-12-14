@@ -173,7 +173,8 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// Ctrl+Enter sends (Cmd+Enter on macOS), Ctrl+T opens a tab, Ctrl+W closes one, Ctrl+O opens a
-    /// collection, Ctrl+S saves the tab's last send, or the history entry selected, into a collection.
+    /// collection, Ctrl+S saves the tab's last send, or the history entry selected, into a collection,
+    /// and Ctrl+Shift+V opens a pasted curl command.
     /// </summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
@@ -189,6 +190,14 @@ public sealed partial class MainWindow : Window
         }
 
         var command = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
+        if (e.Key == Key.V && e.KeyModifiers == (command | KeyModifiers.Shift))
+        {
+            // Paste a curl command (decision 138), from anywhere in the window.
+            vm.OpenPasteCurlCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
         if (e.KeyModifiers != command)
         {
             return;

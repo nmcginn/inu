@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Inu.Cli.Send;
 using Inu.Core;
+using Inu.Core.Curl;
 using Inu.Core.Http;
 
 namespace Inu.Cli.Tests;
@@ -64,7 +65,7 @@ public sealed class CurlFixtureTests
         };
 
         Assert.True(SendArguments.TryParse(argv[1..], out var parsed, out var parseError), parseError);
-        var outcome = await RequestBuilder.BuildAsync(parsed, host, TestContext.Current.CancellationToken);
+        var outcome = await StdinRequest.BuildAsync(parsed, host, TestContext.Current.CancellationToken);
         Assert.True(outcome.Built is not null, outcome.Error);
         var built = outcome.Built;
 

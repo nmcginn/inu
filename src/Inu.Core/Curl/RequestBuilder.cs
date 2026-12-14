@@ -1,16 +1,18 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using Inu.Core.Bodies;
 using Inu.Core.Http;
+using Inu.Core.Storage;
 
-namespace Inu.Cli.Send;
+namespace Inu.Core.Curl;
 
 /// <summary>The request <c>inu send</c> will make, and anything worth telling the user before it goes.</summary>
 /// <param name="TokenHeaderIndex">
 /// Where <c>--oauth2-profile</c>'s <c>Authorization</c> header is in <see cref="RequestSpec.Headers"/>,
 /// waiting for its token; <c>null</c> without one.
 /// </param>
-internal sealed record BuiltRequest(RequestSpec Request, SendOptions Options, IReadOnlyList<string> Notes, int? TokenHeaderIndex = null)
+public sealed record BuiltRequest(RequestSpec Request, SendOptions Options, IReadOnlyList<string> Notes, int? TokenHeaderIndex = null)
 {
     /// <summary>
     /// The request with <c>Authorization: Bearer &lt;token&gt;</c> where <c>--oauth2-profile</c> put
@@ -27,7 +29,7 @@ internal sealed record BuiltRequest(RequestSpec Request, SendOptions Options, IR
 }
 
 /// <summary>A built request, or why there isn't one: a usage error, or Ctrl+C while reading stdin.</summary>
-internal sealed record BuildOutcome(BuiltRequest? Built, string? Error, bool Cancelled)
+public sealed record BuildOutcome(BuiltRequest? Built, string? Error, bool Cancelled)
 {
     public static BuildOutcome Failed(string error) => new(null, error, Cancelled: false);
 }
@@ -38,73 +40,121 @@ internal sealed record BuildOutcome(BuiltRequest? Built, string? Error, bool Can
 /// header, and <c>-d</c>'s rules for bodies. Every header the request will carry is in the
 /// <see cref="RequestSpec"/>; the engine adds nothing (decision 27), and <c>-v</c> shows them all.
 /// </summary>
-internal static class RequestBuilder
+public static class RequestBuilder
 {
     /// <summary>The codings the engine decodes, in curl's order, for <c>--compressed</c>.</summary>
     public const string AcceptEncoding = "deflate, gzip, br";
 
     public const string FormContentType = "application/x-www-form-urlencoded";
 
-    public static async Task<BuildOutcome> BuildAsync(SendArguments args, CliHost host, CancellationToken cancellationToken)
+    /// <summary>Whether <paramref name="args"/> read stdin (<c>@-</c>), so the caller reads it first and hands it over in <see cref="CurlInputs.Stdin"/>.</summary>
+    public static bool UsesStdin(SendArguments args)
     {
-        // `@-` waits on stdin, possibly a terminal the user hasn't typed into, and a console read
-        // blocks its thread whatever API is used (the console stream's ReadAsync completes
-        // synchronously). So the read gets a background thread of its own, rather than holding a
-        // pool thread for as long as the user takes to type, and inu waits on it under the token:
-        // Ctrl+C ends inu at once, abandoning the read.
-        var usesStdin = args.Headers.Contains("@-") || args.Data.Any(d => d.Kind != DataKind.Raw && d.Value == "@-");
-        var stdin = ReadOnlyMemory<byte>.Empty;
-        if (usesStdin)
+        ArgumentNullException.ThrowIfNull(args);
+        return args.Headers.Contains("@-") || args.Data.Any(d => d.Kind != DataKind.Raw && d.Value == "@-");
+    }
+
+    /// <summary>
+    /// The request <paramref name="args"/> describe, reading any <c>@file</c> through
+    /// <see cref="CurlInputs.Files"/>, or why there isn't one. Cancelled while reading a file, it
+    /// says so rather than throwing.
+    /// </summary>
+    public static async Task<BuildOutcome> BuildAsync(SendArguments args, CurlInputs inputs, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(inputs);
+        try
         {
-            try
+            var files = await ReadInputsAsync(args, inputs, cancellationToken).ConfigureAwait(false);
+            if (files.Error is { } readError)
             {
-                stdin = await ReadToEndOnOwnThread(host.Stdin).WaitAsync(cancellationToken).ConfigureAwait(false);
+                return BuildOutcome.Failed(readError);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+            return TryBuild(args, inputs, files.Read, out var built, out var error)
+                ? new BuildOutcome(built, null, Cancelled: false)
+                : BuildOutcome.Failed(error);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new BuildOutcome(null, null, Cancelled: true);
+        }
+    }
+
+    /// <summary>
+    /// Every <c>@file</c> the arguments name, read once each before building, so building itself
+    /// never waits: keyed by the name as typed after the <c>@</c>, <c>-</c> for stdin.
+    /// </summary>
+    private static async Task<(Dictionary<string, ReadOnlyMemory<byte>> Read, string? Error)> ReadInputsAsync(
+        SendArguments args, CurlInputs inputs, CancellationToken cancellationToken)
+    {
+        var read = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal);
+        var wanted = args.Headers.Where(h => h.StartsWith('@')).Select(h => (Name: h[1..], Option: "-H"))
+            .Concat(args.Data.Where(d => d.Kind != DataKind.Raw && d.Value.StartsWith('@')).Select(d => (Name: d.Value[1..], d.Option)));
+        foreach (var (name, option) in wanted)
+        {
+            if (read.ContainsKey(name))
             {
-                return new BuildOutcome(null, null, Cancelled: true);
+                continue;
             }
-            catch (IOException e)
+
+            var (bytes, error) = await ReadInputAsync(name, option, inputs, cancellationToken).ConfigureAwait(false);
+            if (error is not null)
             {
-                return BuildOutcome.Failed($"couldn't read the body from stdin for @- ({e.Message}).");
+                return (read, error);
             }
+
+            read[name] = bytes;
         }
 
-        return TryBuild(args, new Inputs(host.WorkingDirectory, stdin, host.GetEnvironmentVariable), out var built, out var error)
-            ? new BuildOutcome(built, null, Cancelled: false)
-            : BuildOutcome.Failed(error);
+        return (read, null);
     }
 
-    private static Task<byte[]> ReadToEndOnOwnThread(Stream stream)
+    /// <summary>Reads <c>@-</c> from stdin, or a file relative to the working directory.</summary>
+    private static async Task<(ReadOnlyMemory<byte> Bytes, string? Error)> ReadInputAsync(string name, string option, CurlInputs inputs, CancellationToken cancellationToken)
     {
-        var done = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var reader = new Thread(() =>
+        if (name == "-")
         {
-            try
-            {
-                using var copy = new MemoryStream();
-                stream.CopyTo(copy);
-                done.TrySetResult(copy.ToArray());
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException)
-            {
-                done.TrySetException(new IOException(e.Message, e));
-            }
-        })
-        {
-            IsBackground = true,
-            Name = "inu stdin",
-        };
-        reader.Start();
-        return done.Task;
-    }
+            return inputs.Stdin is { } stdin
+                ? (stdin, null)
+                : (default, $"{option} @- reads from stdin, which a pasted command doesn't have. Put the text itself in place of @-, or save it to a file and give that file's full path after the @.");
+        }
 
-    /// <summary>Where <c>@file</c> paths resolve, stdin (already read if <c>@-</c> was used), and the environment, for proxies.</summary>
-    private sealed record Inputs(string WorkingDirectory, ReadOnlyMemory<byte> Stdin, Func<string, string?> Environment);
+        if (name.Length == 0)
+        {
+            return (default, $"{option} @ needs a file name after the @, or @- for stdin.");
+        }
+
+        string path;
+        if (inputs.WorkingDirectory is { } directory)
+        {
+            path = Path.GetFullPath(name, directory);
+        }
+        else if (Path.IsPathFullyQualified(name))
+        {
+            path = name;
+        }
+        else
+        {
+            // A pasted command was written for some directory INU can't know.
+            return (default, $"{option} @{name} names a file relative to the directory the command was written for, which INU doesn't know. Give the file's full path after the @.");
+        }
+
+        try
+        {
+            return (await inputs.Files.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            var where = inputs.WorkingDirectory is null ? "Check the path." : "Check the path; it is relative to the current directory.";
+            return (default, $"couldn't read '{name}' for {option} ({e.Message}). {where}");
+        }
+    }
 
     private static bool TryBuild(
         SendArguments args,
-        Inputs inputs,
+        CurlInputs inputs,
+        Dictionary<string, ReadOnlyMemory<byte>> files,
         [NotNullWhen(true)] out BuiltRequest? built,
         [NotNullWhen(false)] out string? error)
     {
@@ -125,16 +175,16 @@ internal static class RequestBuilder
             return false;
         }
 
-        if (!TryReadCustomHeaders(args, inputs, out var custom, out error))
+        if (!TryReadCustomHeaders(args, files, out var custom, out error))
         {
             return false;
         }
 
         ReadOnlyMemory<byte> body = ReadOnlyMemory<byte>.Empty;
         var hasData = args.Data.Count > 0;
-        if (hasData && !TryReadBody(args, inputs, out body, out error))
+        if (hasData)
         {
-            return false;
+            body = ReadBody(args, files);
         }
 
         string? authorization = null;
@@ -239,8 +289,9 @@ internal static class RequestBuilder
             return false;
         }
 
-        var proxy = ProxyEnvironment.Resolve(args.ProxyOverrides, inputs.Environment);
-        if (proxy is null && args.ProxyUser is not null)
+        // A pasted command's tab sends through INU's own proxy setting, whatever it says (decision 138).
+        var proxy = args.For == ArgumentsFor.Paste ? null : ProxyEnvironment.Resolve(args.ProxyOverrides, inputs.Environment);
+        if (proxy is null && args.ProxyUser is not null && args.For != ArgumentsFor.Paste)
         {
             // Credentials for a proxy that isn't there would otherwise vanish without a word.
             notes.Add("-U gives a proxy's credentials, but no proxy is set (with -x, or http_proxy, https_proxy, or ALL_PROXY), so they aren't used.");
@@ -261,10 +312,12 @@ internal static class RequestBuilder
 
         if (LooksLikeMangledJson(headers, body))
         {
-            notes.Add(
-                "the body isn't valid JSON, but its Content-Type says it is. It is sent as written. "
-                + "Windows PowerShell 5.1 strips the double quotes from an argument like '{\"a\":1}'; "
-                + "if that's your shell, write them as \\\" or put the body in a file and use --data-binary @file.");
+            // A pasted command's quotes were read by INU, not by Windows PowerShell 5.1.
+            notes.Add(args.For == ArgumentsFor.Paste
+                ? "the body isn't valid JSON, but its Content-Type says it is. It is sent as written."
+                : "the body isn't valid JSON, but its Content-Type says it is. It is sent as written. "
+                  + "Windows PowerShell 5.1 strips the double quotes from an argument like '{\"a\":1}'; "
+                  + "if that's your shell, write them as \\\" or put the body in a file and use --data-binary @file.");
         }
 
         built = new BuiltRequest(new RequestSpec(method, url, headers, body), options, notes, tokenHeaderIndex);
@@ -277,7 +330,7 @@ internal static class RequestBuilder
 
     private static bool TryReadCustomHeaders(
         SendArguments args,
-        Inputs inputs,
+        Dictionary<string, ReadOnlyMemory<byte>> files,
         out List<CustomHeader> headers,
         [NotNullWhen(false)] out string? error)
     {
@@ -287,12 +340,7 @@ internal static class RequestBuilder
             if (arg.StartsWith('@'))
             {
                 // curl 7.55+: -H @file reads one header per line.
-                if (!TryReadInput(arg[1..], inputs, "-H", out var bytes, out error))
-                {
-                    return false;
-                }
-
-                var lines = Encoding.UTF8.GetString(bytes.Span).Split('\n');
+                var lines = Encoding.UTF8.GetString(files[arg[1..]].Span).Split('\n');
                 foreach (var line in lines.Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0))
                 {
                     if (!TryParseHeader(line, $"a line in {arg}", out var fromFile, out error))
@@ -352,7 +400,7 @@ internal static class RequestBuilder
         return false;
     }
 
-    private static bool TryReadBody(SendArguments args, Inputs inputs, out ReadOnlyMemory<byte> body, [NotNullWhen(false)] out string? error)
+    private static ReadOnlyMemory<byte> ReadBody(SendArguments args, Dictionary<string, ReadOnlyMemory<byte>> files)
     {
         var buffer = new MemoryStream();
         foreach (var data in args.Data)
@@ -365,12 +413,7 @@ internal static class RequestBuilder
 
             if (data.Kind != DataKind.Raw && data.Value.StartsWith('@'))
             {
-                if (!TryReadInput(data.Value[1..], inputs, data.Option, out var bytes, out error))
-                {
-                    body = default;
-                    return false;
-                }
-
+                var bytes = files[data.Value[1..]];
                 if (data.Kind == DataKind.Data)
                 {
                     // curl's -d @file drops every CR and LF; --data-binary keeps the file exact.
@@ -393,40 +436,7 @@ internal static class RequestBuilder
             buffer.Write(Encoding.UTF8.GetBytes(data.Value));
         }
 
-        body = buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
-        error = null;
-        return true;
-    }
-
-    /// <summary>Reads <c>@-</c> from stdin, or a file relative to the working directory.</summary>
-    private static bool TryReadInput(string name, Inputs inputs, string option, out ReadOnlyMemory<byte> bytes, [NotNullWhen(false)] out string? error)
-    {
-        if (name == "-")
-        {
-            bytes = inputs.Stdin;
-            error = null;
-            return true;
-        }
-
-        if (name.Length == 0)
-        {
-            bytes = default;
-            error = $"{option} @ needs a file name after the @, or @- for stdin.";
-            return false;
-        }
-
-        try
-        {
-            bytes = File.ReadAllBytes(Path.GetFullPath(name, inputs.WorkingDirectory));
-            error = null;
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
-        {
-            bytes = default;
-            error = $"couldn't read '{name}' for {option} ({e.Message}). Check the path; it is relative to the current directory.";
-            return false;
-        }
+        return buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
     }
 
     private static bool LooksLikeMangledJson(List<HttpHeader> headers, ReadOnlyMemory<byte> body)
@@ -436,6 +446,6 @@ internal static class RequestBuilder
             return false;
         }
 
-        return !JsonPrettyPrinter.IsValid(body.Span);
+        return !JsonFormatter.IsValid(body.Span);
     }
 }

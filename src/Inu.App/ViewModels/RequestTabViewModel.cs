@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using Inu.Core.Auth;
 using Inu.Core.Bodies;
 using Inu.Core.Collections;
+using Inu.Core.Curl;
 using Inu.Core.GraphQL;
 using Inu.Core.History;
 using Inu.Core.Http;
@@ -394,6 +395,40 @@ public sealed partial class RequestTabViewModel : ObservableObject
         // The response owns the entry from here, and closes the body files it holds when it goes.
         var response = await ResponseViewModel.CreateAsync(ResponseSnapshot.From(entry, origin), CancellationToken.None, host.SaveFiles, owner: entry).ConfigureAwait(true);
         return (tab, response);
+    }
+
+    /// <summary>
+    /// A tab holding exactly the request a pasted curl command describes (decision 138): what
+    /// <c>inu send</c> would send for the same arguments, its options included, ready to send or
+    /// edit. Its notes say whatever about the command the tab doesn't do as a terminal would.
+    /// Decoding the body happens off the UI thread.
+    /// </summary>
+    public static async Task<RequestTabViewModel> FromCurlAsync(ISendHost host, PastedCurl pasted)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(pasted);
+        var built = pasted.Built ?? throw new ArgumentException("Only a command that was read opens in a tab.", nameof(pasted));
+        var request = built.Request;
+        var (document, kept) = await Task.Run(() =>
+        {
+            var (text, keptBody) = BodyForEditor(request.Body, "pasted");
+            var editable = new TextDocument(text ?? "");
+            editable.SetOwnerThread(null);
+            return (editable, keptBody);
+        }).ConfigureAwait(true);
+        document.SetOwnerThread(Thread.CurrentThread);
+
+        var shell = pasted.Dialect switch
+        {
+            ShellDialect.PowerShell => "PowerShell",
+            ShellDialect.Cmd => "Command Prompt",
+            _ => "bash or zsh",
+        };
+        return new RequestTabViewModel(host, request.Method, request.Url, RowsFor(request.Url, request.Headers, request.Body.Length), document, kept, built.Options)
+        {
+            Source = $"A pasted curl command, read as {shell} reads it.",
+            Notes = pasted.Notes.Count == 0 ? null : string.Join("\n", pasted.Notes),
+        };
     }
 
     /// <summary>
@@ -924,13 +959,16 @@ public sealed partial class RequestTabViewModel : ObservableObject
     /// <c>Content-Length</c> that matches the body, become auto rows: unchanged, they send the same
     /// value, and they stay right if the URL or body is edited.
     /// </summary>
-    private static List<HeaderRowViewModel> RowsFromHistory(StoredRequest request)
+    private static List<HeaderRowViewModel> RowsFromHistory(StoredRequest request) => RowsFor(request.Url, request.Headers, request.Body.OriginalSizeBytes);
+
+    /// <summary>The rows for a request about to be sent as <paramref name="headers"/> say, as <see cref="RowsFromHistory"/> makes them.</summary>
+    private static List<HeaderRowViewModel> RowsFor(string url, IReadOnlyList<HttpHeader> headers, long bodySizeBytes)
     {
-        var authority = RequestUrl.TryParse(request.Url, out var parsed, out _) ? parsed.Authority : null;
-        var length = request.Body.OriginalSizeBytes.ToString(CultureInfo.InvariantCulture);
+        var authority = RequestUrl.TryParse(url, out var parsed, out _) ? parsed.Authority : null;
+        var length = bodySizeBytes.ToString(CultureInfo.InvariantCulture);
         var rows = new List<HeaderRowViewModel>();
         bool host = false, contentLength = false;
-        foreach (var header in request.Headers)
+        foreach (var header in headers)
         {
             var auto = HeaderAuto.None;
             if (!host && header.Name.Equals("Host", StringComparison.OrdinalIgnoreCase))
@@ -941,7 +979,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
             else if (!contentLength && header.Name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
             {
                 contentLength = true;
-                auto = header.Value == length && request.Body.OriginalSizeBytes > 0 ? HeaderAuto.ContentLength : HeaderAuto.None;
+                auto = header.Value == length && bodySizeBytes > 0 ? HeaderAuto.ContentLength : HeaderAuto.None;
             }
 
             rows.Add(new HeaderRowViewModel(header.Name, header.Value, header.Separator, auto));
@@ -962,21 +1000,28 @@ public sealed partial class RequestTabViewModel : ObservableObject
             return (null, new KeptBody(content, CanSend: false, $"This request's {size} body can't be sent again: {why}."));
         }
 
+        return BodyForEditor(content, "before");
+    }
+
+    /// <summary>A complete body as editable text, or kept as bytes, sent exactly <paramref name="how"/> ("before", "pasted").</summary>
+    private static (string? Text, KeptBody? Kept) BodyForEditor(ReadOnlyMemory<byte> content, string how)
+    {
+        var size = ResponseViewModel.FormatBytes(content.Length);
         var bytes = content.Span;
         if (bytes.Length > EditableBodyLimitBytes)
         {
-            return (null, new KeptBody(content, CanSend: true, $"A {size} body, too large to edit here. It will be sent exactly as before."));
+            return (null, new KeptBody(content, CanSend: true, $"A {size} body, too large to edit here. It will be sent exactly as {how}."));
         }
 
         if (!Utf8.IsValid(bytes) || MediaTypes.IsBinary(bytes))
         {
-            return (null, new KeptBody(content, CanSend: true, $"A {size} body that isn't UTF-8 text. It will be sent exactly as before, byte for byte."));
+            return (null, new KeptBody(content, CanSend: true, $"A {size} body that isn't UTF-8 text. It will be sent exactly as {how}, byte for byte."));
         }
 
         var text = Encoding.UTF8.GetString(bytes);
         if (BodyPresenter.HasLineLongerThan(text, EditableLineLimitChars))
         {
-            return (null, new KeptBody(content, CanSend: true, Describe(body.OriginalSizeBytes, text, "before"), CanFormat: StartsLikeJson(text)));
+            return (null, new KeptBody(content, CanSend: true, Describe(content.Length, text, how), CanFormat: StartsLikeJson(text)));
         }
 
         return (text, null);
