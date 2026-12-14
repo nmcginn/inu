@@ -236,6 +236,12 @@ public sealed partial class RequestTabViewModel
         {
             UiWork.Start(() => ShowTokenAsync(TokenAuth));
         }
+
+        // Another tab may have fetched the schema this one uses meanwhile.
+        if (value)
+        {
+            FollowSchema(again: true);
+        }
     }
 
     /// <summary>Prepares the request as the tab edits it, off the UI thread, and shows the token kept for its OAuth 2.0 auth, if it has one.</summary>

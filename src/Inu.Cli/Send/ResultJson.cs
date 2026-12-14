@@ -14,7 +14,7 @@ internal sealed record ResultSecrets(IReadOnlyList<string> Headers, IReadOnlyLis
     public static ResultSecrets None { get; } = new([], []);
 
     /// <summary>What <c>--json-result</c> writes in a URL in place of a secret query parameter's value.</summary>
-    public const string RedactedValue = "<redacted>";
+    public const string RedactedValue = Core.Collections.QueryRedaction.RedactedValue;
 }
 
 /// <summary>
@@ -162,29 +162,7 @@ internal static class ResultJson
     }
 
     /// <summary>The URL with the value of each query parameter named in <paramref name="names"/> (compared decoded) replaced.</summary>
-    internal static string RedactQuery(string url, IReadOnlyList<string> names)
-    {
-        var question = url.IndexOf('?', StringComparison.Ordinal);
-        if (names.Count == 0 || question < 0)
-        {
-            return url;
-        }
-
-        var fragment = url.IndexOf('#', question);
-        var end = fragment < 0 ? url.Length : fragment;
-        var segments = url[(question + 1)..end].Split('&');
-        for (var i = 0; i < segments.Length; i++)
-        {
-            var equals = segments[i].IndexOf('=', StringComparison.Ordinal);
-            var name = equals < 0 ? segments[i] : segments[i][..equals];
-            if (names.Contains(Core.Collections.FormUrlEncoding.Decode(name)))
-            {
-                segments[i] = name + "=" + ResultSecrets.RedactedValue;
-            }
-        }
-
-        return url[..(question + 1)] + string.Join('&', segments) + url[end..];
-    }
+    internal static string RedactQuery(string url, IReadOnlyList<string> names) => Core.Collections.QueryRedaction.Redact(url, names);
 
     private static void WriteHeaders(Utf8JsonWriter json, string property, IReadOnlyList<HttpHeader> headers, bool redact, IReadOnlyList<string>? secretNames = null)
     {

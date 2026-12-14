@@ -39,5 +39,8 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="Avalonia.Headless.XUnit" Version="12.2.1" />
     <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
+    <!-- The GraphQL fixture server's schema and executor (PLAN's testing strategy, decision 137):
+         a real Hot Chocolate answers INU's introspection query. Never referenced by anything shipped. -->
+    <PackageVersion Include="HotChocolate" Version="16.8.2" />
   </ItemGroup>
 </Project>

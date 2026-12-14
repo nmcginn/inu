@@ -396,7 +396,11 @@ public sealed partial class RequestTabViewModel
         }
 
         Body.TextChanged += (_, _) => FollowEdits();
-        GraphQLQuery.TextChanged += (_, _) => ScheduleDirtyCheck();
+        GraphQLQuery.TextChanged += (_, _) =>
+        {
+            ScheduleDirtyCheck();
+            CheckQuerySoon();
+        };
         GraphQLVariables.TextChanged += (_, _) => ScheduleDirtyCheck();
         PropertyChanged += OnCollectionTabPropertyChanged;
         InheritedHeaders = CollectionRequestPreparer.InheritedHeaders(collection, request);
@@ -415,6 +419,10 @@ public sealed partial class RequestTabViewModel
             case nameof(Url):
                 ParamsFollowUrl();
                 FollowEdits();
+                FollowSchema();
+                break;
+            case nameof(SelectedEnvironment):
+                FollowSchema();
                 break;
             case nameof(Method) or nameof(FollowRedirects) or nameof(TimeoutSeconds) or nameof(KeptBody):
                 FollowEdits();
@@ -720,6 +728,8 @@ public sealed partial class RequestTabViewModel
     {
         OnPropertyChanged(nameof(SaveHint));
         SaveCommand.NotifyCanExecuteChanged();
+        FollowSchema();
+        CheckQuerySoon(delayed: false);
     }
 
     /// <summary>

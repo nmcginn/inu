@@ -7,6 +7,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using Inu.App.ViewModels;
 using Inu.App.Views;
@@ -769,6 +770,101 @@ public sealed class UiStallTests(ServerFixture fixture)
         await WaitUntilAsync(() => tab.ShowsOAuth2Token, because: "inherit's token to show again");
         await SettleAsync();
         probe?.Mark("done");
+        return tab;
+    }
+
+    /// <summary>
+    /// M12's slow paths (decision 137): a 3,000-line query with a problem on every line, typed in,
+    /// checked against the fixture's schema, completed at the caret, and scrolled from end to end,
+    /// with no stall. Checking and completing run off the UI thread; colouring and underlining look
+    /// only at the lines on screen; the list below the query shows the first 50 problems.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Typing_checking_and_completing_in_a_3000_line_query_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var endpoint = new GraphQLFixtureServer(fixture.Server);
+        static string Query(int count) =>
+            $"query Q {{\n{string.Join("\n", Enumerable.Range(0, count).Select(i => $"  u{i}: user(id: \"{i}\") {{ id name nope{i} posts(first: 2) {{ title }} }}"))}\n}}";
+        var directory = NewDirectory();
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "opencollection.yml"), "opencollection: 1.0.0\n\ninfo:\n  name: Big\n", Token);
+        foreach (var (name, query) in new[] { ("warm", Query(1)), ("large", Query(3_000)) })
+        {
+            var body = string.Join("\n", query.Split('\n').Select(l => "      " + l));
+            await File.WriteAllTextAsync(Path.Combine(directory, $"{name}.yml"), $"info:\n  name: {name}\n  type: graphql\n  seq: 1\n\ngraphql:\n  method: POST\n  url: \"{endpoint.Url}\"\n  body:\n    query: |-\n{body}\n", Token);
+        }
+
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using var shown = await CollectionWindowAsync();
+        var (vm, window) = shown;
+        await vm.Collections.OpenAsync(directory, save: false);
+        await SettleAsync();
+
+        // The warm-up: every step once, on a small query, so the probe measures INU, not the JIT.
+        var warm = await GraphQLStepsAsync(vm, window, "warm", probe: null);
+        Assert.Single(warm.QueryProblems);
+
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var tab = await GraphQLStepsAsync(vm, window, "large", probe);
+        probe.Dispose();
+
+        Assert.Equal(3_000, tab.QueryProblems.Count);
+        Assert.Equal(RequestTabViewModel.ListedProblemsLimit, tab.ListedQueryProblems.Count);
+        Assert.Equal("3000 problems in the query; the first 50 are listed", tab.QueryProblemsSummary);
+        Report("3,000-line GraphQL query: open, check, type, complete, scroll", probe);
+        Assert.True(probe.Samples > 20, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>Opens a GraphQL request, fetches its schema, waits for its check, types on its last line, completes there, and scrolls up and down.</summary>
+    private static async Task<RequestTabViewModel> GraphQLStepsAsync(MainWindowViewModel vm, MainWindow window, string name, DispatcherStallProbe? probe)
+    {
+        probe?.Mark("open");
+        await vm.OpenCollectionRowCommand.ExecuteAsync(vm.Collections.Rows.Single(r => r.Name == name));
+        var tab = vm.SelectedTab!;
+        await SettleAsync();
+        window.GetVisualDescendants().OfType<RequestTabView>().Single(v => ReferenceEquals(v.DataContext, tab)).Named<TabItem>("BodyTab").IsSelected = true;
+        await SettleAsync();
+        probe?.Mark("fetch schema");
+        await tab.FetchSchemaCommand.ExecuteAsync(null);
+        Assert.NotNull(tab.QuerySchema);
+        var lineCount = tab.GraphQLQuery.LineCount;
+        var problems = lineCount - 2;
+        await WaitUntilAsync(() => tab.QueryProblems.Count == problems, because: "the check against the schema");
+        await SettleAsync();
+
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single(e => e.Name == "GraphQLQueryEditor" && ReferenceEquals(e.DataContext, tab));
+        editor.TextArea.Focus();
+        var last = tab.GraphQLQuery.GetLineByNumber(lineCount - 1);
+        editor.CaretOffset = last.Offset + last.Length - 2;
+        editor.ScrollToEnd();
+        await SettleAsync();
+        probe?.Mark("type");
+        foreach (var c in " em")
+        {
+            window.KeyTextInput(c.ToString());
+            await Task.Delay(30, Token);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        await WaitUntilAsync(() => GraphQLEditor.OpenCompletion(editor) is not null, because: "the suggestions as a word begins");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        probe?.Mark("complete");
+        await GraphQLEditor.CompleteAsync(editor);
+        Assert.NotNull(GraphQLEditor.OpenCompletion(editor));
+        // Each check makes a new list; any started before Enter is dropped unseen.
+        var before = tab.QueryProblems;
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.Contains("nope", last.Length > 0 ? tab.GraphQLQuery.GetText(last) : "", StringComparison.Ordinal);
+        Assert.Contains(" email", tab.GraphQLQuery.GetText(last), StringComparison.Ordinal);
+        await WaitUntilAsync(() => !ReferenceEquals(tab.QueryProblems, before) && tab.QueryProblems.Count == problems, because: "the check after typing");
+        probe?.Mark("scroll");
+        editor.ScrollToHome();
+        await SettleAsync();
+        editor.ScrollToEnd();
+        await SettleAsync();
         return tab;
     }
 

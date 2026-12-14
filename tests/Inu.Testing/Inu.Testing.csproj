@@ -10,5 +10,6 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\src\Inu.Core\Inu.Core.csproj" />
+    <PackageReference Include="HotChocolate" />
   </ItemGroup>
 </Project>

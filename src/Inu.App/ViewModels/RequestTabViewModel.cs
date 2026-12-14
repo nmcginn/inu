@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using Inu.Core.Auth;
 using Inu.Core.Bodies;
 using Inu.Core.Collections;
+using Inu.Core.GraphQL;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Storage;
@@ -49,6 +50,9 @@ public interface ISendHost
 
     /// <summary>The OAuth 2.0 tokens INU keeps, in its database, shared with <c>inu run</c> (decision 133).</summary>
     IOAuth2TokenCache TokenCache { get; }
+
+    /// <summary>The GraphQL schemas fetched while INU runs, by endpoint and environment, shared by every tab (decision 137).</summary>
+    GraphQLSchemaCache Schemas { get; }
 
     /// <summary>
     /// <paramref name="request"/> prepared to send, off the UI thread, with its collection's chosen

@@ -215,6 +215,7 @@ public sealed class ThemeTests(ServerFixture fixture)
             "InuMethodGet", "InuMethodPost", "InuMethodPut", "InuMethodPatch", "InuMethodDelete", "InuMethodOther",
             "InuStatusSuccess", "InuStatusRedirect", "InuStatusClientError", "InuStatusFailure", "InuErrorText",
             .. JsonColorizer.Keys,
+            .. GraphQLColorizer.Keys,
         ];
         var pairs = new List<(string Text, string Surface)>();
         pairs.AddRange(texts.SelectMany(text => surfaces.Select(surface => (text, surface))));
@@ -223,8 +224,8 @@ public sealed class ThemeTests(ServerFixture fixture)
         // Ordinary text on the banners, on selected text, and on a selected row; the Send button's text on the accent.
         pairs.AddRange(PlainTextSurfaces.Select(surface => ("SystemControlForegroundBaseHighBrush", surface)));
         pairs.Add(("AccentButtonForeground", "AccentButtonBackground"));
-        // A marked reference keeps its text's colour (decision 128): in a JSON body, a string's.
-        pairs.AddRange(JsonColorizer.Keys.Select(text => (text, "InuUndefinedVariableBackground")));
+        // A marked reference keeps its text's colour (decision 128): in a JSON body, a string's; in a query, a string's.
+        pairs.AddRange(JsonColorizer.Keys.Concat(GraphQLColorizer.Keys).Select(text => (text, "InuUndefinedVariableBackground")));
 
         var failures = pairs
             .Select(p => (p.Text, p.Surface, Ratio: Contrast(Colour(p.Text, variant), Colour(p.Surface, variant))))
@@ -255,6 +256,7 @@ public sealed class ThemeTests(ServerFixture fixture)
     public void Every_colour_the_views_ask_the_palette_for_is_in_both_themes()
     {
         var keys = new List<string>(JsonColorizer.Keys);
+        keys.AddRange(GraphQLColorizer.Keys);
         keys.AddRange(ReferenceMarks.Keys);
         keys.AddRange(Enum.GetValues<StatusKind>().SelectMany(kind => new[] { Tint.StatusKey(kind), Tint.StatusKey(kind) + "Background" }));
         keys.AddRange(Methods.Select(Tint.MethodKey));

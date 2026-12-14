@@ -41,6 +41,16 @@
       <SolidColorBrush x:Key="InuJsonBoolean" Color="#7C45D6" />
       <SolidColorBrush x:Key="InuJsonNull" Color="#5F6670" />
 
+      <!-- GraphQL in the query editor (decision 137). -->
+      <SolidColorBrush x:Key="InuGraphQLKeyword" Color="#7C45D6" />
+      <SolidColorBrush x:Key="InuGraphQLArgument" Color="#0550AE" />
+      <SolidColorBrush x:Key="InuGraphQLType" Color="#0E6E6E" />
+      <SolidColorBrush x:Key="InuGraphQLVariable" Color="#A3264A" />
+      <SolidColorBrush x:Key="InuGraphQLDirective" Color="#8A4600" />
+      <SolidColorBrush x:Key="InuGraphQLString" Color="#116329" />
+      <SolidColorBrush x:Key="InuGraphQLNumber" Color="#953800" />
+      <SolidColorBrush x:Key="InuGraphQLComment" Color="#5F6670" />
+
       <!-- Banners: something to know about, and something that went wrong. -->
       <SolidColorBrush x:Key="InuWarningBackground" Color="#FFF5DD" />
       <SolidColorBrush x:Key="InuWarningBorder" Color="#E3B04B" />
@@ -91,6 +101,15 @@
       <SolidColorBrush x:Key="InuJsonNumber" Color="#FFAA66" />
       <SolidColorBrush x:Key="InuJsonBoolean" Color="#D2A8FF" />
       <SolidColorBrush x:Key="InuJsonNull" Color="#9BA3AD" />
+
+      <SolidColorBrush x:Key="InuGraphQLKeyword" Color="#D2A8FF" />
+      <SolidColorBrush x:Key="InuGraphQLArgument" Color="#7CC4FF" />
+      <SolidColorBrush x:Key="InuGraphQLType" Color="#5FD3C6" />
+      <SolidColorBrush x:Key="InuGraphQLVariable" Color="#FF8FAB" />
+      <SolidColorBrush x:Key="InuGraphQLDirective" Color="#F0B072" />
+      <SolidColorBrush x:Key="InuGraphQLString" Color="#86D993" />
+      <SolidColorBrush x:Key="InuGraphQLNumber" Color="#FFAA66" />
+      <SolidColorBrush x:Key="InuGraphQLComment" Color="#9BA3AD" />
 
       <SolidColorBrush x:Key="InuWarningBackground" Color="#33290F" />
       <SolidColorBrush x:Key="InuWarningBorder" Color="#8A6514" />

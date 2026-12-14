@@ -77,6 +77,19 @@ src/
       QueryStrings.cs       #     qs.stringify's form body, and URLSearchParams.append on a URL kept as written
       OAuth2Profile.cs      #     a named client-credentials client kept in INU (decision 132), as the grant it asks
                             #     with; OAuth2Profiles: finding one by name, the names there are, what can't be kept
+    GraphQL/                #   GraphQL for the query editor (PLAN §4.8, decision 137), hand-written, no dependency:
+      GraphQLLexer.cs       #     the spec's tokens for an editor: never throws, reads any text, a bad token is a token
+                            #     saying why; Bruno's {{variables}} as placeholders where a value goes
+      GraphQLSyntax.cs      #     the executable document as written, every node with its offsets; GraphQLDiagnostic
+      GraphQLParser.cs      #     the document, or its first syntax error with line and column (GraphQLText), as
+                            #     graphql-js stops at the first; held to Hot Chocolate's parser over a corpus
+      GraphQLValidator.cs   #     graphql-js's rules and messages: the document's own (fragments, variables, names),
+                            #     and with a schema, fields, arguments, values, directives, and fragment types
+      GraphQLCompletions.cs #     suggestions at a caret, from the tokens before it (a half-typed query still gets them)
+      GraphQLSchema.cs      #     the schema read from an introspection answer (JsonDocument), never thrown on
+      GraphQLIntrospection.cs # graphql-js 16's introspection query, the request built from a prepared one (its
+                            #     headers and auth, POST, JSON), its answer read with failures as sentences; and
+                            #     GraphQLSchemaCache, schemas by endpoint and environment, in memory
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
       OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
@@ -227,6 +240,10 @@ src/
       RequestTabViewModel.Auth.cs # a collection tab's Auth (decision 135): the mode, its fields, an API key's placement,
                               # what inherit gets; another mode starts empty, the file's own comes back as written
                               # the OAuth 2.0 token kept for its own or inherited auth, got anew or forgotten (136)
+      RequestTabViewModel.GraphQL.cs # a GraphQL request's query (decision 137): the schema it checks with, by its URL
+                              # as written and its environment, fetched on request through the request's own headers,
+                              # auth, proxy, and -k, off the UI thread and cancellable; the query checked off the UI
+                              # thread as typing pauses; completion at a caret, worked out off the UI thread
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
@@ -258,6 +275,8 @@ src/
                             #   list's menu and F2; a middle click closing a tab; closing the window asking first), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;
+                            #   GraphQLEditor, the query editor's GraphQL colouring (per line), its problems dashed
+                            #   underneath (the lines on screen), and completion in AvaloniaEdit's list (decision 137);
                             #   ReferenceMarks, the references nothing sets marked in a collection tab's text boxes (a
                             #   layer behind the presenter's text), read-only rows, and editors (per line; decision 128);
                             #   Tint, a method's or status's colour from the palette, following the theme, and
@@ -271,7 +290,8 @@ tests/
                             #   FullDiskFileSystem, CountingFileSystem (open temporary files), SpilledBody,
                             #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), ProxyEnvironmentCases
                             #   (proxy variables both front ends' tests send through, decision 98), HandoffPipes
-                            #   (a fresh inu open endpoint per test, raw clients, stuck listeners); CiBudgets and
+                            #   (a fresh inu open endpoint per test, raw clients, stuck listeners); GraphQLFixtureServer
+                            #   (a Hot Chocolate executor over a fixture schema, answering on it; decision 137); CiBudgets and
                             #   Timings, where every test's timing is recorded instead of asserted (decision 93)
   Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes,
                             # and as INUs loading (moving settings.json in) and saving settings (decision 109)
@@ -281,6 +301,8 @@ tests/
                             #   Bodies/: every awkward body CLAUDE.md lists, charsets, hex, the formatter and its limits;
                             #   Collections/: the YAML and .bru readers and writers, every fixtures/bruno collection,
                             #   prepared requests on /echo; Auth/: the OAuth 2.0 token flow against FakeTokenEndpoint
+                            #   GraphQL/: the lexer and parser (against Hot Chocolate's), validation, completion at
+                            #   fixed cursor positions, and introspection against GraphQLFixtureServer
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
                             #   fixtures/curl golden cases; the built inu.dll as a process (stdin, pipes, SIGINT);
                             #   on Windows, the built inu on a real console through WindowsPseudoConsole (ConPTY):
@@ -292,7 +314,7 @@ tests/
                             #   alone (decisions 62, 93); the response
                             #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
                             #   collections opened, browsed, and sent (CollectionTests), undefined variables marked
-                            #   where they're written (UndefinedVariableTests),
+                            #   where they're written (UndefinedVariableTests), the GraphQL query editor (GraphQLTabTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests, ThemeTests (light,
                             #   dark, and the system's; the palette's contrast; decision 119)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);

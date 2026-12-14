@@ -39,12 +39,12 @@ INU is for developers and other technical staff on mixed Windows and Mac fleets.
 | Runtime | .NET 10 (LTS), NativeAOT for release builds of both binaries |
 | GUI | Avalonia 12, compiled bindings only |
 | MVVM | CommunityToolkit.Mvvm (source generators, AOT-friendly) |
-| Editor | AvaloniaEdit + AvaloniaEdit.TextMate (JSON, GraphQL, XML grammars). *Amended by decision 57:* AvaloniaEdit's built-in JSON highlighting for now; M12 decides on TextMate for GraphQL |
+| Editor | AvaloniaEdit + AvaloniaEdit.TextMate (JSON, GraphQL, XML grammars). *Amended by decision 57:* AvaloniaEdit's built-in JSON highlighting for now; M12 decides on TextMate for GraphQL. *Amended by decision 137:* GraphQL is coloured by a hand-written colorizer over Core's GraphQL lexer; no TextMate |
 | CLI routing | System.CommandLine 2.x for subcommands (verify AOT-clean in M2), with a hand-written parser for the curl-style flags of `inu send` |
 | HTTP engine | `HttpClient` over a `SocketsHttpHandler` configured per request |
 | JSON | System.Text.Json: source-generated for app models; `Utf8JsonReader` / `JsonDocument` for arbitrary response bodies |
 | History store | SQLite in WAL mode via Microsoft.Data.Sqlite (verify AOT-clean in M3); large bodies stored as sibling files |
-| GraphQL parsing | `HotChocolate.Language` (pending an AOT/trim check; see Risks) |
+| GraphQL parsing | `HotChocolate.Language` (pending an AOT/trim check; see Risks). *Amended by decision 137:* it passed the check, but INU's own lexer, parser, validation, and completion in `Inu.Core/GraphQL` are used instead; Hot Chocolate serves the tests only |
 | Collections | Bruno file format, read and write |
 | Tests | xUnit; Avalonia.Headless for the GUI; in-process Kestrel fixture for the engine and CLI tests |
 | Benchmarks | BenchmarkDotNet, plus a footprint harness (startup time, working set) |
@@ -263,7 +263,7 @@ fixtures/
 | macOS quarantines an unsigned `inu` CLI | M6. This is tied to the code-signing question. |
 | AvaloniaEdit and TextMate choke on huge documents even after pretty-printing | M5 |
 | Real GUI footprint on old hardware doesn't beat Bruno by enough to matter | M6 go/no-go |
-| `HotChocolate.Language` isn't trim or AOT clean | M12 (a one-hour spike; check it early) |
+| `HotChocolate.Language` isn't trim or AOT clean | M12 (a one-hour spike; check it early). *Checked in M12:* clean, and not used (decision 137) |
 | Bruno's format changes under us | M8 / M9 (pin fixtures to a Bruno version) |
 | Byte-identical round-tripping of Bruno's YAML format needs a lossless reader and writer; general YAML libraries reformat on write, and the common one (YamlDotNet) is reflection-based unless its static generator is used | M8 / M9, if the format question chooses YAML (*setup addition*) |
 | `SocketsHttpHandler` hides timing phases or normalises something it shouldn't | M1 |
