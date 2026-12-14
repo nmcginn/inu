@@ -198,7 +198,9 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         process.StandardInput.Close();
         var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         // Only Windows shows the file by name while it is open; elsewhere the open handle is the
-        // only way to it, so the test waits for the process to hold one.
+        // only way to it, so the test waits for the process to hold one. On Linux it waits for the
+        // file to be unlinked too: a kill in the microseconds between creating it and unlinking it
+        // can leave it, as decision 70 says, for the next send's sweep. That window isn't what this tests.
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!HoldsBodyFile(process, spillDirectory))
         {
@@ -230,7 +232,10 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
         Assert.True(left.Count == 0, $"Left behind in {directory}: {string.Join(", ", left)}");
     }
 
-    /// <summary>Whether the process has a temporary body file open: by name on Windows, through /proc on Linux, by the folder alone on macOS.</summary>
+    /// <summary>
+    /// Whether the process has a temporary body file open: by name on Windows, through /proc on
+    /// Linux (and already unlinked, which /proc says as "(deleted)"), by the folder alone on macOS.
+    /// </summary>
     private static bool HoldsBodyFile(Process process, string spillDirectory)
     {
         if (OperatingSystem.IsWindows())
@@ -244,7 +249,7 @@ public sealed class BuiltBinaryTests(ServerFixture fixture)
             {
                 return Directory.EnumerateFileSystemEntries($"/proc/{process.Id}/fd")
                     .Select(fd => new FileInfo(fd).LinkTarget)
-                    .Any(target => target?.Contains(".inu-body", StringComparison.Ordinal) == true);
+                    .Any(target => target?.EndsWith(".inu-body (deleted)", StringComparison.Ordinal) == true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
