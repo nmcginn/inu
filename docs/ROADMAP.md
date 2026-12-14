@@ -12,10 +12,10 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 
 Update this at the end of every session.
 
-- Current: M0 to M12 (Basic, Bearer, and API key auth, decisions 130, 131; OAuth 2.0 client credentials, decision 133; `inu send --oauth2-profile`, decision 134; editing a collection request's auth in its tab, decision 135; getting and forgetting a token there, decision 136; the GraphQL query editor, decision 137), M13's first slice (pasting a curl command into the window, decisions 41, 138), M14, M15, M17 to M28, and light and dark themes (decision 119) are merged. M12b, a new GraphQL request from the sidebar (decision 139), is in review. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M13b, importing a Postman collection; then M13c, an Insomnia export; then M29, releases and installing with Homebrew and winget, once the maintainer has settled its questions.
-- Open PRs waiting on review: M12b, a new GraphQL request. The quickest look: in Bruno, make a GraphQL request with New Request in a copy of `bru-orders-api` and of `orders-api`, make the same in INU, and compare the two files; and Q1 below.
-- For the maintainer, from M12b (in review): choices made without a word from you (decision 139), each worth a yes or no. Choosing GraphQL makes the method POST and HTTP makes it GET, unless a method was typed. Alt+H and Alt+G choose, the panel's first access keys. A new GraphQL request opens on Body with the caret in the query; other GraphQL tabs still open on Headers. A new `.bru` GraphQL request says `body: none` until a query is saved, which rests on what the session recalled of Bruno's app.
+- Current: M0 to M12 (Basic, Bearer, and API key auth, decisions 130, 131; OAuth 2.0 client credentials, decision 133; `inu send --oauth2-profile`, decision 134; editing a collection request's auth in its tab, decision 135; getting and forgetting a token there, decision 136; the GraphQL query editor, decision 137; a new GraphQL request from the sidebar, decision 139), M13's first slice (pasting a curl command into the window, decisions 41, 138), M14, M15, M17 to M28, and light and dark themes (decision 119) are merged. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
+- Next up (decision 141): GraphQL as a first-class citizen, M30 to M33 (a GraphQL tab without a collection, GraphQL kept as GraphQL in history, a schema documentation pane, schemas kept across restarts); then polish for a demo to a team replacing Insomnium, M34 to M36 (the method box, a density setting, a visual polish pass); then M13b, M13c, and M29.
+- Open PRs waiting on review: none. Q1 to Q3 below are open, and none blocks a task.
+- For the maintainer, from M12b (merged): choices made without a word from you (decision 139), each worth a yes or no. Choosing GraphQL makes the method POST and HTTP makes it GET, unless a method was typed. Alt+H and Alt+G choose, the panel's first access keys. A new GraphQL request opens on Body with the caret in the query; other GraphQL tabs still open on Headers. A new `.bru` GraphQL request says `body: none` until a query is saved, which rests on what the session recalled of Bruno's app.
 - For the maintainer, from M13's first slice (merged): choices made without a word from you (decision 138), each worth a yes or no. M13 is split: Postman and Insomnia are M13b and M13c. The shortcut is Ctrl+Shift+V, which macOS text apps use for "Paste and Match Style" as Cmd+Shift+V; it opens the panel from anywhere in the window, a text box included. A curl command on the clipboard is put in the panel as it opens. A pasted `-x`, `--noproxy`, or `-U` isn't used (a tab sends through INU's proxy setting), and says so; `--oauth2-profile` is refused in a paste. Chrome's "Copy as cURL" writes cookies as `-b`, which `inu send` refuses by name (cookies are an idea, not scheduled), so a copy from a site with cookies is refused until it's changed to `-H 'Cookie: …'`. The quickest look: Copy as cURL (bash, and cmd on Windows) from a browser's network panel on a local page, Ctrl+Shift+V in INU, then Ctrl+Enter twice, and compare the request with the same command run through `inu send -v`.
 - For the maintainer, from M12 (merged): three choices made without a word from you (decision 137), each worth a yes or no. `HotChocolate.Language` passed its AOT check, but INU parses, checks, and completes GraphQL with its own code in `Inu.Core/GraphQL` (Hot Chocolate serves the tests only); PLAN §4.1 is amended. A fetched schema is kept in memory by the URL as written and the environment, so a restart asks again. Fetching the schema isn't saved to history. One thing to try on your Mac: completion opens on Ctrl+Space, as in Bruno, which macOS also uses to switch input sources when more than one is set up. The quickest look: a GraphQL request against any local server (Hot Chocolate, Apollo), Fetch schema, then type in the query and press Ctrl+Space.
 - For the maintainer, from M11e (merged): the token panel sits in a collection tab's Auth when its auth, its own or inherited, gets a client-credentials token. Get access token always asks anew, as Bruno's button does, whatever INU keeps and whatever `autoFetchToken` says; Forget token drops the row both front ends read (decision 136). Neither was seen beside Bruno's own pane running. The one wording choice worth a look: `inu run`'s warnings for `autoFetchToken` off now point at the window's Auth tab. The quickest look: `fixtures/bruno/bru-hand-edited`'s Purge cache, its Auth tab, against a real authorization server (Keycloak's client credentials, say).
@@ -36,7 +36,7 @@ Update this at the end of every session.
 - For the maintainer, from M9's bodies under `data/` (merged): `fixtures/bruno/saved/` has two requests whose bodies are under `data/`. Opening `saved/` in Bruno is the check decision 107 asked for: whether they send their files, and how Bruno shows `data/`, which holds no requests (Bruno's CLI treats it as an empty folder).
 - For the maintainer, from `inu save` (merged): `fixtures/bruno/saved/` holds the files INU writes for eleven awkward requests; opening and saving them in Bruno should change nothing (decision 91).
 - **For the maintainer, M7:** `inu open` brings a running INU to the front with `Activate()`, and on Windows `inu` first lets it (`AllowSetForegroundWindow`). Neither has been seen on a real desktop; Windows may flash the taskbar button instead. The go/no-go run is the place to try it (decision 81).
-- Answered by the maintainer: closing a collection tab with unsaved edits asks first (decision 124, task M27); variable scopes stay in Bruno's order, PLAN §4.6 amended (decision 125); global variables are INU's own, in its database (decision 126, built in M26, decision 127). `--oauth2-profile`'s profiles live in INU's database (decision 132). No questions are open.
+- Answered by the maintainer: closing a collection tab with unsaved edits asks first (decision 124, task M27); variable scopes stay in Bruno's order, PLAN §4.6 amended (decision 125); global variables are INU's own, in its database (decision 126, built in M26, decision 127). `--oauth2-profile`'s profiles live in INU's database (decision 132). GraphQL comes first, then polish for a demo, with a custom method chosen from the method list's Custom… (decision 141).
 - **For the maintainer: M6's go/no-go.** Run the artifacts on the oldest machines: the GUI against Bruno, the CLI against curl. The **Artifacts** section of a CI run on `master` has `inu-win-x64`; for macOS, `make package RID=osx-arm64` on a Mac (`RID=osx-x64` on an Intel one; decision 116). The README says how to open them unsigned.
 - Reported, not chased (decision 102): the idle GUI was over the 120 MB budget on Apple silicon's runner (122.8 to 126.2 MB, 125.4 MB on its last run, on macOS 26, against 70 to 85 MB on Intel macOS and 80 MB on Windows). CI no longer measures Apple silicon (decision 113); `make footprint` on the maintainer's Mac does, against `bench/footprint/osx-arm64.json`. Linux under Xvfb isn't held to it (decision 103).
 - For the maintainer, not blocking: the UI-stall tests run on every platform and are reported, not gated (decision 93), at five times the 50 ms bar on CI's slow runners (decision 80). Their timelines say how much of each stall was a garbage-collection pause, and whether the probe's own thread stopped too (the runner, not INU). A stall over the bar is a warning on the run: worth reading, because work moved onto the UI thread shows there first.
@@ -48,9 +48,103 @@ Questions the loop could not answer without guessing at behaviour, architecture,
 
 Q1. **Should New request turn the URL's query and path parameters into `params` rows, as Bruno's app does?** Bruno's `newHttpRequest` (in its app, which isn't on npm, so recalled rather than read) parses `?page=1` and `/:id` in the dialog's URL into `params` rows with `type: query` and `type: path`, and filestore writes them. INU's New request (decision 95, and GraphQL's, decision 139) writes the URL alone, so a request made with a query in its URL isn't the file Bruno would make, though it reads and sends the same. Options: **A**, write them as Bruno's app does; **B**, keep the URL alone. Recommendation: A, once you have made one request in Bruno with `{{baseUrl}}/users/:id?page=1` in the dialog's URL and attached the file, so the rows' shape (and whether `page` is decoded) is Bruno's and not recalled. It blocks no task; A would be a small task after M13b.
 
+Q2. **Should INU send GraphQL subscriptions?** PLAN §4.8 keeps subscriptions out of v1, and M30 to M33 leave them out. A first-class GraphQL client is often asked for them, and there are two transports: `graphql-transport-ws` over a WebSocket (Apollo, Hot Chocolate, most servers) and GraphQL over SSE. WebSocket and SSE requests are both under Ideas. Options: **A**, keep them out of v1; **B**, schedule WebSocket and SSE, then subscriptions over both; **C**, subscriptions over SSE alone, which is plain HTTP and nearest to what the engine sends now. Recommendation: A until the GraphQL tasks have merged, then B, since a team that uses subscriptions mostly uses WebSockets. It blocks no task; the documentation pane (M32) lists a schema's subscription fields either way.
+
+Q3. **Should `inu send` have a GraphQL shape of its own?** Today a GraphQL request from the terminal is a POST with a JSON body written by hand (`-d '{"query":"…"}'`), and `inu run` sends a collection's GraphQL request as Bruno does. curl has no GraphQL flags. Options: **A**, nothing more: `inu run` for saved requests, `-d` for the rest, and M31 shows either as GraphQL in the window; **B**, INU-only flags (say `--graphql-query <file|->` and `--graphql-variables <json>`) that build the body and Content-Type, which no curl command means; **C**, `inu gql <url>` as its own command, so `inu send` stays curl's. Recommendation: A for now, and C if the team asks for it: it keeps `inu send` meaning what curl means (CLAUDE.md's interoperability). It blocks no task.
+
 ---
 
 ## Open
+
+### M30: A GraphQL tab without a collection
+
+- [ ] **Open a new tab as GraphQL, and turn any tab's body into GraphQL, with M12's editor and nothing saved first.**
+  *Needs:* M12, M12b. Added at the maintainer's request (decision 141): today a GraphQL request can only be made in a collection, from the sidebar's New request (decision 139), and a tab from New tab (Ctrl+T), history, or a pasted curl command has only a text body.
+
+  *Acceptance:*
+  - New tab offers HTTP and GraphQL, by mouse and by keyboard. Ctrl+T stays an HTTP tab. A GraphQL tab opens with the method POST and the caret in its query, as a new collection GraphQL request does (decision 139).
+  - Every tab that isn't a collection's can switch its body between text and GraphQL. Switching keeps the URL, headers, and auth. Text that is already a GraphQL JSON body (`query`, and optionally `variables` and `operationName`) opens in the query and variables editors. Anything else is kept and offered back if the user switches again, never thrown away.
+  - A GraphQL tab gets everything M12 gave a collection's: the variables pane, Fetch schema with the tab's URL, headers, and auth, the shared schema cache, checking, and completion.
+  - It sends the body a collection's GraphQL request sends for the same query and variables (`CollectionRequestPreparer`'s), with `Content-Type: application/json` as a header row the user can see and change. It adds nothing else. Tests compare the bytes on the echo fixture: a plain tab and a collection request with the same query send the same bytes.
+  - Save to collection from a GraphQL tab writes a GraphQL request (`type: graphql` in YAML, `meta { type: graphql }` in `.bru`), byte for byte as M12b writes one with the same query.
+  - Awkward cases: an empty query (sent as written, with Fetch schema still offered), variables that aren't JSON (said before sending, as M12 says it), a GET GraphQL tab (sent as written, the body included, per CLAUDE.md), and Unicode in the query.
+  - A stall test switches a tab with a 5 MB text body to GraphQL and back.
+
+### M31: GraphQL stays GraphQL in history
+
+- [ ] **A GraphQL request sent from a tab or the terminal reopens from history in the query editor, and re-sends the same bytes.**
+  *Needs:* M30.
+
+  *Acceptance:*
+  - A history entry opens as a GraphQL tab when its body is a JSON object with a string `query` and, at most, `variables` (an object or `null`) and `operationName` (a string or `null`), whatever sent it: a collection request, an M30 tab, `inu run`, or `inu send -d`. Anything else opens as text, as now. Nothing is recognised by URL alone.
+  - History rows mark such an entry as GraphQL (as the sidebar's GQL marks a collection request) and show the operation's name where there is one, so `query GetUser` reads better than its URL.
+  - Re-sending an entry without editing it sends the stored body byte for byte, even where the editors show it reformatted. The test uses a body with unusual spacing, key order `variables` before `query`, and escaped Unicode. Once the query or variables are edited, the body is built as M30 builds it.
+  - Save to collection from such an entry writes a GraphQL request with the query and variables as they were sent.
+  - Telling one body from another never runs on the UI thread for a body over a threshold, and a 20 MB JSON body that isn't GraphQL opens as text with no stall over the bar (a stall test).
+
+### M32: A schema documentation pane
+
+- [ ] **Browse a fetched schema's types, fields, arguments, and descriptions beside the query, and jump there from the query.**
+  *Needs:* M12 (M30 makes it reachable without a collection, but this doesn't depend on it).
+
+  *Acceptance:*
+  - A GraphQL tab with a fetched schema has a Docs pane that can be shown and hidden by mouse and keyboard. It starts at the schema's roots (query, mutation, subscription, the last listed but not sent; Q2) and shows each type's kind, description, fields, arguments with types and defaults, enum values, input fields, interfaces, possible types, and directives. Deprecated fields and values are marked, with the reason.
+  - A type name anywhere in the pane goes to that type, with Back and Forward (Alt+Left and Alt+Right, Cmd+[ and Cmd+] on macOS).
+  - Search over type and field names, as you type, with the matches listed by type.
+  - From the query editor, a key (F1, and Ctrl+click or Cmd+click) on a field, argument, type, or enum value opens the pane at it, using M12's parser to find what is under the caret. The test asserts where each of a list of caret positions lands.
+  - Descriptions are shown as text, with Markdown's emphasis, code, and links rendered or left readable as written. No webview or HTML renderer (CLAUDE.md's guardrails). A link opens only when clicked, in the system browser.
+  - With no schema fetched, the pane says so and offers Fetch schema.
+  - The pane is virtualised, and building it never blocks the UI thread: a stall test opens it and searches a large schema (the GitHub public schema's size, about 1,000 types, written as a fixture from its published SDL or generated to that size).
+
+### M33: Schemas kept across restarts
+
+- [ ] **A fetched schema is still there after INU restarts, with when it was fetched, until it is fetched again or forgotten.**
+  *Needs:* M12. Changes decision 137's "kept in memory".
+
+  *Acceptance:*
+  - A fetched schema is written to INU's own storage (the history database or a file beside it, chosen and recorded in DECISIONS), keyed as the cache keys it now: the URL as written and the environment. It is never written into a collection's files.
+  - A tab shows when its schema was fetched ("schema from 2 days ago") and offers Fetch schema again and Forget schema. Nothing is fetched without being asked (CLAUDE.md's guardrails).
+  - Reading a stored schema is off the UI thread and lazy. Startup doesn't read schemas, and the cold-start budget holds (`make footprint`, quoted in the PR).
+  - A stored schema that can't be read (from a newer INU, or a corrupt or truncated row) is forgotten with a note, never an exception, and never stops the tab opening.
+  - The CLI writing history while the GUI stores a schema loses neither.
+  - Stored schemas have a size cap, with the oldest dropped first, stated in DECISIONS.
+
+### M34: The method box: standard methods, and Custom… for the rest
+
+- [ ] **Choose a method from a list that can't be mistyped, with Custom… for PURGE, PROPFIND, and the like.**
+  *Needs:* nothing. *Decided by the maintainer* (decision 141): a fixed list and a Custom… item, not free typing, and not the standard methods alone.
+
+  *Acceptance:*
+  - The method box is a list of GET, POST, PUT, PATCH, DELETE, HEAD, and OPTIONS (and TRACE and CONNECT if the engine sends them as written), with the method's text centred vertically and in its colour, in both themes. M36 checks it in both densities.
+  - Typing isn't possible in the box itself. Typing a letter while it has focus picks the first method that starts with it, as a native list does.
+  - Custom… opens a small text field that accepts only an HTTP token (RFC 9110's `tchar`) and says why it refuses anything else. The custom method then shows in the box as its own item and is sent exactly as typed, case included.
+  - A request whose method isn't on the list (from a file, as `fixtures/bruno/bru-hand-edited`'s Purge cache is; from history; or from a pasted `curl -X PURGE`) shows its method as the custom item, unchanged, and saving writes it back as it was. The echo fixture checks the bytes.
+  - Lower-case `get` from a file or `-X get` is shown and sent as written, not turned into `GET` (wire fidelity).
+  - The same box serves plain tabs, collection tabs, and the New request panel.
+
+### M35: A density setting
+
+- [ ] **Choose Compact (the default) or Comfortable under Settings, applied at once to the whole window.**
+  *Needs:* nothing. Added at the maintainer's request (decision 141).
+
+  *Acceptance:*
+  - Settings has Density: Compact, as now (Fluent's `DensityStyle="Compact"`), and Comfortable, with Fluent's normal density and INU's own spacing scaled to match: header rows, history and collection rows, tab headers, the toolbar, and panels. Nothing INU draws keeps a fixed compact size in Comfortable.
+  - The choice is kept in the settings table (decision 100's) and applies at once, without a restart, to every open tab and panel.
+  - Headless frames of the main window, a collection tab, Settings, and the New request panel, in both densities and both themes, are kept under `INU_TEST_FRAMES` and attached to the PR. Tests assert that nothing is clipped or overlaps at the window's minimum size in Comfortable.
+  - Switching density in a window with 20 tabs, one holding a 20 MB response, stalls the UI thread under the bar (a stall test). The idle working set is quoted in the PR for both.
+
+### M36: A visual polish pass for the demo
+
+- [ ] **Fix the misalignments, spacing, and states that make INU look unfinished, across every view, in both themes and both densities.**
+  *Needs:* M34, M35. Added at the maintainer's request (decision 141): INU will be shown to a team looking for an Insomnium replacement.
+
+  *Acceptance:*
+  - Before and after frames of every view and panel are in the PR, in light and dark at both densities: the main window empty, with a response, with an error, with a collection open, a GraphQL tab with problems and completion open, Settings, Variables, OAuth 2.0 profiles, Paste curl, New request, Save to collection, and Unsaved edits.
+  - At least these, found in the main window's frames while M30 to M35 were written: the response editor's line numbers touch the text with no gap; the selected Pretty or Raw button is filled with the same accent as Send, so it reads as a second action button rather than a selected toggle; a request tab's close button is a small target; and the request's empty header area takes the space the response needs. Fix each, or say in the PR why it stays.
+  - Text in every input, box, and button is vertically centred, and controls in one row share one height.
+  - Every list (history, collections, header rows, problems) has the same row padding at a given density, and an empty list says what goes there, as the collections list does.
+  - Nothing new is learned by the user: the same keys, and the same controls in the same places, apart from what each fix needs.
+  - A change made for one view, such as a shared style, is checked in the others' frames.
 
 ### M13b: Import a Postman collection
 
