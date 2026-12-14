@@ -32,6 +32,15 @@ public sealed partial class RequestTabView : UserControl
         }
     }
 
+    /// <summary>A problem in the list below the query: the caret goes to it.</summary>
+    private void OnQueryProblemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: Inu.Core.GraphQL.GraphQLDiagnostic problem })
+        {
+            GraphQLEditor.GoTo(GraphQLQueryEditor, problem);
+        }
+    }
+
     /// <summary>Text dropped on the body editor goes the same way as a paste.</summary>
     private void OnBodyDrop(object? sender, DragEventArgs e)
     {

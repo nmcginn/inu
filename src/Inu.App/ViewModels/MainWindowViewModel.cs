@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Inu.Core;
 using Inu.Core.Auth;
 using Inu.Core.Collections;
+using Inu.Core.GraphQL;
 using Inu.Core.Handoff;
 using Inu.Core.History;
 using Inu.Core.Http;
@@ -149,6 +150,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     public IOAuth2TokenCache TokenCache => _tokenCache ??= _services.History is { } history ? new OAuth2TokenStore(history, _services.Time) : OAuth2TokenCaches.None;
 
     private IOAuth2TokenCache? _tokenCache;
+
+    public GraphQLSchemaCache Schemas { get; } = new();
 
     public Task<PrepareResult> PrepareAsync(CollectionTree collection, CollectionRequest request, CancellationToken cancellationToken)
     {

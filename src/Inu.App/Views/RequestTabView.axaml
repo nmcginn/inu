@@ -4,6 +4,7 @@
              xmlns:views="using:Inu.App.Views"
              xmlns:ae="using:AvaloniaEdit"
              xmlns:core="using:Inu.Core.Collections"
+             xmlns:graphql="using:Inu.Core.GraphQL"
              x:Class="Inu.App.Views.RequestTabView"
              x:DataType="vm:RequestTabViewModel">
   <!-- Decision 128: every field marked below asks the tab's marks about its own text. -->
@@ -274,13 +275,44 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </DockPanel>
-          <Grid RowDefinitions="Auto,2*,Auto,*" IsVisible="{Binding ShowsGraphQLBody}">
-            <TextBlock Grid.Row="0" Text="Query" FontSize="12" Opacity="0.65" />
-            <ae:TextEditor x:Name="GraphQLQueryEditor" Grid.Row="1" Document="{Binding GraphQLQuery}" views:ReferenceMarks.IsMarked="True"
+          <Grid RowDefinitions="Auto,Auto,2*,Auto,Auto,*" IsVisible="{Binding ShowsGraphQLBody}">
+            <!-- Decision 137: the schema the query is checked and completed with, got only when asked. -->
+            <StackPanel x:Name="SchemaPanel" Grid.Row="0" Spacing="4" Margin="0,0,0,6">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock x:Name="SchemaStatusText" Text="{Binding SchemaStatus}" TextWrapping="Wrap" Opacity="0.8" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                  <Button x:Name="FetchSchemaButton" Content="Fetch schema" Command="{Binding FetchSchemaCommand}" IsVisible="{Binding IsNotFetchingSchema}"
+                          ToolTip.Tip="Ask the endpoint for its schema with the introspection query, sent with this request's URL, headers, and auth" />
+                  <Button x:Name="CancelFetchSchemaButton" Content="Cancel" Command="{Binding FetchSchemaCancelCommand}" IsVisible="{Binding IsFetchingSchema}" />
+                </StackPanel>
+              </Grid>
+              <Border Classes="error" IsVisible="{Binding HasSchemaMessage}">
+                <TextBlock x:Name="SchemaMessageText" Classes="notice" Text="{Binding SchemaMessage}" />
+              </Border>
+            </StackPanel>
+            <TextBlock Grid.Row="1" Text="Query (Ctrl+Space to complete)" FontSize="12" Opacity="0.65" />
+            <ae:TextEditor x:Name="GraphQLQueryEditor" Grid.Row="2" Document="{Binding GraphQLQuery}" views:ReferenceMarks.IsMarked="True"
+                           views:GraphQLEditor.IsEnabled="True" views:GraphQLEditor.Problems="{Binding QueryProblems}"
                            ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
                            HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
-            <TextBlock Grid.Row="2" Text="Variables (JSON)" FontSize="12" Opacity="0.65" Margin="0,6,0,0" />
-            <ae:TextEditor x:Name="GraphQLVariablesEditor" Grid.Row="3" Document="{Binding GraphQLVariables}" views:ReferenceMarks.IsMarked="True"
+            <!-- The query's problems, each a link to where it is. -->
+            <DockPanel Grid.Row="3" IsVisible="{Binding HasQueryProblems}" Margin="0,4,0,0">
+              <TextBlock DockPanel.Dock="Top" Text="{Binding QueryProblemsSummary}" FontSize="12" Opacity="0.65" />
+              <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="QueryProblemsList" ItemsSource="{Binding ListedQueryProblems}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="graphql:GraphQLDiagnostic">
+                      <Button Classes="problem" Content="{Binding}" Click="OnQueryProblemClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              Background="Transparent" BorderThickness="0" Padding="2,1" FontFamily="{StaticResource MonoFont}" FontSize="12"
+                              Foreground="{DynamicResource InuErrorText}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </DockPanel>
+            <TextBlock Grid.Row="4" Text="Variables (JSON)" FontSize="12" Opacity="0.65" Margin="0,6,0,0" />
+            <ae:TextEditor x:Name="GraphQLVariablesEditor" Grid.Row="5" Document="{Binding GraphQLVariables}" views:ReferenceMarks.IsMarked="True"
+                           views:JsonColoring.IsEnabled="True"
                            ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
                            HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
           </Grid>
