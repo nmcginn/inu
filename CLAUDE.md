@@ -29,13 +29,14 @@ In this order, when they conflict:
 
 ## Commands
 
+- `make`: list the targets, with a line on each
 - `dotnet restore`: install dependencies
 - `make run`: run the desktop app locally
 - `make check`: what gates CI (`dotnet format --verify-no-changes`, `dotnet build -warnaserror`, and every test but the performance tests). **Must pass before anything is pushed.**
 - `make perf`: the performance tests (`[Trait("Category", "Performance")]`: the UI-stall tests and the stall probe's own), on their own with their bars gated. Run it after any GUI change and quote what it says; CI runs it and reports, never fails, on it
 - `make format`: apply the formatting `make check` verifies
 - `make run-cli ARGS="send …"`: run the CLI from source
-- `make publish-aot`: NativeAOT builds of both binaries for linux-x64 (`RID=` to change) into `artifacts/publish/`; must produce zero trim or AOT warnings, and fails if the log has any
+- `make publish-aot`: NativeAOT builds of both binaries for this machine's runtime identifier (linux-x64 in a cloud session; `RID=` to choose another) into `artifacts/publish/`; must produce zero trim or AOT warnings, and fails if the log has any
 - `make bench`: BenchmarkDotNet in Release over Core's hot paths (`bench/Inu.Bench`); `BENCH='*Save*'` runs fewer. Takes minutes, so it isn't part of `make check`
 - `make package`: `publish-aot`, then the install layout (`INU` with `inu` in `bin/`, or `INU.app` on macOS) and its archive in `artifacts/package/`
 - `make footprint`: `package`, then the footprint harness (`bench/Inu.Footprint`) measures the install against PLAN §4.9 and reports a regression of more than 15% over `bench/footprint/<rid>.json`. On Linux the GUI needs a display: `xvfb-run -a make footprint`
@@ -61,7 +62,7 @@ In this order, when they conflict:
 
 ## Conventions
 
-- C# on .NET 10 (LTS), with the SDK pinned in `global.json` (`rollForward: latestPatch`) so CI and local checks agree. `Directory.Build.props` sets `Nullable=enable`, `TreatWarningsAsErrors`, `AnalysisLevel=latest-recommended`, and `IsAotCompatible=true` for every project.
+- C# on .NET 10 (LTS), with the SDK pinned in `global.json` (`rollForward: latestFeature`) so CI and local checks agree. `Directory.Build.props` sets `Nullable=enable`, `TreatWarningsAsErrors`, `AnalysisLevel=latest-recommended`, and `IsAotCompatible=true` for every project.
 - NativeAOT for release builds of both binaries. Trim and AOT analyzer warnings are errors and are never suppressed (`#pragma`, `UnconditionalSuppressMessage`, `NoWarn`). Reflection-based libraries are not allowed; System.Text.Json uses source-generated contexts for app models.
 - Avalonia uses compiled bindings only (`x:DataType` everywhere, `AvaloniaUseCompiledBindingsByDefault=true`).
 - Add a dependency only when it earns its place, and record anything notable in `docs/DECISIONS.md` with its size and startup cost.

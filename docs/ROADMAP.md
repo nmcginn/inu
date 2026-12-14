@@ -13,7 +13,7 @@ If a task is larger than one PR, land the smallest **complete** slice (one the m
 Update this at the end of every session.
 
 - Current: M0 to M12 (Basic, Bearer, and API key auth, decisions 130, 131; OAuth 2.0 client credentials, decision 133; `inu send --oauth2-profile`, decision 134; editing a collection request's auth in its tab, decision 135; getting and forgetting a token there, decision 136; the GraphQL query editor, decision 137), M13's first slice (pasting a curl command into the window, decisions 41, 138), M14, M15, M17 to M28, and light and dark themes (decision 119) are merged. M12b, a new GraphQL request from the sidebar (decision 139), is in review. CI tests, builds, packages, and measures Linux on every pull request, and Windows too on every push to `master` and by hand (decision 116); macOS is checked on the maintainer's Mac (decisions 113, 116). It attaches unsigned builds to each run (decisions 72 to 75, 93). Only functional failures fail CI: timings, the performance tests (`make perf`), and the footprint are reported on each run's summary page and as warnings (decision 93). The first measured footprint (decision 73): the idle GUI is 80 MB on Windows, 70 MB on Intel macOS, and 126 MB on Apple silicon; every other budget holds on every platform.
-- Next up: M13b, importing a Postman collection; then M13c, an Insomnia export.
+- Next up: M13b, importing a Postman collection; then M13c, an Insomnia export; then M29, releases and installing with Homebrew and winget, once the maintainer has settled its questions.
 - Open PRs waiting on review: M12b, a new GraphQL request. The quickest look: in Bruno, make a GraphQL request with New Request in a copy of `bru-orders-api` and of `orders-api`, make the same in INU, and compare the two files; and Q1 below.
 - For the maintainer, from M12b (in review): choices made without a word from you (decision 139), each worth a yes or no. Choosing GraphQL makes the method POST and HTTP makes it GET, unless a method was typed. Alt+H and Alt+G choose, the panel's first access keys. A new GraphQL request opens on Body with the caret in the query; other GraphQL tabs still open on Headers. A new `.bru` GraphQL request says `body: none` until a query is saved, which rests on what the session recalled of Bruno's app.
 - For the maintainer, from M13's first slice (merged): choices made without a word from you (decision 138), each worth a yes or no. M13 is split: Postman and Insomnia are M13b and M13c. The shortcut is Ctrl+Shift+V, which macOS text apps use for "Paste and Match Style" as Cmd+Shift+V; it opens the panel from anywhere in the window, a text box included. A curl command on the clipboard is put in the panel as it opens. A pasted `-x`, `--noproxy`, or `-U` isn't used (a tab sends through INU's proxy setting), and says so; `--oauth2-profile` is refused in a paste. Chrome's "Copy as cURL" writes cookies as `-b`, which `inu send` refuses by name (cookies are an idea, not scheduled), so a copy from a site with cookies is refused until it's changed to `-H 'Cookie: …'`. The quickest look: Copy as cURL (bash, and cmd on Windows) from a browser's network panel on a local page, Ctrl+Shift+V in INU, then Ctrl+Enter twice, and compare the request with the same command run through `inu send -v`.
@@ -70,6 +70,25 @@ Q1. **Should New request turn the URL's query and path parameters into `params` 
   - Fixture tests cover headers, bodies, auth, and variables, converted as Bruno's own Insomnia importer converts them, into a new collection written as Bruno writes one.
   - Anything that can't be converted is listed in the import report instead of being silently dropped.
 
+### M29: Install INU with one command
+
+- [ ] **Publish tagged releases on GitHub, and install them with Homebrew and winget.**
+  *Needs:* the maintainer's answers to the questions below. Added at the maintainer's request as its own chunk of work; it replaces "Homebrew tap and winget manifest" under Ideas. Today the only builds are CI's unsigned artifacts on `master` (Windows only) and `make package` on a Mac, installed by hand as the README says.
+
+  *Settle first* (put each in Open questions when this task comes up, with a recommendation):
+  - How a release is cut. Likely a `v<version>` tag the maintainer pushes, checked against `<Version>` in `Directory.Build.props`.
+  - Whether CI builds macOS for releases only. Decision 116 took the Mac jobs out to lean less on runners; a job that runs on a tag costs little, but Apple silicon runners have queued for a long time (decision 113).
+  - Where the Homebrew tap lives (a `homebrew-inu` repository, and a token the release workflow can push to it with), and whether INU is a cask (`INU.app` with `inu` linked onto the `PATH`) or the CLI a formula of its own.
+  - Whether unsigned builds go to Homebrew and winget before code signing (decision 44, under Ideas). An unsigned cask may still need the README's `xattr` step, and winget's validation may flag an unsigned binary; check both before recommending.
+
+  *Acceptance:*
+  - Pushing a release tag tests and packages `win-x64`, `osx-arm64`, and `osx-x64` with the existing `scripts/publish-aot.sh` and `scripts/package.sh`, and publishes a GitHub Release with the three archives and a SHA-256 for each. A tag that doesn't match `<Version>` fails before anything is published.
+  - `brew install` from the tap gives `INU.app` and `inu` on the `PATH`; the release workflow updates the tap's version and checksums.
+  - `winget install` gives `INU.exe` and `inu.exe` on the `PATH`, from a manifest the release workflow submits or prints for a one-command submission.
+  - A dry run (`workflow_dispatch`, publishing nothing) attaches the archives, checksums, cask or formula, and winget manifest it would publish, so a pull request can be checked without a tag.
+  - The README's **Installing a build** leads with these, keeping the manual steps for the unsigned builds.
+  - Nothing installed checks for updates or reaches the network on its own (CLAUDE.md's guardrails); updating is `brew upgrade` or `winget upgrade`.
+
 ---
 
 ## Done
@@ -119,7 +138,6 @@ The loop never starts these on its own. The maintainer moves one into **Open** t
 - `inu replay <id>`: re-send a history entry from the terminal
 - `inu diff <id> <id>`: compare two responses
 - Shell completions for bash, zsh, fish, and PowerShell
-- Homebrew tap and winget manifest
 - gRPC with server reflection (dynamic messages; check AOT early)
 - OAuth2 authorization code with PKCE (loopback redirect listener)
 - WebSocket and SSE requests
