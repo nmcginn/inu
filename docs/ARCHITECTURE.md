@@ -6,13 +6,14 @@
 
 ```
 Inu.slnx
-global.json                 # .NET SDK 10.0.115, rollForward latestPatch (decision 21)
+global.json                 # .NET SDK 10.0.115, rollForward latestFeature (decision 21)
 Directory.Build.props       # net10.0, Nullable, warnings as errors, latest-recommended analyzers,
                             # IsAotCompatible + trim/AOT/single-file analyzers, Version (decision 21)
 Directory.Packages.props    # every package version, pinned in one place
 .editorconfig               # formatting and code style that `make check` verifies
 .gitattributes              # every text file checked out with LF, Windows included (decision 75)
-Makefile                    # check, perf, format, run, run-cli, publish-aot, package, footprint, bench
+Makefile                    # help (the default), run, run-cli, check, format, perf, bench, publish-aot, package,
+                            # footprint, for this machine's RID unless RID= says otherwise (decision 140)
 .github/workflows/          # ci.yml: Linux on every pull request, Windows too on master and by hand (116);
                             #   release.yml: one platform's build, called by ci.yml. Only functional failures fail
                             #   them; timings report (decision 93)

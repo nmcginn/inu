@@ -11,11 +11,29 @@ Fire a request from your terminal with the curl flags you already know (`inu sen
 
 犬 (inu) is Japanese for dog. The mascot is a shiba; the artwork is in [`assets/mascot/`](assets/mascot/).
 
-> **Status: early.** `inu send` works: curl's common flags, a byte-exact body on stdout, and pretty JSON on a terminal (`inu send --help` lists the flags). Every send is saved to history, `inu history` lists it, `inu open` shows an entry in the desktop app, starting the app if it isn't running, and `inu save` saves an entry into a Bruno collection as a new request. The desktop app sends requests, browses that history as it grows, shows large responses without freezing, opens Bruno collections and sends their requests, and saves any entry into one. The code is being built one reviewed pull request at a time. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+## What works today
+
+INU is early: not yet released, and built one reviewed pull request at a time ([`docs/ROADMAP.md`](docs/ROADMAP.md) says what's next). What's there:
+
+- **`inu send`**: curl's common flags (`-X`, `-H`, `-d`, `-u`, `-L`, `-k`, `-x`, `-o`, `-i`, `-v`, and more), a byte-exact body on stdout when piped, pretty JSON on a terminal. A curl flag INU doesn't support is refused by name, never ignored.
+- **History**: every send is saved. `inu history` lists it, `inu open` shows an entry in the desktop app, and `inu save` saves one into a Bruno collection.
+- **Bruno collections**, in both YAML and `.bru`: opened, edited, and saved in the desktop app without disturbing the rest of each file; environments, variables, and secrets; `inu run` sends a request from one, as Bruno's CLI would.
+- **Auth**: Basic, Bearer, API key, and OAuth 2.0 client credentials, in collections and with `inu send --bearer` or `--oauth2-profile`.
+- **GraphQL**: a query editor that checks and completes against the endpoint's schema, fetched only when you ask.
+- **The desktop app** also takes a pasted curl command (Ctrl+Shift+V), shows 20 MB responses without freezing, and has light and dark themes. Both front ends honour curl's proxy variables.
+
+```sh
+inu send http://localhost:8080/users/1                # pretty JSON on a terminal
+inu send -d '{"name":"shiba"}' -H 'Content-Type: application/json' http://localhost:8080/users | jq .id
+inu history                                           # what you've sent
+inu open                                              # the latest send, in the desktop app
+inu save <id> --to my-api/users/create-user           # into a Bruno collection
+inu run my-api/users/get-user.yml --env local         # a collection request, variables filled in
+```
 
 ## Installing a build
 
-There are no releases yet. CI attaches unsigned builds to each run's summary page, under **Artifacts**: `inu-win-x64` from every [CI](https://github.com/nmcginn/inu/actions/workflows/ci.yml?query=branch%3Amaster) run on `master`. It holds the desktop app with the `inu` CLI beside it. CI doesn't build for macOS; `make package RID=osx-arm64` on a Mac does (`RID=osx-x64` on an Intel Mac), into `artifacts/package/`.
+There are no releases yet ([the roadmap](docs/ROADMAP.md) has a task for them). CI attaches unsigned builds to each run's summary page, under **Artifacts**: `inu-win-x64` from every [CI](https://github.com/nmcginn/inu/actions/workflows/ci.yml?query=branch%3Amaster) run on `master`. It holds the desktop app with the `inu` CLI beside it. CI doesn't build for macOS; `make package` on a Mac does, into `artifacts/package/`.
 
 **Windows.** Unzip `inu-<version>-win-x64.zip` wherever you keep tools; you get `INU\INU.exe` and `INU\bin\inu.exe`. Add `INU\bin` to your `PATH` for `inu`, and keep it inside `INU`: `inu open` starts the app from the folder above its own. The files aren't signed, so SmartScreen may stop the first launch: choose **More info**, then **Run anyway**. Right-clicking the zip and ticking **Unblock** in its properties before unzipping avoids that.
 
@@ -23,22 +41,27 @@ There are no releases yet. CI attaches unsigned builds to each run's summary pag
 
 ## Development
 
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (10.0.115 or later, per `global.json`), GNU `make`, and bash (on Windows, Git Bash with `make` added). Release builds also need the platform's NativeAOT toolchain: the Xcode command-line tools on macOS, the C++ build tools on Windows, and clang and zlib's development headers on Linux.
+
 ```sh
-dotnet restore
-make run                       # the desktop app
-make run-cli ARGS="send --help"  # the CLI
-make check                     # what gates CI: format, build, the functional tests; run before pushing
-make perf                      # the performance tests (UI stalls); CI reports them without gating
-make publish-aot               # NativeAOT builds of both, linux-x64 by default (RID=osx-arm64 etc.)
-make package                   # those builds laid out as an install, zipped, in artifacts/package
-make footprint                 # measure the install against the budgets in docs/PLAN.md §4.9
+make                         # list every target
+make run                     # the desktop app, from source
+make run-cli ARGS="send --help"
+make check                   # what CI gates on: format, build, the functional tests. Run before pushing
+make format                  # fix what `make check` says is misformatted
+make package                 # a NativeAOT install for this machine, in artifacts/package (RID= for another)
 ```
 
-You'll need the .NET 10 SDK, pinned in `global.json`, plus the platform's NativeAOT prerequisites for `make publish-aot` (clang and zlib development headers on Linux, the Xcode command-line tools on macOS, the C++ build tools on Windows).
+A first look around:
+
+- `src/Inu.Core` is the engine, history, Bruno I/O, variables, and GraphQL, with no UI. `src/Inu.Cli` and `src/Inu.App` (Avalonia) are thin shells over it. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) maps every module.
+- Tests run against in-process servers on loopback, so they need no network or setup: `tests/Inu.Core.Tests` for behaviour, `Inu.Cli.Tests` and `Inu.App.Tests` (headless Avalonia) for each front end, and `Inu.Architecture.Tests` to keep Core pure.
+- `fixtures/bruno/` holds sample collections to open in the app or `inu run`.
+- [`CLAUDE.md`](CLAUDE.md) has the priorities and rules every change is judged by; [`docs/PLAN.md`](docs/PLAN.md) is the design and [`docs/DECISIONS.md`](docs/DECISIONS.md) the reasoning behind it.
 
 ## How it's built
 
-Most changes are written by Claude and land as one reviewed pull request per night. [`docs/ROADMAP.md`](docs/ROADMAP.md) is the backlog that drives it, [`docs/PLAN.md`](docs/PLAN.md) is the design, and [`CLAUDE.md`](CLAUDE.md) holds the priorities everything is judged by.
+Most changes are written by Claude and land as one reviewed pull request per night. [`docs/ROADMAP.md`](docs/ROADMAP.md) is the backlog that drives it (`/nightly` in [`.claude/commands/`](.claude/commands/nightly.md) is the procedure), and the maintainer reviews each one in the morning.
 
 ## Support
 
