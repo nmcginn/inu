@@ -90,8 +90,26 @@ public static class CollectionEditor
     /// "New Request" makes one: last in the folder, its auth inherited, its URL encoded before sending,
     /// and Bruno's settings otherwise. Never replaces a file.
     /// </summary>
+    public static Task<CollectionEditResult> CreateRequestAsync(
+        CollectionTree collection, CollectionFolder folder, string name, string fileName, string method, string url, IFileSystem fileSystem, CancellationToken cancellationToken) =>
+        CreateRequestAsync(collection, folder, CollectionRequestKind.Http, name, fileName, method, url, fileSystem, cancellationToken);
+
+    /// <summary>
+    /// A new HTTP or GraphQL request (<paramref name="kind"/>, M12b) in <paramref name="folder"/>
+    /// of <paramref name="collection"/>, as Bruno's "New Request" makes either: last in the folder,
+    /// its auth inherited, its URL encoded before sending, Bruno's settings otherwise, and no body
+    /// (a GraphQL request has no query until one is typed). Never replaces a file.
+    /// </summary>
     public static async Task<CollectionEditResult> CreateRequestAsync(
-        CollectionTree collection, CollectionFolder folder, string name, string fileName, string method, string url, IFileSystem fileSystem, CancellationToken cancellationToken)
+        CollectionTree collection,
+        CollectionFolder folder,
+        CollectionRequestKind kind,
+        string name,
+        string fileName,
+        string method,
+        string url,
+        IFileSystem fileSystem,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(folder);
@@ -100,6 +118,12 @@ public static class CollectionEditor
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(fileSystem);
+
+        if (kind is not (CollectionRequestKind.Http or CollectionRequestKind.GraphQL))
+        {
+            var named = kind == CollectionRequestKind.Grpc ? "gRPC" : kind.ToString();
+            return CollectionEditResult.Failed($"INU makes HTTP and GraphQL requests, and doesn't send {named}; make a {named} request in Bruno.");
+        }
 
         var files = RequestFiles.For(collection);
         fileName = TrimExtension(fileName, files);
@@ -127,6 +151,7 @@ public static class CollectionEditor
         var text = files.NewRequest(new NewHttpRequest
         {
             Name = name,
+            Kind = kind,
             Seq = CollectionSaver.NextSeq(folder),
             Method = method,
             Url = url,

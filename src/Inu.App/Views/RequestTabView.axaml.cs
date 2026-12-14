@@ -21,6 +21,51 @@ public sealed partial class RequestTabView : UserControl
         // Drops only bubble, and AvaloniaEdit handles them on the text area, so this listens on the
         // text view inside it, which the drop passes first.
         BodyEditor.TextArea.TextView.AddHandler(DragDrop.DropEvent, OnBodyDrop, RoutingStrategies.Bubble);
+        DataContextChanged += (_, _) => FollowTab();
+        AttachedToVisualTree += (_, _) => ShowQueryIfAsked();
+    }
+
+    private RequestTabViewModel? _followed;
+
+    /// <summary>Listens to the tab this view shows, for <see cref="RequestTabViewModel.StartsInQuery"/>.</summary>
+    private void FollowTab()
+    {
+        if (_followed is not null)
+        {
+            _followed.PropertyChanged -= OnTabPropertyChanged;
+        }
+
+        _followed = DataContext as RequestTabViewModel;
+        if (_followed is not null)
+        {
+            _followed.PropertyChanged += OnTabPropertyChanged;
+        }
+
+        ShowQueryIfAsked();
+    }
+
+    private void OnTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(RequestTabViewModel.StartsInQuery) or nameof(RequestTabViewModel.IsSelected))
+        {
+            ShowQueryIfAsked();
+        }
+    }
+
+    /// <summary>
+    /// A new GraphQL request's tab, on screen: its Body section, where the query editor is, with the
+    /// caret in the editor once it's laid out.
+    /// </summary>
+    private void ShowQueryIfAsked()
+    {
+        if (_followed is not { StartsInQuery: true, IsSelected: true, ShowsGraphQLBody: true } tab || TopLevel.GetTopLevel(this) is null)
+        {
+            return;
+        }
+
+        tab.StartsInQuery = false;
+        BodyTab.IsSelected = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => GraphQLQueryEditor.TextArea.Focus(), Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>The environment list drops down: an environment file added or removed since is listed, or not.</summary>

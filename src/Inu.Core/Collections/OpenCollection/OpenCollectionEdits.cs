@@ -517,7 +517,10 @@ internal static class OpenCollectionEdits
         public string? SetBody(YamlMapping block, CollectionBody before, CollectionBody now)
         {
             var entry = block.Find("body");
-            if (now.Kind == CollectionBodyKind.None)
+
+            // stringifyGraphQLRequest writes the query and the variables only when each has text,
+            // and no body at all when neither has.
+            if (now.Kind == CollectionBodyKind.None || IsEmptyGraphQL(now))
             {
                 if (entry is not null)
                 {
@@ -537,16 +540,8 @@ internal static class OpenCollectionEdits
                 switch (now.Kind)
                 {
                     case CollectionBodyKind.GraphQL:
-                        if (before.GraphQLQuery != now.GraphQLQuery)
-                        {
-                            SetScalar(body, "query", now.GraphQLQuery, after: []);
-                        }
-
-                        if (before.GraphQLVariables != now.GraphQLVariables)
-                        {
-                            SetScalar(body, "variables", now.GraphQLVariables, after: ["query"]);
-                        }
-
+                        SetGraphQLText(body, "query", before.GraphQLQuery, now.GraphQLQuery, after: []);
+                        SetGraphQLText(body, "variables", before.GraphQLVariables, now.GraphQLVariables, after: ["query"]);
                         return null;
                     case CollectionBodyKind.FormUrlEncoded:
                         SetRows(body, "data", [.. before.Fields.Select(Row.Of)], [.. now.Fields.Select(Row.Of)], after: ["type"]);
@@ -578,6 +573,24 @@ internal static class OpenCollectionEdits
             }
 
             return null;
+        }
+
+        /// <summary>A GraphQL body's query or variables changed in place, or taken out when emptied, as Bruno leaves an empty one out.</summary>
+        private void SetGraphQLText(YamlMapping body, string key, string before, string now, string[] after)
+        {
+            if (before == now)
+            {
+                return;
+            }
+
+            if (now.Length > 0)
+            {
+                SetScalar(body, key, now, after);
+            }
+            else if (body.Find(key) is { } entry)
+            {
+                RemoveEntry(body, entry);
+            }
         }
 
         /// <summary>
@@ -844,9 +857,12 @@ internal static class OpenCollectionEdits
     private static string FlowRow(Row row) =>
         $"{{ name: {FlowString(row.Name)}, value: {FlowString(row.Value)}{(row.Type is { } type ? $", type: {type}" : "")}{(row.Enabled ? "" : ", disabled: true")} }}";
 
+    private static bool IsEmptyGraphQL(CollectionBody body) =>
+        body.Kind == CollectionBodyKind.GraphQL && body.GraphQLQuery.Length == 0 && body.GraphQLVariables.Length == 0;
+
     private static string FlowBody(CollectionBody body) => body.Kind switch
     {
-        CollectionBodyKind.GraphQL => $"{{ query: {FlowString(body.GraphQLQuery)}, variables: {FlowString(body.GraphQLVariables)} }}",
+        CollectionBodyKind.GraphQL => $"{{ {string.Join(", ", new[] { ("query", body.GraphQLQuery), ("variables", body.GraphQLVariables) }.Where(p => p.Item2.Length > 0).Select(p => $"{p.Item1}: {FlowString(p.Item2)}"))} }}",
         CollectionBodyKind.FormUrlEncoded => body.Fields.Count == 0
             ? "{ type: form-urlencoded }"
             : $"{{ type: form-urlencoded, data: [{string.Join(", ", body.Fields.Select(f => FlowRow(Row.Of(f))))}] }}",
