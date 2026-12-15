@@ -8,7 +8,8 @@ using Inu.Core.Http;
 namespace Inu.Core.GraphQL;
 
 /// <summary>What asking a server for its schema came to: the schema, why there's none, or cancelled.</summary>
-public sealed record GraphQLIntrospectionResult(GraphQLSchema? Schema, string? Error, bool Cancelled = false);
+/// <param name="PackedAnswer">With a schema, the server's answer as <see cref="GraphQLSchemaStore"/> keeps it.</param>
+public sealed record GraphQLIntrospectionResult(GraphQLSchema? Schema, string? Error, bool Cancelled = false, ReadOnlyMemory<byte> PackedAnswer = default);
 
 /// <summary>
 /// Asking a GraphQL endpoint for its schema (PLAN §4.8, decision 137): only when the user asks, with
@@ -313,7 +314,9 @@ public static class GraphQLIntrospection
             return new(null, $"{failed}: {read.Error}.{hint}");
         }
 
-        return new(read.Schema, null);
+        // Packed here, on the thread that read the answer, so a tab never holds the answer itself.
+        using var answerBytes = response.Body.OpenRead();
+        return new(read.Schema, null, PackedAnswer: GraphQLSchemaStore.Pack(answerBytes));
     }
 
     private static JsonDocument? ParseJson(MessageBody body)
@@ -334,8 +337,11 @@ public static class GraphQLIntrospection
         }
     }
 
-    /// <summary>What a tab says about the schema it checks with: where from and when, in <paramref name="zone"/>'s time, and how many types.</summary>
-    public static string Describe(GraphQLCachedSchema? cached, TimeZoneInfo zone)
+    /// <summary>
+    /// What a tab says about the schema it checks with: where from, how long ago (as of
+    /// <paramref name="now"/>) and when, in <paramref name="zone"/>'s time, and how many types.
+    /// </summary>
+    public static string Describe(GraphQLCachedSchema? cached, DateTimeOffset now, TimeZoneInfo zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
         if (cached is null)
@@ -345,7 +351,21 @@ public static class GraphQLIntrospection
 
         var types = cached.Schema.Types.Count(t => !t.Name.StartsWith("__", StringComparison.Ordinal));
         var at = TimeZoneInfo.ConvertTime(cached.FetchedAt, zone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-        return $"Schema from {cached.Endpoint}, fetched {at}: {types.ToString(CultureInfo.InvariantCulture)} types.";
+        return $"Schema from {cached.Endpoint}, fetched {Ago(now - cached.FetchedAt)} ({at}): {types.ToString(CultureInfo.InvariantCulture)} types.";
+    }
+
+    /// <summary>"just now", "5 minutes ago", "2 days ago": the largest whole unit, as a person says it.</summary>
+    public static string Ago(TimeSpan elapsed)
+    {
+        // A clock set back since the fetch is no reason to say "in 3 minutes".
+        static string Of(long n, string unit) => $"{n.ToString(CultureInfo.InvariantCulture)} {unit}{(n == 1 ? "" : "s")} ago";
+        return elapsed switch
+        {
+            { TotalMinutes: < 1 } => "just now",
+            { TotalHours: < 1 } => Of((long)elapsed.TotalMinutes, "minute"),
+            { TotalDays: < 1 } => Of((long)elapsed.TotalHours, "hour"),
+            _ => Of((long)elapsed.TotalDays, "day"),
+        };
     }
 }
 
@@ -371,21 +391,102 @@ public sealed record GraphQLSchemaKey(string Endpoint, string Environment)
 public sealed record GraphQLCachedSchema(GraphQLSchema Schema, string Endpoint, DateTimeOffset FetchedAt);
 
 /// <summary>
-/// The schemas fetched while INU runs, by endpoint and environment (decision 137): every tab for the
-/// same pair shares one, and fetching again replaces it. Kept in memory only, so a schema is never
-/// older than this run of INU.
+/// The schemas INU has, by endpoint and environment (decision 137): every tab for the same pair
+/// shares one, and fetching again replaces it. With a store (M33, decision 148), a fetched schema
+/// is also kept there, and one kept by an earlier run is read from it the first time a tab asks
+/// for its key, off the caller's thread, never at startup.
 /// </summary>
 public sealed class GraphQLSchemaCache
 {
-    private readonly ConcurrentDictionary<GraphQLSchemaKey, GraphQLCachedSchema> _schemas = new();
+    private static readonly Task<string?> NothingToRead = Task.FromResult<string?>(null);
 
+    private readonly ConcurrentDictionary<GraphQLSchemaKey, GraphQLCachedSchema> _schemas = new();
+    private readonly ConcurrentDictionary<GraphQLSchemaKey, Task<string?>> _reads = new();
+    private readonly IGraphQLSchemaStore? _store;
+
+    /// <summary>Counts fetches and forgets, so a read of the store that one overtook doesn't put back what it replaced.</summary>
+    private long _changes;
+
+    public GraphQLSchemaCache(IGraphQLSchemaStore? store = null)
+    {
+        _store = store;
+    }
+
+    /// <summary>Whether a fetched schema outlasts this run of INU: there's somewhere to keep it.</summary>
+    public bool KeepsSchemas => _store is not null;
+
+    /// <summary>The schema in memory for <paramref name="key"/>. A lookup, cheap enough for the UI thread; one still in the store needs <see cref="ReadAsync"/> first.</summary>
     public GraphQLCachedSchema? Get(GraphQLSchemaKey key) => _schemas.GetValueOrDefault(key);
 
+    /// <summary>
+    /// Reads the schema kept for <paramref name="key"/> by an earlier run into memory, once per key
+    /// however many tabs ask, on the thread pool. Returns a note when there was one that couldn't
+    /// be read (it has been forgotten), or the store couldn't be read; then the next ask tries again.
+    /// </summary>
+    public Task<string?> ReadAsync(GraphQLSchemaKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (_store is null || _schemas.ContainsKey(key))
+        {
+            return NothingToRead;
+        }
+
+        return _reads.GetOrAdd(key, k =>
+        {
+            // Counted before the read starts, so a forget that lands while it waits for the pool is seen.
+            var changes = Interlocked.Read(ref _changes);
+            return Task.Run(() => ReadFromStoreAsync(k, changes));
+        });
+    }
+
+    private async Task<string?> ReadFromStoreAsync(GraphQLSchemaKey key, long changes)
+    {
+        var read = await _store!.GetAsync(key, CancellationToken.None).ConfigureAwait(false);
+        if (read.Schema is { } kept && Interlocked.Read(ref _changes) == changes)
+        {
+            _schemas.TryAdd(key, kept);
+        }
+
+        if (read.Note is not null)
+        {
+            _reads.TryRemove(key, out _);
+        }
+
+        return read.Note;
+    }
+
+    /// <summary>Uses <paramref name="schema"/> for <paramref name="key"/> from now on, in memory only.</summary>
     public void Set(GraphQLSchemaKey key, GraphQLCachedSchema schema)
     {
         ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(schema);
+        Interlocked.Increment(ref _changes);
         _schemas[key] = schema;
+        _reads[key] = NothingToRead;
     }
 
-    public bool Forget(GraphQLSchemaKey key) => _schemas.TryRemove(key, out _);
+    /// <summary>
+    /// Uses <paramref name="schema"/> for <paramref name="key"/> from now on, at once, and keeps it
+    /// in the store with its packed answer, on the thread pool. Returns why it couldn't be kept, or <c>null</c>.
+    /// </summary>
+    public Task<string?> KeepAsync(GraphQLSchemaKey key, GraphQLCachedSchema schema, ReadOnlyMemory<byte> packedAnswer, CancellationToken cancellationToken)
+    {
+        Set(key, schema);
+        return _store is { } store && !packedAnswer.IsEmpty
+            ? Task.Run(() => store.SaveAsync(key, schema, packedAnswer, cancellationToken), CancellationToken.None)
+            : NothingToRead;
+    }
+
+    /// <summary>
+    /// Stops using the schema for <paramref name="key"/>, at once, and drops it from the store, on
+    /// the thread pool. Returns why the store couldn't drop it, or <c>null</c>.
+    /// </summary>
+    public Task<string?> ForgetAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        Interlocked.Increment(ref _changes);
+        _schemas.TryRemove(key, out _);
+        _reads[key] = NothingToRead;
+        return _store is { } store ? Task.Run(() => store.ForgetAsync(key, cancellationToken), CancellationToken.None) : NothingToRead;
+    }
 }

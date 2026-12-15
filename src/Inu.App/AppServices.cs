@@ -1,3 +1,4 @@
+using Inu.Core.GraphQL;
 using Inu.Core.Handoff;
 using Inu.Core.History;
 using Inu.Core.Http;
@@ -37,6 +38,13 @@ public sealed record AppServices
     /// hand in their own, so the machine's proxy never decides where a loopback request goes.
     /// </summary>
     public Func<string, string?> Environment { get; init; } = System.Environment.GetEnvironmentVariable;
+
+    /// <summary>
+    /// Where fetched GraphQL schemas are kept between runs (decision 148); <c>null</c> keeps them
+    /// in <see cref="History"/>'s database, or in memory alone without one. Tests hand in a store
+    /// that counts what it's asked.
+    /// </summary>
+    public IGraphQLSchemaStore? GraphQLSchemas { get; init; }
 
     /// <summary>Why there is no data directory, shown in place of the history list.</summary>
     public string? Unavailable { get; init; }

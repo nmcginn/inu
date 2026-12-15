@@ -159,7 +159,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     private IOAuth2TokenCache? _tokenCache;
 
-    public GraphQLSchemaCache Schemas { get; } = new();
+    /// <summary>
+    /// Fetched schemas, kept in the history database beside the tokens (decision 148) and read
+    /// from it only when a tab asks for one; in memory alone without a data directory.
+    /// </summary>
+    public GraphQLSchemaCache Schemas => _schemas ??= new GraphQLSchemaCache(_services.GraphQLSchemas ?? (_services.History is { } history ? new GraphQLSchemaStore(history) : null));
+
+    private GraphQLSchemaCache? _schemas;
 
     public Task<PrepareResult> PrepareAsync(CollectionTree collection, CollectionRequest request, CancellationToken cancellationToken)
     {

@@ -121,6 +121,26 @@ public sealed class HistoryConcurrencyTests
         Assert.False(settings.Settings.KeepFullHistoryBodies);
     }
 
+    /// <summary>M33: a schema the GUI keeps goes into the database <c>inu send</c> writes history to.</summary>
+    [Fact]
+    public async Task A_CLI_process_writing_history_while_the_GUI_keeps_schemas_loses_neither_and_sees_no_busy_error()
+    {
+        var directory = NewDirectory();
+
+        using var cli = Probe("write", directory, "cli", WritesPerProcess.ToString(CultureInfo.InvariantCulture));
+        using var gui = Probe("keep-schemas", directory, "200");
+        var results = await Task.WhenAll(OutcomeAsync(cli), OutcomeAsync(gui));
+
+        Assert.All(results, r => Assert.True(r.ExitCode == 0 && r.Stderr.Length == 0, $"exit {r.ExitCode}: {r.Stderr}"));
+        Assert.Equal(WritesPerProcess, (await Store(directory).ListAsync()).Count);
+        var schemas = new Inu.Core.GraphQL.GraphQLSchemaStore(new HistoryStoreOptions { Directory = directory });
+        for (var i = 0; i < 200; i++)
+        {
+            var kept = await schemas.GetAsync(Inu.Core.GraphQL.GraphQLSchemaKey.Unscoped($"http://probe.test/graphql/{i}"), Token);
+            Assert.True(kept.Schema is not null, $"schema {i}: {kept.Note}");
+        }
+    }
+
     private static Process Probe(params string[] args)
     {
         var probe = Path.Combine(AppContext.BaseDirectory, "Inu.HistoryProbe.dll");
