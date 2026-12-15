@@ -106,8 +106,12 @@ src/
       GraphQLSchema.cs      #     the schema read from an introspection answer (JsonDocument), never thrown on
       GraphQLIntrospection.cs # graphql-js 16's introspection query, the request built from a prepared one (its
                             #     headers and auth, POST, JSON) or a plain tab's (its headers as typed, M30), its
-                            #     answer read with failures as sentences; and GraphQLSchemaCache, schemas by
-                            #     endpoint and environment (a plain tab's by its URL alone), in memory
+                            #     answer read with failures as sentences and packed to keep; GraphQLSchemaCache,
+                            #     schemas by endpoint and environment (a plain tab's by its URL alone), in memory,
+                            #     reading a kept one from the store the first time a tab asks (decision 148)
+      GraphQLSchemaStore.cs #     IGraphQLSchemaStore (get, save, forget), and the `graphql_schemas` table in the
+                            #     history database: each introspection answer as received, deflated, a size cap
+                            #     dropping the oldest fetched, an unreadable row forgotten with a note (M33)
       GraphQLRequestBody.cs #     the body a GraphQL request sends, one builder for collection and plain tabs alike
                             #     (decision 142), and its reader, telling a GraphQL body from any other JSON; a look
                             #     at a body's start that rules GraphQL out unread, and the operation a history row
@@ -330,11 +334,13 @@ tests/
                             #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), ProxyEnvironmentCases
                             #   (proxy variables both front ends' tests send through, decision 98), HandoffPipes
                             #   (a fresh inu open endpoint per test, raw clients, stuck listeners); GraphQLFixtureServer
-                            #   (a Hot Chocolate executor over a fixture schema, answering on it; decision 137), and
-                            #   LargeSchema, an introspection answer of 1,000 generated types (decision 147); CiBudgets and
+                            #   (a Hot Chocolate executor over a fixture schema, answering on it; decision 137),
+                            #   LargeSchema, an introspection answer of 1,000 generated types (decision 147), and
+                            #   GeneratedIntrospection (an introspection answer of any size, decision 148); CiBudgets and
                             #   Timings, where every test's timing is recorded instead of asserted (decision 93)
   Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes,
-                            # and as INUs loading (moving settings.json in) and saving settings (decision 109)
+                            # and as INUs loading (moving settings.json in) and saving settings (decision 109), and
+                            # keeping GraphQL schemas (decision 148)
   Inu.ConsoleProbe/         # plays the user's shell on a Windows console: sets its code page, runs inu, reports it after
   Inu.Core.Tests/           # Core behaviour: the engine against Inu.Testing's servers; the history store
                             #   (round-trips, sensitive headers, retention, failures, filters, multi-process concurrency);
@@ -342,8 +348,9 @@ tests/
                             #   Collections/: the YAML and .bru readers and writers, every fixtures/bruno collection,
                             #   prepared requests on /echo; Auth/: the OAuth 2.0 token flow against FakeTokenEndpoint
                             #   GraphQL/: the lexer and parser (against Hot Chocolate's), validation, completion and
-                            #   the docs pane's F1 at fixed cursor positions, its pages, search, and Markdown, and
-                            #   introspection against GraphQLFixtureServer;
+                            #   the docs pane's F1 at fixed cursor positions, its pages, search, and Markdown,
+                            #   introspection against GraphQLFixtureServer, and kept schemas (damaged rows, the
+                            #   cap, reads raced by fetches and forgets);
                             #   Curl/: pasted commands split as each shell would (bash itself checks the POSIX
                             #   cases), and every fixtures/curl command pasted building what its argv builds
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);

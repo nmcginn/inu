@@ -8,7 +8,8 @@ namespace Inu.App.ViewModels;
 
 /// <summary>
 /// A GraphQL request's query editor (PLAN §4.8, M12, decision 137): the schema it checks with, got
-/// only when asked and shared by every tab sending to the same endpoint with the same environment;
+/// only when asked, shared by every tab sending to the same endpoint with the same environment, and
+/// kept across restarts until fetched again or forgotten (M33, decision 148);
 /// the query's problems, worked out off the UI thread as it's typed; and completion at the caret,
 /// which the view asks for.
 /// </summary>
@@ -22,7 +23,14 @@ public sealed partial class RequestTabViewModel
 
     /// <summary>The schema the query is checked and completed with, or <c>null</c> until one is fetched for this endpoint and environment.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FetchSchemaLabel), nameof(CanForgetSchema))]
     public partial GraphQLSchema? QuerySchema { get; private set; }
+
+    /// <summary>"Fetch schema", or "Fetch schema again" once the tab has one.</summary>
+    public string FetchSchemaLabel => QuerySchema is null ? "Fetch schema" : "Fetch schema again";
+
+    /// <summary>There's a schema to forget, and no fetch under way to replace it.</summary>
+    public bool CanForgetSchema => QuerySchema is not null && !IsFetchingSchema;
 
     /// <summary>Where the schema came from and when, or how to get one.</summary>
     [ObservableProperty]
@@ -36,7 +44,7 @@ public sealed partial class RequestTabViewModel
     public bool HasSchemaMessage => SchemaMessage is not null;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsNotFetchingSchema))]
+    [NotifyPropertyChangedFor(nameof(IsNotFetchingSchema), nameof(CanForgetSchema))]
     public partial bool IsFetchingSchema { get; private set; }
 
     public bool IsNotFetchingSchema => !IsFetchingSchema;
@@ -80,8 +88,42 @@ public sealed partial class RequestTabViewModel
             return;
         }
 
+        // A note or failure was about the last endpoint and environment, not this one.
+        if (_schemaKey is not null && key != _schemaKey && !IsFetchingSchema)
+        {
+            SchemaMessage = null;
+        }
+
         _schemaKey = key;
-        ShowSchema(_host.Schemas.Get(key));
+        var cached = _host.Schemas.Get(key);
+        ShowSchema(cached);
+        if (cached is null)
+        {
+            UiWork.Start(() => ReadKeptSchemaAsync(key));
+        }
+    }
+
+    /// <summary>
+    /// Takes the schema an earlier run kept for <paramref name="key"/>, read from the store on the
+    /// thread pool the first time any tab asks for it (decision 148), if the tab still wants it.
+    /// </summary>
+    private async Task ReadKeptSchemaAsync(GraphQLSchemaKey key)
+    {
+        var note = await _host.Schemas.ReadAsync(key).ConfigureAwait(true);
+        if (key != _schemaKey || !ShowsGraphQLBody)
+        {
+            return;
+        }
+
+        if (note is not null && !IsFetchingSchema)
+        {
+            SchemaMessage = note;
+        }
+
+        if (_host.Schemas.Get(key) is { } kept)
+        {
+            ShowSchema(kept);
+        }
     }
 
     /// <summary>A collection tab's URL as written, in its collection and environment; a plain tab's URL as typed (M30).</summary>
@@ -91,7 +133,7 @@ public sealed partial class RequestTabViewModel
 
     private void ShowSchema(GraphQLCachedSchema? cached)
     {
-        SchemaStatus = GraphQLIntrospection.Describe(cached, _host.Time.LocalTimeZone);
+        SchemaStatus = GraphQLIntrospection.Describe(cached, _host.Time.GetUtcNow(), _host.Time.LocalTimeZone);
         if (!ReferenceEquals(QuerySchema, cached?.Schema))
         {
             QuerySchema = cached?.Schema;
@@ -216,8 +258,7 @@ public sealed partial class RequestTabViewModel
                 return;
             }
 
-            _host.Schemas.Set(key, new GraphQLCachedSchema(schema, GraphQLIntrospection.ShownUrl(ready), _host.Time.GetUtcNow()));
-            FollowSchema(again: true);
+            Keep(key, new GraphQLCachedSchema(schema, GraphQLIntrospection.ShownUrl(ready), _host.Time.GetUtcNow()), fetched.PackedAnswer);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -261,12 +302,49 @@ public sealed partial class RequestTabViewModel
                 return;
             }
 
-            _host.Schemas.Set(key, new GraphQLCachedSchema(schema, asking.Url, _host.Time.GetUtcNow()));
-            FollowSchema(again: true);
+            Keep(key, new GraphQLCachedSchema(schema, asking.Url, _host.Time.GetUtcNow()), fetched.PackedAnswer);
         }
         finally
         {
             IsFetchingSchema = false;
+        }
+    }
+
+    /// <summary>
+    /// Uses a schema just fetched at once, and keeps it for after a restart on the thread pool; if
+    /// it can't be kept, the tab says so while still using it.
+    /// </summary>
+    private void Keep(GraphQLSchemaKey key, GraphQLCachedSchema cached, ReadOnlyMemory<byte> packedAnswer)
+    {
+        var keeping = _host.Schemas.KeepAsync(key, cached, packedAnswer, CancellationToken.None);
+        FollowSchema(again: true);
+        UiWork.Start(async () =>
+        {
+            if (await keeping.ConfigureAwait(true) is { } problem && key == _schemaKey && ReferenceEquals(QuerySchema, cached.Schema))
+            {
+                SchemaMessage = problem;
+            }
+        });
+    }
+
+    /// <summary>
+    /// Forget schema: every tab sending to this endpoint with this environment stops using its
+    /// schema, and the copy INU keeps is dropped, off the UI thread. Nothing is sent.
+    /// </summary>
+    [RelayCommand]
+    private async Task ForgetSchemaAsync()
+    {
+        if (_schemaKey is not { } key || QuerySchema is null || IsFetchingSchema)
+        {
+            return;
+        }
+
+        SchemaMessage = null;
+        var forgetting = _host.Schemas.ForgetAsync(key, CancellationToken.None);
+        FollowSchema(again: true);
+        if (await forgetting.ConfigureAwait(true) is { } problem && key == _schemaKey)
+        {
+            SchemaMessage = problem;
         }
     }
 

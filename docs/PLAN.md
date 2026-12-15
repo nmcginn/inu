@@ -178,7 +178,7 @@ The CLI and the GUI ship as separate executables.
 ### 4.8 GraphQL (GUI)
 
 - A query editor plus a variables pane (JSON). *Amended by decision 142:* any tab can be GraphQL, not only a collection's request: New tab offers it, and a tab that isn't a collection's switches its body between text and GraphQL. *Amended by decision 146:* a history entry whose body is a GraphQL request body reopens in the query editor, whatever sent it, and the sidebar marks it.
-- Introspection is fetched on demand and cached per endpoint and environment.
+- Introspection is fetched on demand and cached per endpoint and environment. *Amended by decision 148:* the cache is kept in INU's history database across restarts, until it is fetched again or forgotten, and read only when a tab asks for it.
 - *Added by decision 147:* a schema documentation pane beside the query: the schema's roots, types, fields, arguments, values, and directives, with Back and Forward, search, and F1 or Ctrl+click (Cmd+click) to open it at the name under the caret. Descriptions' Markdown is drawn as text, never as HTML.
 - Completion covers fields, arguments, enum values, and fragments, and validation errors show inline.
 - Subscriptions are out of scope for v1 (confirmed by decision 144).

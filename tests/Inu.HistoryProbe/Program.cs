@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Inu.Core.GraphQL;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Settings;
@@ -17,6 +18,29 @@ using Inu.Core.Settings;
 // inu-history-probe save-settings <directory> <count>
 //   Saves settings <count> times, toggling keep-full-bodies. Any failed save is printed to
 //   stderr, exit 1.
+// inu-history-probe keep-schemas <directory> <count>
+//   Keeps <count> GraphQL schemas, each under its own endpoint, as the GUI keeps a fetched one.
+//   Any failed save is printed to stderr, exit 1.
+if (args.Length == 3 && args[0] == "keep-schemas")
+{
+    var schemas = new GraphQLSchemaStore(new HistoryStoreOptions { Directory = args[1] });
+    var answer = """{"data":{"__schema":{"queryType":{"name":"Query"},"types":[{"kind":"OBJECT","name":"Query","fields":[{"name":"me","args":[],"type":{"kind":"SCALAR","name":"String"}}]},{"kind":"SCALAR","name":"String"}],"directives":[]}}}"""u8.ToArray();
+    var packed = GraphQLSchemaStore.Pack(new MemoryStream(answer));
+    var schema = GraphQLSchema.FromIntrospection(System.Text.Json.JsonDocument.Parse(answer).RootElement).Schema!;
+    var count = int.Parse(args[2], CultureInfo.InvariantCulture);
+    for (var i = 0; i < count; i++)
+    {
+        var endpoint = $"http://probe.test/graphql/{i.ToString(CultureInfo.InvariantCulture)}";
+        if (await schemas.SaveAsync(GraphQLSchemaKey.Unscoped(endpoint), new GraphQLCachedSchema(schema, endpoint, DateTimeOffset.UnixEpoch.AddSeconds(i)), packed, CancellationToken.None) is { } error)
+        {
+            Console.Error.WriteLine($"schema save {i} failed: {error}");
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 if (args.Length >= 2 && args[0] is "load-settings" or "save-settings")
 {
     var settings = new SettingsStore(new HistoryStoreOptions { Directory = args[1] });
@@ -49,7 +73,7 @@ if (args.Length >= 2 && args[0] is "load-settings" or "save-settings")
 
 if (args.Length != 4 && !(args.Length == 5 && args[0] == "write"))
 {
-    Console.Error.WriteLine("usage: write <dir> <tag> <count> [maxEntries] | read <dir> <expected> <timeoutMs> | load-settings <dir> | save-settings <dir> <count>");
+    Console.Error.WriteLine("usage: write <dir> <tag> <count> [maxEntries] | read <dir> <expected> <timeoutMs> | load-settings <dir> | save-settings <dir> <count> | keep-schemas <dir> <count>");
     return 2;
 }
 

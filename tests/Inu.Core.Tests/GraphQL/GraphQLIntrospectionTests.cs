@@ -239,8 +239,9 @@ public sealed class GraphQLIntrospectionTests : IAsyncLifetime
         var second = first with { FetchedAt = DateTimeOffset.UnixEpoch.AddHours(1) };
         cache.Set(local, second);
         Assert.Same(second, cache.Get(local));
-        Assert.True(cache.Forget(local));
+        Assert.Null(await cache.ForgetAsync(local, TestContext.Current.CancellationToken));
         Assert.Null(cache.Get(local));
+        Assert.False(cache.KeepsSchemas);
     }
 
     [Fact]
@@ -249,10 +250,60 @@ public sealed class GraphQLIntrospectionTests : IAsyncLifetime
         var schema = await GraphQLFixtureServer.SchemaAsync();
         var zone = TimeZoneInfo.CreateCustomTimeZone("plus-nine", TimeSpan.FromHours(9), "plus-nine", "plus-nine");
         var types = schema.Types.Count(t => !t.Name.StartsWith("__", StringComparison.Ordinal));
+        var fetched = new DateTimeOffset(2026, 12, 14, 10, 4, 5, TimeSpan.Zero);
+        var cached = new GraphQLCachedSchema(schema, "http://localhost:8080/graphql", fetched);
         Assert.Equal(
-            $"Schema from http://localhost:8080/graphql, fetched 2026-12-14 19:04:05: {types} types.",
-            GraphQLIntrospection.Describe(new GraphQLCachedSchema(schema, "http://localhost:8080/graphql", new DateTimeOffset(2026, 12, 14, 10, 4, 5, TimeSpan.Zero)), zone));
-        Assert.StartsWith("No schema yet: Fetch schema asks the endpoint for one", GraphQLIntrospection.Describe(null, zone), StringComparison.Ordinal);
+            $"Schema from http://localhost:8080/graphql, fetched 2 days ago (2026-12-14 19:04:05): {types} types.",
+            GraphQLIntrospection.Describe(cached, fetched.AddDays(2).AddHours(23), zone));
+        Assert.StartsWith("Schema from http://localhost:8080/graphql, fetched just now (2026-12-14 19:04:05)", GraphQLIntrospection.Describe(cached, fetched.AddSeconds(59), zone), StringComparison.Ordinal);
+        Assert.StartsWith("No schema yet: Fetch schema asks the endpoint for one", GraphQLIntrospection.Describe(null, fetched, zone), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0, "just now")]
+    [InlineData(59, "just now")]
+    [InlineData(60, "1 minute ago")]
+    [InlineData(59 * 60 + 59, "59 minutes ago")]
+    [InlineData(60 * 60, "1 hour ago")]
+    [InlineData(23 * 3600 + 3599, "23 hours ago")]
+    [InlineData(24 * 3600, "1 day ago")]
+    [InlineData(400 * 24 * 3600, "400 days ago")]
+    [InlineData(-3600, "just now")]
+    public void How_long_ago_is_said_in_the_largest_whole_unit(int seconds, string expected) =>
+        Assert.Equal(expected, GraphQLIntrospection.Ago(TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public async Task Cancelled_while_the_answer_is_packed_the_fetch_is_cancelled_and_nothing_is_kept()
+    {
+        var endpoint = new GraphQLFixtureServer(_server);
+        var request = GraphQLIntrospection.Request(Prepared(endpoint.Url));
+        using var sent = await Send.Engine().SendAsync(request.ToRequestSpec(), request.Options, TestContext.Current.CancellationToken);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var read = GraphQLIntrospection.Read(sent, endpoint.Url, cancelled.Token);
+
+        Assert.True(read.Cancelled);
+        Assert.Null(read.Schema);
+        Assert.Null(read.Error);
+        Assert.True(read.PackedAnswer.IsEmpty);
+        Assert.Throws<OperationCanceledException>(() => GraphQLSchemaStore.Pack(new MemoryStream(new byte[200_000]), cancelled.Token));
+        Assert.NotNull(GraphQLIntrospection.Read(sent, endpoint.Url, TestContext.Current.CancellationToken).Schema);
+    }
+
+    [Fact]
+    public async Task A_fetched_schema_comes_with_the_servers_answer_packed_as_the_store_keeps_it()
+    {
+        var endpoint = new GraphQLFixtureServer(_server);
+        var result = await Fetch(Prepared(endpoint.Url));
+        Assert.NotNull(result.Schema);
+        var unpacked = GraphQLSchemaStore.Unpack(result.PackedAnswer.ToArray());
+        Assert.Null(unpacked.Error);
+        Assert.Equal(result.Schema.Types.Select(t => t.Name), unpacked.Schema!.Types.Select(t => t.Name));
+
+        // A failure carries nothing to keep.
+        endpoint.RequiredAuthorization = "Bearer someone-else";
+        Assert.True((await Fetch(Prepared(endpoint.Url))).PackedAnswer.IsEmpty);
     }
 
     [Fact]

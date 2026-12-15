@@ -511,7 +511,7 @@ public sealed class PlainGraphQLTabTests(ServerFixture fixture)
 
         Assert.Null(tab.SchemaMessage);
         Assert.NotNull(tab.QuerySchema);
-        Assert.Matches(@"^Schema from http://127\.0\.0\.1:\d+/graphql/[0-9a-f]+, fetched \d{4}-\d\d-\d\d \d\d:\d\d:\d\d: \d+ types\.$", tab.SchemaStatus);
+        Assert.Matches(@"^Schema from http://127\.0\.0\.1:\d+/graphql/[0-9a-f]+, fetched just now \(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\): \d+ types\.$", tab.SchemaStatus);
         var asked = Assert.Single(endpoint.Requests);
         var length = GraphQLIntrospection.Body.Length;
         Assert.Equal(

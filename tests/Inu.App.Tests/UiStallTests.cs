@@ -920,6 +920,76 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     /// <summary>
+    /// M33 (decision 148): a schema the GitHub public schema's size (1,000 generated types) kept by
+    /// an earlier run is read from the history database, unpacked, and parsed off the UI thread
+    /// when a tab first sends there; the query is checked against it; then it's forgotten.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Reading_a_kept_1000_type_schema_and_forgetting_it_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var services = Services();
+        var warmUrl = "http://127.0.0.1:9/warm/graphql";
+        var largeUrl = "http://127.0.0.1:9/large/graphql";
+        await Task.Run(async () =>
+        {
+            var store = new Core.GraphQL.GraphQLSchemaStore(services.History!);
+            foreach (var (url, types) in new[] { (warmUrl, 5), (largeUrl, 1_000) })
+            {
+                var answer = GeneratedIntrospection.Answer(types);
+                using var json = System.Text.Json.JsonDocument.Parse(answer);
+                var schema = Core.GraphQL.GraphQLSchema.FromIntrospection(json.RootElement).Schema!;
+                var packed = Core.GraphQL.GraphQLSchemaStore.Pack(new MemoryStream(answer));
+                Assert.Null(await store.SaveAsync(Core.GraphQL.GraphQLSchemaKey.Unscoped(url), new Core.GraphQL.GraphQLCachedSchema(schema, url, DateTimeOffset.UtcNow.AddDays(-2)), packed, Token));
+            }
+        }, Token);
+        StartFromACollectedHeap();
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using var vm = new MainWindowViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
+        window.Show();
+        await vm.StartAsync();
+        await SettleAsync();
+
+        await KeptSchemaStepsAsync(vm, window, warmUrl, probe: null);
+
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var tab = await KeptSchemaStepsAsync(vm, window, largeUrl, probe);
+        probe.Dispose();
+
+        Assert.Null(tab.QuerySchema);
+        Report("kept 1,000-type GraphQL schema: read from the database when a tab sends there, the query checked against it, then forgotten", probe);
+        Assert.True(probe.Samples > 10, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+        window.Close();
+    }
+
+    /// <summary>A GraphQL tab whose query asks for a field the schema hasn't, sent to <paramref name="url"/>: its kept schema read, the query checked, then forgotten.</summary>
+    private static async Task<RequestTabViewModel> KeptSchemaStepsAsync(MainWindowViewModel vm, MainWindow window, string url, DispatcherStallProbe? probe)
+    {
+        probe?.Mark("new GraphQL tab");
+        vm.NewGraphQLTabCommand.Execute(null);
+        var tab = vm.SelectedTab!;
+        await SettleAsync();
+        window.GetVisualDescendants().OfType<RequestTabView>().Single(v => ReferenceEquals(v.DataContext, tab)).Named<TabItem>("BodyTab").IsSelected = true;
+        tab.GraphQLQuery.Text = "{ type3 { id field3 { id } nope } }";
+        await SettleAsync();
+        probe?.Mark("type the URL: the kept schema is read");
+        tab.Url = url;
+        await WaitUntilAsync(() => tab.QuerySchema is not null, because: $"the kept schema: {tab.SchemaMessage}");
+        await WaitUntilAsync(() => tab.QueryProblems.Count == 1, because: "the query checked against it");
+        Assert.StartsWith("Cannot query field \"nope\"", tab.QueryProblems[0].Message, StringComparison.Ordinal);
+        Assert.Contains("fetched 2 days ago", tab.SchemaStatus, StringComparison.Ordinal);
+        await SettleAsync();
+        probe?.Mark("forget it");
+        await tab.ForgetSchemaCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => tab.QueryProblems.Count == 0, because: "the query checked without it");
+        await SettleAsync();
+        return tab;
+    }
+
+    /// <summary>
     /// M12's slow paths (decision 137): a 3,000-line query with a problem on every line, typed in,
     /// checked against the fixture's schema, completed at the caret, and scrolled from end to end,
     /// with no stall. Checking and completing run off the UI thread; colouring and underlining look

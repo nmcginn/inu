@@ -39,7 +39,7 @@ public sealed class GraphQLTabTests(ServerFixture fixture)
     }
 
     /// <summary>Two GraphQL requests to the fixture's endpoint through <c>{{baseUrl}}</c>, with the folder's Bearer auth, and a second environment pointing elsewhere.</summary>
-    private static Task<string> ShopAsync(GraphQLFixtureServer endpoint, string auth = "  auth:\n    type: bearer\n    token: \"{{token}}\"\n") => WriteCollectionAsync(
+    internal static Task<string> ShopAsync(GraphQLFixtureServer endpoint, string auth = "  auth:\n    type: bearer\n    token: \"{{token}}\"\n") => WriteCollectionAsync(
         ("opencollection.yml", "opencollection: 1.0.0\n\ninfo:\n  name: Shop\n"),
         ("environments/local.yml", $"name: local\nvariables:\n  - name: baseUrl\n    value: \"{endpoint.Url[..endpoint.Url.LastIndexOf('/')]}\"\n  - name: token\n    value: right\n"),
         ("environments/staging.yml", "name: staging\nvariables:\n  - name: baseUrl\n    value: \"http://staging.invalid/graphql\"\n  - name: token\n    value: other\n"),
@@ -47,7 +47,7 @@ public sealed class GraphQLTabTests(ServerFixture fixture)
         ("api/users.yml", $"info:\n  name: Users\n  type: graphql\n  seq: 1\n\ngraphql:\n  method: POST\n  url: \"{{{{baseUrl}}}}/{endpoint.Path[(endpoint.Path.LastIndexOf('/') + 1)..]}\"\n  body:\n    query: |-\n      {Query.Replace("\n", "\n      ", StringComparison.Ordinal)}\n  auth: inherit\n"),
         ("api/me.yml", $"info:\n  name: Me\n  type: graphql\n  seq: 2\n\ngraphql:\n  method: POST\n  url: \"{{{{baseUrl}}}}/{endpoint.Path[(endpoint.Path.LastIndexOf('/') + 1)..]}\"\n  body:\n    query: \"{{ me {{ id }} }}\"\n  auth: inherit\n"));
 
-    private static async Task<MainWindowViewModel> StartedWithAsync(AppServices services, string root, string? environment = "local")
+    internal static async Task<MainWindowViewModel> StartedWithAsync(AppServices services, string root, string? environment = "local")
     {
         var vm = new MainWindowViewModel(services with { CollectionPollInterval = TimeSpan.FromHours(1) });
         await vm.StartAsync();
@@ -71,7 +71,7 @@ public sealed class GraphQLTabTests(ServerFixture fixture)
         return vm;
     }
 
-    private static async Task<RequestTabViewModel> OpenAsync(MainWindowViewModel vm, string name)
+    internal static async Task<RequestTabViewModel> OpenAsync(MainWindowViewModel vm, string name)
     {
         await vm.OpenCollectionRowCommand.ExecuteAsync(vm.Collections.Rows.Single(r => r.Name == name));
         var tab = vm.SelectedTab!;
@@ -130,7 +130,7 @@ public sealed class GraphQLTabTests(ServerFixture fixture)
 
         Assert.Null(tab.SchemaMessage);
         Assert.NotNull(tab.QuerySchema);
-        Assert.Matches(@"^Schema from http://127\.0\.0\.1:\d+/graphql/[0-9a-f]+, fetched \d{4}-\d\d-\d\d \d\d:\d\d:\d\d: \d+ types\.$", tab.SchemaStatus);
+        Assert.Matches(@"^Schema from http://127\.0\.0\.1:\d+/graphql/[0-9a-f]+, fetched just now \(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\): \d+ types\.$", tab.SchemaStatus);
         var asked = Assert.Single(endpoint.Requests);
         Assert.StartsWith($"POST {endpoint.Path} HTTP/1.1\r\nHost: 127.0.0.1:{fixture.Server.HttpPort}\r\nUser-Agent: {Core.Http.RequestDefaults.UserAgent}\r\nAccept: */*\r\nAuthorization: Bearer right\r\nContent-Type: application/json\r\n", asked, StringComparison.Ordinal);
         Assert.EndsWith("\r\n\r\n" + Encoding.UTF8.GetString(GraphQLIntrospection.Body.Span), asked, StringComparison.Ordinal);
