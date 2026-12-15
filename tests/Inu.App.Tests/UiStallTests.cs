@@ -1887,6 +1887,99 @@ public sealed class UiStallTests(ServerFixture fixture)
         AssertNoStall(probe);
     }
 
+    /// <summary>
+    /// M35, decision 150: changing density puts one dictionary in the window's resources or takes
+    /// it out, and every control sized by it measures again on the UI thread. It has to be quick
+    /// with the window at its fullest: 20 tabs (a collection's requests among them), one holding a
+    /// 20 MB response's preview, history, the collection's tree, and the flyout it is changed from.
+    /// Tabs behind the selected one lay out as they come to the front, so that is measured too.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Switching_density_with_20_tabs_open_one_holding_a_20_MB_response_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        RouteLargeBodies();
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using (var warm = await LargeResponseAsync("/stall-3mb"))
+        {
+            await OpenTwentyTabsAsync(warm);
+            await SwitchDensitiesAsync(warm, probe: null);
+        }
+
+        await using var shown = await LargeResponseAsync("/stall-20mb");
+        await OpenTwentyTabsAsync(shown);
+        StartFromACollectedHeap();
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        await SwitchDensitiesAsync(shown, probe);
+        probe.Dispose();
+
+        Assert.Equal(20, shown.Vm.Tabs.Count);
+        Assert.Equal(Core.Settings.DensityPreference.Comfortable, WindowDensity.GetDensity(shown.Window));
+        Report("switching density with 20 tabs and 20 MB JSON open", probe);
+        Assert.True(probe.Samples > 20, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>The collection's requests in tabs of their own, and plain tabs, to 20, with the large response's tab in front.</summary>
+    private static async Task OpenTwentyTabsAsync(Shown shown)
+    {
+        var vm = shown.Vm;
+        await vm.Collections.OpenAsync(Path.Combine(CollectionTests.Fixtures, "orders-api"));
+        foreach (var folder in vm.Collections.Rows.Where(r => r.Kind == CollectionRowKind.Folder).ToList())
+        {
+            vm.Collections.SetExpanded(folder, true);
+        }
+
+        foreach (var row in vm.Collections.Rows.Where(r => r.Kind == CollectionRowKind.Request).Take(8).ToList())
+        {
+            await vm.OpenCollectionRowCommand.ExecuteAsync(row);
+            await SettleAsync();
+        }
+
+        while (vm.Tabs.Count < 20)
+        {
+            vm.NewTabCommand.Execute(null);
+            await SettleAsync();
+        }
+
+        vm.SelectedTab = shown.Tab;
+        await SettleAsync();
+    }
+
+    /// <summary>Comfortable, Compact, Comfortable from the settings flyout, the window drawn in each; then three tabs behind it brought to the front and back.</summary>
+    private static async Task SwitchDensitiesAsync(Shown shown, DispatcherStallProbe? probe)
+    {
+        var settingsButton = shown.Window.Named<Button>("SettingsButton");
+        var flyout = (Flyout)settingsButton.Flyout!;
+        flyout.ShowAt(settingsButton);
+        var panel = (Panel)flyout.Content!;
+        await WaitUntilAsync(() => panel.IsVisible && panel.IsArrangeValid, because: "the flyout to open");
+        foreach (var name in new[] { "DensityComfortable", "DensityCompact", "DensityComfortable" })
+        {
+            probe?.Mark(name);
+            panel.Named<RadioButton>(name).IsChecked = true;
+            await SettleAsync();
+            using (shown.Window.CaptureRenderedFrame())
+            {
+            }
+
+            probe?.Mark("drawn");
+            await shown.Vm.Settings.Saving;
+        }
+
+        flyout.Hide();
+        foreach (var tab in new[] { shown.Vm.Tabs[1], shown.Vm.Tabs[5], shown.Vm.Tabs[^1], shown.Tab })
+        {
+            probe?.Mark($"tab {tab.Title}");
+            shown.Vm.SelectedTab = tab;
+            await SettleAsync();
+            using (shown.Window.CaptureRenderedFrame())
+            {
+            }
+        }
+    }
+
     /// <summary>Light, dark, light, dark from the settings flyout, the window drawn in each.</summary>
     private static async Task SwitchThemesAsync(Shown shown, DispatcherStallProbe? probe)
     {

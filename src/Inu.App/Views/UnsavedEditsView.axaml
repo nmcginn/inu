@@ -9,26 +9,26 @@
   </UserControl.KeyBindings>
   <!-- Decision 124: closing a collection tab with unsaved edits, or quitting with any, asks first,
        drawn as "Save to collection" is (decision 94). Tab stays inside it; Enter saves, Escape cancels. -->
-  <Border x:Name="UnsavedEditsPanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="16"
+  <Border x:Name="UnsavedEditsPanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="{DynamicResource InuPanelPadding}"
           HorizontalAlignment="Center" VerticalAlignment="Top"
           CornerRadius="6" BorderThickness="1"
           Background="{DynamicResource FlyoutPresenterBackground}"
           BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
           KeyboardNavigation.TabNavigation="Cycle">
-    <StackPanel Spacing="6">
+    <StackPanel Spacing="{DynamicResource InuSpaceM}">
       <TextBlock x:Name="UnsavedEditsHeading" Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
       <TextBlock x:Name="UnsavedEditsMessage" Text="{Binding Message}" TextWrapping="Wrap" />
-      <ItemsControl x:Name="UnsavedEditsTabs" ItemsSource="{Binding Tabs}" IsVisible="{Binding IsQuitting}" Margin="0,4,0,0">
+      <ItemsControl x:Name="UnsavedEditsTabs" ItemsSource="{Binding Tabs}" IsVisible="{Binding IsQuitting}" Margin="{DynamicResource InuAboveS}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:UnsavedTab">
-            <StackPanel Margin="0,2">
+            <StackPanel Margin="{DynamicResource InuRowMargin}">
               <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
               <TextBlock Text="{Binding Where}" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
             </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right" Margin="{DynamicResource InuAboveM}">
         <TextBlock Text="Saving…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding IsSaving}" />
         <Button x:Name="UnsavedEditsCancel" Content="Cancel" Command="{Binding CancelCommand}" ToolTip.Tip="Keep everything open, as it is (Esc)" />
         <Button x:Name="UnsavedEditsDontSave" Content="Don't save" Command="{Binding DontSaveCommand}" ToolTip.Tip="{Binding DontSaveHint}" />

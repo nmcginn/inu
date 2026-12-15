@@ -6,7 +6,7 @@
              x:Class="Inu.App.Views.ResponseView"
              x:DataType="vm:ResponseViewModel">
   <DockPanel>
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="14" Margin="0,4">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="{DynamicResource InuStatusSpacing}" Margin="{DynamicResource InuVerticalS}">
       <Border x:Name="StatusPill" Classes="pill" views:Tint.Status="{Binding Kind}">
         <TextBlock x:Name="StatusText" Text="{Binding StatusText}" FontWeight="SemiBold" />
       </Border>
@@ -18,15 +18,15 @@
     <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding HasError}">
       <SelectableTextBlock x:Name="ErrorText" TextWrapping="Wrap" Text="{Binding ErrorMessage}" />
     </Border>
-    <TabControl Padding="0,4,0,0">
+    <TabControl Padding="{DynamicResource InuTabPanePadding}">
       <TabItem Header="Body" FontSize="14">
         <DockPanel>
           <!-- Pretty or exactly as received, the rest of a preview, and the bytes to a file (PLAN §4.5). -->
-          <DockPanel DockPanel.Dock="Top" Margin="0,2">
+          <DockPanel DockPanel.Dock="Top" Margin="{DynamicResource InuRowMargin}">
             <TextBlock DockPanel.Dock="Right" x:Name="BodyCharset" Text="{Binding Charset}" Opacity="0.6" FontSize="12"
                        VerticalAlignment="Center" ToolTip.Tip="The encoding the body was decoded with" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding CanFormat}">
+            <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}">
+              <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceXS}" IsVisible="{Binding CanFormat}">
                 <Button x:Name="PrettyButton" Classes="small" Classes.accent="{Binding IsPretty}" Content="Pretty"
                         Command="{Binding ShowPrettyCommand}" ToolTip.Tip="Indented, changing whitespace only" />
                 <Button x:Name="RawButton" Classes="small" Classes.accent="{Binding IsRaw}" Content="Raw"
@@ -55,7 +55,7 @@
           <ItemsControl x:Name="ResponseHeaders" ItemsSource="{Binding Headers}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:HeaderLine">
-                <SelectableTextBlock FontFamily="{StaticResource MonoFont}" TextWrapping="Wrap" Margin="0,1">
+                <SelectableTextBlock FontFamily="{StaticResource MonoFont}" TextWrapping="Wrap" Margin="{DynamicResource InuLineMargin}">
                   <Run Text="{Binding Name}" FontWeight="SemiBold" />
                   <Run Text=": " />
                   <Run Text="{Binding Value}" />
@@ -70,7 +70,7 @@
           <ItemsControl x:Name="TimingRows" ItemsSource="{Binding Timings}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TimingLine">
-                <Grid ColumnDefinitions="220,*" Margin="0,1">
+                <Grid ColumnDefinitions="220,*" Margin="{DynamicResource InuLineMargin}">
                   <TextBlock Text="{Binding Phase}" />
                   <SelectableTextBlock Grid.Column="1" Text="{Binding Duration}" FontFamily="{StaticResource MonoFont}" />
                 </Grid>

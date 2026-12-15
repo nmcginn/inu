@@ -20,7 +20,7 @@
   <!-- Decision 141: a list that can't be mistyped, with Custom… for any other HTTP token. Fluent's
        compact padding (12,1,0,3) sets text a pixel high; even padding centres a method's capitals. -->
   <ComboBox x:Name="MethodChoices" x:DataType="vm:MethodChoicesViewModel"
-            HorizontalAlignment="Stretch" VerticalContentAlignment="Center" Padding="12,2,0,2"
+            HorizontalAlignment="Stretch" VerticalContentAlignment="Center" Padding="{DynamicResource InuMethodBoxPadding}"
             IsTextSearchEnabled="True" AutomationProperties.Name="Method"
             ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}"
             ToolTip.Tip="The request's method. Type its first letter to choose it, or choose Custom… for any other">
@@ -32,7 +32,7 @@
     </ComboBox.ItemTemplate>
     <FlyoutBase.AttachedFlyout>
       <Flyout Placement="BottomEdgeAlignedLeft">
-        <StackPanel x:Name="CustomMethodPanel" Width="320" Spacing="6">
+        <StackPanel x:Name="CustomMethodPanel" Width="320" Spacing="{DynamicResource InuSpaceM}">
           <TextBlock Text="Custom method" FontWeight="SemiBold" />
           <TextBox x:Name="CustomMethodText" Text="{Binding CustomText}" PlaceholderText="PURGE"
                    AutomationProperties.Name="Custom method"
@@ -48,7 +48,7 @@
           </Border>
           <TextBlock x:Name="CustomMethodNote" Classes="notice" Text="{Binding CustomNote}" Opacity="0.8"
                      IsVisible="{Binding HasCustomNote}" />
-          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+          <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right">
             <Button x:Name="CustomMethodCancel" Content="Cancel" Command="{Binding CancelCustomCommand}"
                     ToolTip.Tip="Keep the method as it was (Esc)" />
             <Button x:Name="CustomMethodUse" Content="Use" Classes="accent" MinWidth="70" HorizontalContentAlignment="Center"

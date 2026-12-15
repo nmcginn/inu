@@ -8,13 +8,13 @@
   </UserControl.KeyBindings>
   <!-- "Save to collection" (decision 94): a history entry into a folder of an open collection,
        through the same Core saver as inu save. Tab stays inside it while it's open. -->
-  <Border x:Name="SavePanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="16"
+  <Border x:Name="SavePanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="{DynamicResource InuPanelPadding}"
           HorizontalAlignment="Center" VerticalAlignment="Top"
           CornerRadius="6" BorderThickness="1"
           Background="{DynamicResource FlyoutPresenterBackground}"
           BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
           KeyboardNavigation.TabNavigation="Cycle">
-    <StackPanel Spacing="6">
+    <StackPanel Spacing="{DynamicResource InuSpaceM}">
       <TextBlock Text="Save to collection" FontSize="16" FontWeight="SemiBold" />
       <TextBlock x:Name="SaveWhat" Text="{Binding What}" FontFamily="{StaticResource MonoFont}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
       <TextBlock x:Name="SaveOrigin" Text="{Binding Origin}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
@@ -22,11 +22,11 @@
         <TextBlock x:Name="SaveEditedNote" Classes="notice" Text="{Binding EditedNote}" />
       </Border>
 
-      <StackPanel Spacing="6" IsVisible="{Binding IsEditing}">
+      <StackPanel Spacing="{DynamicResource InuSpaceM}" IsVisible="{Binding IsEditing}">
         <TextBlock Classes="notice" Opacity="0.8" IsVisible="{Binding HasNoCollections}"
                    Text="No collection is open to save into. Open the Bruno collection to save into: the folder with opencollection.yml or bruno.json." />
-        <TextBlock Text="Folder" Margin="0,4,0,0" IsVisible="{Binding HasFolders}" />
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+        <TextBlock Text="Folder" Margin="{DynamicResource InuAboveS}" IsVisible="{Binding HasFolders}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource InuSpaceM}">
           <ComboBox x:Name="SaveFolder" Grid.Column="0" HorizontalAlignment="Stretch"
                     ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}"
                     IsVisible="{Binding HasFolders}">
@@ -40,7 +40,7 @@
                   Command="{Binding OpenCollectionCommand}" IsVisible="{Binding CanOpenCollection}"
                   ToolTip.Tip="Open another Bruno collection to save into" />
         </Grid>
-        <TextBlock Text="Name" Margin="0,4,0,0" />
+        <TextBlock Text="Name" Margin="{DynamicResource InuAboveS}" />
         <TextBox x:Name="SaveName" Text="{Binding Name}" PlaceholderText="Get user">
           <TextBox.KeyBindings>
             <KeyBinding Gesture="Enter" Command="{Binding SaveCommand}" />
@@ -53,7 +53,7 @@
         <Border Classes="error" IsVisible="{Binding HasError}">
           <TextBlock x:Name="SaveError" Classes="notice" Text="{Binding Error}" />
         </Border>
-        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right" Margin="{DynamicResource InuAboveM}">
           <TextBlock Text="Saving…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding IsSaving}" />
           <Button x:Name="SaveCancel" Content="Cancel" Command="{Binding CloseCommand}" ToolTip.Tip="Close without saving (Esc)" />
           <Button x:Name="SaveButton" Content="Save" Classes="accent" MinWidth="80" HorizontalContentAlignment="Center"
@@ -61,12 +61,12 @@
         </StackPanel>
       </StackPanel>
 
-      <StackPanel Spacing="6" IsVisible="{Binding IsSaved}">
+      <StackPanel Spacing="{DynamicResource InuSpaceM}" IsVisible="{Binding IsSaved}">
         <TextBlock x:Name="SavedText" Classes="notice" Text="{Binding SavedText}" />
         <ItemsControl x:Name="SaveNotes" ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="x:String">
-              <TextBlock Classes="notice" Margin="0,2" Text="{Binding StringFormat='• {0}'}" />
+              <TextBlock Classes="notice" Margin="{DynamicResource InuRowMargin}" Text="{Binding StringFormat='• {0}'}" />
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>

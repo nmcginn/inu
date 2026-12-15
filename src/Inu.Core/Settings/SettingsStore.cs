@@ -41,6 +41,9 @@ public sealed record AppSettings
     /// <summary>Whether the GUI follows the operating system's light or dark look, or always uses one.</summary>
     public ThemePreference Theme { get; init; } = ThemePreference.System;
 
+    /// <summary>How much room the GUI gives its controls (decision 150): compact, the default, or comfortable.</summary>
+    public DensityPreference Density { get; init; } = DensityPreference.Compact;
+
     /// <summary>
     /// The environment chosen for each collection in the GUI, by the collection's folder (decision
     /// 127); a collection with none chosen isn't in it. <c>inu run</c> takes its environment from
@@ -67,12 +70,13 @@ public sealed record AppSettings
         && ProxyMode == other.ProxyMode
         && string.Equals(Proxy, other.Proxy, StringComparison.Ordinal)
         && Theme == other.Theme
+        && Density == other.Density
         && ChosenEnvironments.Count == other.ChosenEnvironments.Count
         && ChosenEnvironments.All(c => other.ChosenEnvironments.TryGetValue(c.Key, out var name) && string.Equals(c.Value, name, StringComparison.Ordinal))
         && Variables.Equals(other.Variables)
         && OAuth2Profiles.SequenceEqual(other.OAuth2Profiles);
 
-    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy, Theme, ChosenEnvironments.Count, Variables, OAuth2Profiles.Count);
+    public override int GetHashCode() => HashCode.Combine(KeepFullHistoryBodies, OpenCollections.Count, ProxyMode, Proxy, Theme, Density, ChosenEnvironments.Count, HashCode.Combine(Variables, OAuth2Profiles.Count));
 }
 
 /// <summary>
@@ -99,13 +103,14 @@ public static class SettingNames
     public const string ProxyMode = "proxyMode";
     public const string Proxy = "proxy";
     public const string Theme = "theme";
+    public const string Density = "density";
     public const string ChosenEnvironments = "chosenEnvironments";
     public const string GlobalVariables = "globalVariables";
     public const string EnvironmentSecrets = "environmentSecrets";
     public const string OAuth2Profiles = "oauth2Profiles";
 
     /// <summary>Every setting this version knows.</summary>
-    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy, Theme, ChosenEnvironments, GlobalVariables, EnvironmentSecrets, OAuth2Profiles];
+    public static IReadOnlyCollection<string> All { get; } = [KeepFullHistoryBodies, OpenCollections, ProxyMode, Proxy, Theme, Density, ChosenEnvironments, GlobalVariables, EnvironmentSecrets, OAuth2Profiles];
 }
 
 /// <summary>
@@ -135,6 +140,7 @@ public sealed class SettingsStore
     private const string ProxyModeName = SettingNames.ProxyMode;
     private const string ProxyName = SettingNames.Proxy;
     private const string ThemeName = SettingNames.Theme;
+    private const string DensityName = SettingNames.Density;
     private const string ChosenEnvironmentsName = SettingNames.ChosenEnvironments;
     private const string GlobalVariablesName = SettingNames.GlobalVariables;
     private const string EnvironmentSecretsName = SettingNames.EnvironmentSecrets;
@@ -430,7 +436,7 @@ public sealed class SettingsStore
         var unreadable = new List<string>();
         foreach (var (name, json) in rows)
         {
-            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName or ThemeName or ChosenEnvironmentsName or GlobalVariablesName or EnvironmentSecretsName or OAuth2ProfilesName))
+            if (name is not (KeepFullHistoryBodiesName or OpenCollectionsName or ProxyModeName or ProxyName or ThemeName or DensityName or ChosenEnvironmentsName or GlobalVariablesName or EnvironmentSecretsName or OAuth2ProfilesName))
             {
                 // A newer INU's setting: kept, untouched.
                 continue;
@@ -488,6 +494,9 @@ public sealed class SettingsStore
                 return true;
             case ThemeName when value.ValueKind == JsonValueKind.String && ParseTheme(value.GetString()!) is { } theme:
                 applied = settings with { Theme = theme };
+                return true;
+            case DensityName when value.ValueKind == JsonValueKind.String && ParseDensity(value.GetString()!) is { } density:
+                applied = settings with { Density = density };
                 return true;
             case ChosenEnvironmentsName when value.ValueKind == JsonValueKind.Object && value.EnumerateObject().All(p => p.Value.ValueKind == JsonValueKind.String):
                 applied = settings with
@@ -638,6 +647,15 @@ public sealed class SettingsStore
         _ => "system",
     };
 
+    private static DensityPreference? ParseDensity(string value) => value switch
+    {
+        "compact" => DensityPreference.Compact,
+        "comfortable" => DensityPreference.Comfortable,
+        _ => null,
+    };
+
+    private static string DensityValue(DensityPreference density) => density == DensityPreference.Comfortable ? "comfortable" : "compact";
+
     /// <summary>Every setting this version knows, as a row of JSON text.</summary>
     private static List<(string Name, string Json)> Rows(AppSettings settings) =>
     [
@@ -655,6 +673,7 @@ public sealed class SettingsStore
         (ProxyModeName, Json(w => w.WriteStringValue(ModeName(settings.ProxyMode)))),
         (ProxyName, Json(w => w.WriteStringValue(settings.Proxy))),
         (ThemeName, Json(w => w.WriteStringValue(ThemeValue(settings.Theme)))),
+        (DensityName, Json(w => w.WriteStringValue(DensityValue(settings.Density)))),
         (ChosenEnvironmentsName, Json(w =>
         {
             w.WriteStartObject();

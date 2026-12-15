@@ -42,9 +42,11 @@ jobs:
           global-json-file: global.json
 
       # Format, warnings-as-errors build, and the functional tests: what gates.
+      # The headless tests keep the frames they capture, for a reviewer to look at (decision 150).
       - run: make check
         env:
           INU_TIMING_REPORT: ${{ github.workspace }}/artifacts/timings/functional
+          INU_TEST_FRAMES: ${{ github.workspace }}/artifacts/frames
 
       # The performance tests, their bars gated inside the run, the job carrying on (decision 93).
       - name: Performance tests (reported, not gated)
@@ -68,6 +70,13 @@ jobs:
         with:
           name: timings-linux-x64
           path: artifacts/timings
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: frames-linux-x64
+          path: artifacts/frames
           if-no-files-found: ignore
 
   # Decision 72: each platform's release build, on its own platform (release.yml). Windows runs the

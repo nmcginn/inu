@@ -7,15 +7,15 @@
              x:DataType="vm:RequestTabViewModel">
   <!-- M32: the fetched schema's documentation beside the query, as GraphiQL's and Bruno's docs
        explorer shows it. A virtualised list of rows Core builds off the UI thread. -->
-  <DockPanel x:Name="DocsPanel" Margin="6,0,0,0">
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="2">
-      <Button x:Name="DocsBackButton" Theme="{StaticResource CellButton}" Content="‹" FontSize="16" Padding="8,0"
+  <DockPanel x:Name="DocsPanel" Margin="{DynamicResource InuBeforeM}">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{DynamicResource InuSpaceXS}">
+      <Button x:Name="DocsBackButton" Theme="{StaticResource CellButton}" Content="‹" FontSize="16" Padding="{DynamicResource InuGlyphButtonPadding}"
               Command="{Binding Docs.BackCommand}" ToolTip.Tip="{Binding Docs.BackHint}"
               AutomationProperties.Name="Back" />
-      <Button x:Name="DocsForwardButton" Grid.Column="1" Theme="{StaticResource CellButton}" Content="›" FontSize="16" Padding="8,0"
+      <Button x:Name="DocsForwardButton" Grid.Column="1" Theme="{StaticResource CellButton}" Content="›" FontSize="16" Padding="{DynamicResource InuGlyphButtonPadding}"
               Command="{Binding Docs.ForwardCommand}" ToolTip.Tip="{Binding Docs.ForwardHint}"
               AutomationProperties.Name="Forward" />
-      <Button x:Name="DocsTitle" Grid.Column="2" Theme="{StaticResource CellButton}" HorizontalAlignment="Left" Padding="4,2"
+      <Button x:Name="DocsTitle" Grid.Column="2" Theme="{StaticResource CellButton}" HorizontalAlignment="Left" Padding="{DynamicResource InuLinkButtonPadding}"
               Command="{Binding Docs.HomeCommand}" ToolTip.Tip="Docs: back to the schema's roots and every type">
         <TextBlock Text="{Binding Docs.Title, StringFormat='Docs: {0}'}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
       </Button>
@@ -23,13 +23,13 @@
               Command="{Binding Docs.CloseCommand}" ToolTip.Tip="{x:Static views:GraphQLDocsView.HideHint}"
               AutomationProperties.Name="Hide the docs" />
     </Grid>
-    <TextBox x:Name="DocsSearchBox" DockPanel.Dock="Top" Margin="0,4" Text="{Binding Docs.SearchText}"
+    <TextBox x:Name="DocsSearchBox" DockPanel.Dock="Top" Margin="{DynamicResource InuVerticalS}" Text="{Binding Docs.SearchText}"
              PlaceholderText="Search types and fields" IsVisible="{Binding Docs.HasSchema}"
              AutomationProperties.Name="Search types and fields" />
-    <Border DockPanel.Dock="Top" Classes="warning" IsVisible="{Binding Docs.HasNote}" Margin="0,0,0,4">
+    <Border DockPanel.Dock="Top" Classes="warning" IsVisible="{Binding Docs.HasNote}" Margin="{DynamicResource InuBelowS}">
       <TextBlock x:Name="DocsNoteText" Classes="notice" Text="{Binding Docs.Note}" />
     </Border>
-    <StackPanel x:Name="DocsNoSchemaPanel" DockPanel.Dock="Top" Spacing="8" Margin="0,8" IsVisible="{Binding Docs.HasNoSchema}">
+    <StackPanel x:Name="DocsNoSchemaPanel" DockPanel.Dock="Top" Spacing="{DynamicResource InuSpaceL}" Margin="{DynamicResource InuVerticalL}" IsVisible="{Binding Docs.HasNoSchema}">
       <TextBlock TextWrapping="Wrap" Opacity="0.8"
                  Text="No schema yet. The docs are read from the endpoint's schema, which INU asks for only when you choose Fetch schema." />
       <Panel HorizontalAlignment="Left">
@@ -43,7 +43,7 @@
              AutomationProperties.Name="Schema documentation">
       <ListBox.Styles>
         <Style Selector="ListBox.docs ListBoxItem">
-          <Setter Property="Padding" Value="6,2" />
+          <Setter Property="Padding" Value="{DynamicResource InuDocsRowPadding}" />
           <Setter Property="MinHeight" Value="0" />
           <Setter Property="CornerRadius" Value="4" />
         </Style>
