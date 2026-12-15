@@ -216,6 +216,7 @@ public sealed class ThemeTests(ServerFixture fixture)
             "InuStatusSuccess", "InuStatusRedirect", "InuStatusClientError", "InuStatusFailure", "InuErrorText",
             .. JsonColorizer.Keys,
             .. GraphQLColorizer.Keys,
+            .. GraphQLDocsRowView.Keys,
         ];
         var pairs = new List<(string Text, string Surface)>();
         pairs.AddRange(texts.SelectMany(text => surfaces.Select(surface => (text, surface))));
@@ -224,6 +225,8 @@ public sealed class ThemeTests(ServerFixture fixture)
         // Ordinary text on the banners, on selected text, and on a selected row; the Send button's text on the accent.
         pairs.AddRange(PlainTextSurfaces.Select(surface => ("SystemControlForegroundBaseHighBrush", surface)));
         pairs.Add(("AccentButtonForeground", "AccentButtonBackground"));
+        // The docs pane's colours on its selected and hovered rows (M32), and ordinary text there.
+        pairs.AddRange(GraphQLDocsRowView.Keys.Append("SystemControlForegroundBaseHighBrush").SelectMany(text => new[] { (text, "InuRowSelected"), (text, "InuRowPointerOver") }));
         // A marked reference keeps its text's colour (decision 128): in a JSON body, a string's; in a query, a string's.
         pairs.AddRange(JsonColorizer.Keys.Concat(GraphQLColorizer.Keys).Select(text => (text, "InuUndefinedVariableBackground")));
 

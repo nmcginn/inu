@@ -23,6 +23,141 @@ public sealed partial class RequestTabView : UserControl
         BodyEditor.TextArea.TextView.AddHandler(DragDrop.DropEvent, OnBodyDrop, RoutingStrategies.Bubble);
         DataContextChanged += (_, _) => FollowTab();
         AttachedToVisualTree += (_, _) => ShowQueryIfAsked();
+
+        // M32: F1 and Ctrl+click (Cmd+click) open the docs at the name in the query; tunnelling, so
+        // AvaloniaEdit's own click handling never starts a selection for them.
+        GraphQLQueryEditor.TextArea.AddHandler(KeyDownEvent, OnQueryKeyDown, RoutingStrategies.Tunnel);
+        GraphQLQueryEditor.TextArea.AddHandler(PointerPressedEvent, OnQueryPointerPressed, RoutingStrategies.Tunnel);
+        GraphQLArea.AddHandler(KeyDownEvent, OnDocsHistoryKey, RoutingStrategies.Tunnel);
+        GraphQLArea.ColumnDefinitions[0].MinWidth = 200;
+        DocsPane.Dismissed += (_, _) => GraphQLQueryEditor.TextArea.Focus();
+    }
+
+    /// <summary>The docs pane's width while it's open: its first, and then as its splitter last left it.</summary>
+    private double _docsWidth = 340;
+
+    private GraphQLDocsViewModel? _docs;
+
+    /// <summary>Follows the tab's docs pane: open, it takes its column and the Body section is shown; hidden, its column goes.</summary>
+    private void FollowDocs(RequestTabViewModel? tab)
+    {
+        if (_docs is not null)
+        {
+            _docs.PropertyChanged -= OnDocsPropertyChanged;
+        }
+
+        _docs = tab?.Docs;
+        if (_docs is not null)
+        {
+            _docs.PropertyChanged += OnDocsPropertyChanged;
+        }
+
+        SizeDocs();
+    }
+
+    private void OnDocsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(GraphQLDocsViewModel.IsOpen))
+        {
+            SizeDocs();
+            if (_docs?.IsOpen == true)
+            {
+                BodyTab.IsSelected = true;
+            }
+        }
+    }
+
+    private void SizeDocs()
+    {
+        var column = GraphQLArea.ColumnDefinitions[2];
+        if (_docs?.IsOpen == true)
+        {
+            column.MinWidth = 200;
+            column.Width = new GridLength(_docsWidth);
+        }
+        else
+        {
+            if (column.ActualWidth >= 200)
+            {
+                _docsWidth = column.ActualWidth;
+            }
+
+            column.MinWidth = 0;
+            column.Width = new GridLength(0);
+        }
+    }
+
+    /// <summary>
+    /// Ctrl+Shift+D (Cmd+Shift+D): shows the docs pane with the keyboard in its search, or hides it
+    /// with the keyboard back in the query. Only a GraphQL body has one.
+    /// </summary>
+    internal void ToggleDocs()
+    {
+        if (DataContext is not RequestTabViewModel { ShowsGraphQLBody: true } tab)
+        {
+            return;
+        }
+
+        tab.Docs.IsOpen = !tab.Docs.IsOpen;
+        if (tab.Docs.IsOpen)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(DocsPane.FocusSearch, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        else
+        {
+            GraphQLQueryEditor.TextArea.Focus();
+        }
+    }
+
+    private void OnQueryKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F1 && e.KeyModifiers == KeyModifiers.None && DataContext is RequestTabViewModel tab)
+        {
+            e.Handled = true;
+            UiWork.Start(() => tab.ShowDocsAtAsync(GraphQLQueryEditor.CaretOffset));
+        }
+    }
+
+    private void OnQueryPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var command = this.GetPlatformSettings()?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
+        if (e.KeyModifiers != command || !e.GetCurrentPoint(GraphQLQueryEditor.TextArea).Properties.IsLeftButtonPressed || DataContext is not RequestTabViewModel tab)
+        {
+            return;
+        }
+
+        if (GraphQLQueryEditor.GetPositionFromPoint(e.GetPosition(GraphQLQueryEditor)) is { } position)
+        {
+            e.Handled = true;
+            var offset = GraphQLQueryEditor.Document.GetOffset(position.Location);
+            UiWork.Start(() => tab.ShowDocsAtAsync(offset));
+        }
+    }
+
+    /// <summary>
+    /// Back and Forward in the docs, from the query or the pane: Alt+Left and Alt+Right, and
+    /// Cmd+[ and Cmd+] on macOS, as a browser has them.
+    /// </summary>
+    private void OnDocsHistoryKey(object? sender, KeyEventArgs e)
+    {
+        if (_docs is not { IsOpen: true } docs)
+        {
+            return;
+        }
+
+        var command = this.GetPlatformSettings()?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
+        var back = (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) || (command == KeyModifiers.Meta && e.Key == Key.OemOpenBrackets && e.KeyModifiers == KeyModifiers.Meta);
+        var forward = (e.Key == Key.Right && e.KeyModifiers == KeyModifiers.Alt) || (command == KeyModifiers.Meta && e.Key == Key.OemCloseBrackets && e.KeyModifiers == KeyModifiers.Meta);
+        if (back)
+        {
+            docs.BackCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (forward)
+        {
+            docs.ForwardCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private RequestTabViewModel? _followed;
@@ -40,6 +175,8 @@ public sealed partial class RequestTabView : UserControl
         {
             _followed.PropertyChanged += OnTabPropertyChanged;
         }
+
+        FollowDocs(_followed);
 
         ShowQueryIfAsked();
     }

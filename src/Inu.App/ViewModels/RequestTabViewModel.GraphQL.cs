@@ -95,8 +95,50 @@ public sealed partial class RequestTabViewModel
         if (!ReferenceEquals(QuerySchema, cached?.Schema))
         {
             QuerySchema = cached?.Schema;
+            Docs.Schema = QuerySchema;
             CheckQuerySoon(delayed: false);
         }
+    }
+
+    private int _docsLookups;
+
+    /// <summary>The schema documentation pane beside the query (M32).</summary>
+    public GraphQLDocsViewModel Docs { get; }
+
+    /// <summary>
+    /// F1, or Ctrl+click (Cmd+click on macOS), at <paramref name="offset"/> in the query: the pane
+    /// opens at what the name there is, found off the UI thread with completion's reading of the
+    /// query, so a half-typed query works too. With nothing documented there, or no schema yet,
+    /// the pane opens where it was and says why.
+    /// </summary>
+    internal async Task ShowDocsAtAsync(int offset)
+    {
+        if (QuerySchema is not { } schema)
+        {
+            _docsLookups++;
+            Docs.Note = null;
+            Docs.IsOpen = true;
+            return;
+        }
+
+        // Two quick clicks look up two names on the thread pool, which may finish in either order:
+        // the later click wins, and the earlier one's answer is dropped.
+        var lookup = ++_docsLookups;
+        var text = GraphQLQuery.CreateSnapshot();
+        var location = await Task.Run(() => GraphQLDocs.At(text.Text, offset, schema), CancellationToken.None).ConfigureAwait(true);
+        if (lookup != _docsLookups || !ReferenceEquals(schema, QuerySchema))
+        {
+            return;
+        }
+
+        if (location is null)
+        {
+            Docs.IsOpen = true;
+            Docs.Note = "There's nothing under the caret the schema documents: put it on a field, an argument, a type, an enum value, or a directive.";
+            return;
+        }
+
+        Docs.ShowAt(location);
     }
 
     /// <summary>
