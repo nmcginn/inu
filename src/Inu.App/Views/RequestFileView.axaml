@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Inu.App.ViewModels"
+             xmlns:views="using:Inu.App.Views"
              x:Class="Inu.App.Views.RequestFileView"
              x:DataType="vm:RequestFileViewModel">
   <UserControl.KeyBindings>
@@ -25,9 +26,7 @@
                      ToolTip.Tip="Opens in the query editor, with the schema's completion and checks" />
       </StackPanel>
       <Grid ColumnDefinitions="110,*" ColumnSpacing="6" IsVisible="{Binding IsCreate}">
-        <ComboBox x:Name="RequestFileMethod" Grid.Column="0" IsEditable="True" HorizontalAlignment="Stretch"
-                  ItemsSource="{x:Static vm:RequestFileViewModel.CommonMethods}"
-                  Text="{Binding Method}" FontFamily="{StaticResource MonoFont}" />
+        <views:MethodBox x:Name="RequestFileMethod" Grid.Column="0" Method="{Binding Method}" />
         <TextBox x:Name="RequestFileUrl" Grid.Column="1" Text="{Binding Url}"
                  PlaceholderText="{Binding UrlPlaceholder}" FontFamily="{StaticResource MonoFont}">
           <TextBox.KeyBindings>

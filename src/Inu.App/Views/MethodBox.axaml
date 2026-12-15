@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             xmlns:views="using:Inu.App.Views"
+             x:Class="Inu.App.Views.MethodBox">
+  <UserControl.Styles>
+    <!-- A method in the list and in the box: monospaced, in its colour (Tint.Method), centred in its row. -->
+    <Style Selector="TextBlock.methodChoice">
+      <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- Custom… is an action, not a method: in the window's own text. -->
+    <Style Selector="TextBlock.methodChoice.customEntry">
+      <Setter Property="FontFamily" Value="{DynamicResource ContentControlThemeFontFamily}" />
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+  </UserControl.Styles>
+
+  <!-- Decision 141: a list that can't be mistyped, with Custom… for any other HTTP token. Fluent's
+       compact padding (12,1,0,3) sets text a pixel high; even padding centres a method's capitals. -->
+  <ComboBox x:Name="MethodChoices" x:DataType="vm:MethodChoicesViewModel"
+            HorizontalAlignment="Stretch" VerticalContentAlignment="Center" Padding="12,2,0,2"
+            IsTextSearchEnabled="True" AutomationProperties.Name="Method"
+            ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}"
+            ToolTip.Tip="The request's method. Type its first letter to choose it, or choose Custom… for any other">
+    <ComboBox.ItemTemplate>
+      <DataTemplate x:DataType="vm:MethodChoice">
+        <TextBlock Classes="methodChoice" Classes.customEntry="{Binding IsCustomEntry}"
+                   Text="{Binding Display}" views:Tint.Method="{Binding Method}" />
+      </DataTemplate>
+    </ComboBox.ItemTemplate>
+    <FlyoutBase.AttachedFlyout>
+      <Flyout Placement="BottomEdgeAlignedLeft">
+        <StackPanel x:Name="CustomMethodPanel" Width="320" Spacing="6">
+          <TextBlock Text="Custom method" FontWeight="SemiBold" />
+          <TextBox x:Name="CustomMethodText" Text="{Binding CustomText}" PlaceholderText="PURGE"
+                   AutomationProperties.Name="Custom method"
+                   FontFamily="{StaticResource MonoFont}"
+                   ToolTip.Tip="Sent exactly as typed, case included">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding CommitCustomCommand}" />
+              <KeyBinding Gesture="Escape" Command="{Binding CancelCustomCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <Border Classes="error" IsVisible="{Binding HasCustomProblem}">
+            <TextBlock x:Name="CustomMethodProblem" Classes="notice" Text="{Binding CustomProblem}" />
+          </Border>
+          <TextBlock x:Name="CustomMethodNote" Classes="notice" Text="{Binding CustomNote}" Opacity="0.8"
+                     IsVisible="{Binding HasCustomNote}" />
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+            <Button x:Name="CustomMethodCancel" Content="Cancel" Command="{Binding CancelCustomCommand}"
+                    ToolTip.Tip="Keep the method as it was (Esc)" />
+            <Button x:Name="CustomMethodUse" Content="Use" Classes="accent" MinWidth="70" HorizontalContentAlignment="Center"
+                    Command="{Binding CommitCustomCommand}" ToolTip.Tip="Use this method (Enter)" />
+          </StackPanel>
+        </StackPanel>
+      </Flyout>
+    </FlyoutBase.AttachedFlyout>
+  </ComboBox>
+</UserControl>

@@ -140,8 +140,6 @@ public sealed partial class RequestFileViewModel : ObservableObject
 
     public bool HasNameProblem => NameProblem is not null;
 
-    public static IReadOnlyList<string> CommonMethods => RequestTabViewModel.CommonMethods;
-
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CommitCommand))]
     public partial string Method { get; set; } = "";

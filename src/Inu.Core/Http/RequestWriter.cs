@@ -10,8 +10,6 @@ namespace Inu.Core.Http;
 /// </summary>
 internal static class RequestWriter
 {
-    private const string TokenSymbols = "!#$%&'*+-.^_`|~";
-
     /// <summary>The request head, plus how to frame the body after it.</summary>
     internal sealed record Prepared(byte[] Head, ReadOnlyMemory<byte> Body, bool ChunkedBody);
 
@@ -148,6 +146,5 @@ internal static class RequestWriter
 
     private static bool Is(HttpHeader header, string name) => header.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsToken(string value) =>
-        value.Length > 0 && value.All(c => char.IsAsciiLetterOrDigit(c) || TokenSymbols.Contains(c, StringComparison.Ordinal));
+    private static bool IsToken(string value) => HttpMethods.IsToken(value);
 }

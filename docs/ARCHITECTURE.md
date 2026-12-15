@@ -34,6 +34,7 @@ src/
       RequestEngine.cs      #     DNS (IHostResolver), socket, SslStream, write, read, redirects, timing;
                             #     takes SpillSettings for bodies over 8 MB (decision 69)
       RequestWriter.cs      #     the exact request-head bytes, or why the request can't go as written
+      HttpMethods.cs        #     RFC 9110's methods as the window lists them; a token check, and why one isn't (decision 149)
       ResponseReader.cs     #     status line, header lines as received, length/chunked/close framing
       ContentDecoder.cs     #     gzip, deflate, br, a part at a time; anything else left as received, with a note
       MessageBody.cs        #     a response body: bytes, or a temporary or history file read by offset (decision 69)
@@ -297,6 +298,8 @@ src/
                               # (decision 95), through Core's CollectionEditor off the UI thread; the collection read
                               # again either way, the request revealed, and the window told, so a new request opens (a
                               # GraphQL one in its query editor) and open tabs follow a move
+      MethodChoicesViewModel.cs # the method box (decision 149): the standard methods, the request's own method off the
+                              # list as an item of its own, and Custom…'s field, which takes only an HTTP token
       PasteCurlViewModel.cs   # "Paste curl" (decision 138): a command typed, pasted, or offered from the clipboard, a
                               # large one kept out of the text box; read by Core's CurlPaste off the UI thread and
                               # opened in a tab (RequestTabViewModel.FromCurlAsync), or why not, the panel left open
@@ -322,6 +325,8 @@ src/
                             #   GraphQLDocsRowView rows, text runs hit-tested for links (decision 147);
                             #   ReferenceMarks, the references nothing sets marked in a collection tab's text boxes (a
                             #   layer behind the presenter's text), read-only rows, and editors (per line; decision 128);
+                            #   MethodBox, the method list of a tab and of New request, with Custom… in a flyout
+                            #   (decision 149);
                             #   Tint, a method's or status's colour from the palette, following the theme, and
                             #   ThemeVariantConverter, the setting as the window's variant (decision 119); the
                             #   read-only inherited headers' converters (decision 117)

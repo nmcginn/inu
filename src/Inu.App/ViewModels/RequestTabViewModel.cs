@@ -196,9 +196,6 @@ public sealed partial class RequestTabViewModel : ObservableObject
         StartBodyKind(graphQL);
     }
 
-    /// <summary>Methods offered in the drop-down. Any other token can be typed.</summary>
-    public static IReadOnlyList<string> CommonMethods { get; } = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
-
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title))]
     public partial string Method { get; set; }
