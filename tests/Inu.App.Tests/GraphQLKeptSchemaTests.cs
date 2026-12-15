@@ -81,6 +81,8 @@ public sealed class GraphQLKeptSchemaTests(ServerFixture fixture)
 
         Assert.Equal(1, endpoint.Count);
         Assert.Equal(types, again.QuerySchema!.Types.Count());
+        // M32's Docs pane documents the kept schema without a fetch.
+        Assert.Same(again.QuerySchema, again.Docs.Schema);
         Assert.Matches(@"^Schema from http://127\.0\.0\.1:\d+/graphql/[0-9a-f]+, fetched just now \(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\): \d+ types\.$", again.SchemaStatus);
         Assert.Equal("Fetch schema again", again.FetchSchemaLabel);
         Assert.True(again.CanForgetSchema);
@@ -154,6 +156,7 @@ public sealed class GraphQLKeptSchemaTests(ServerFixture fixture)
             Assert.Null(me.SchemaMessage);
             Assert.StartsWith("No schema yet", me.SchemaStatus, StringComparison.Ordinal);
             Assert.Equal("Fetch schema", me.FetchSchemaLabel);
+            Assert.True(me.Docs.HasNoSchema);
             Assert.False(me.CanForgetSchema);
             first.SelectedTab = users;
             Assert.Null(users.QuerySchema);

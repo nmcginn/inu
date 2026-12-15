@@ -75,6 +75,41 @@ public static class GraphQLCompletions
         return new GraphQLCompletion(replaceStart, offset, Filter(items, prefix));
     }
 
+    /// <summary>
+    /// What the name under the caret is, as a place in the docs pane (M32): a field, an argument, an
+    /// input field, an enum value, a type, or a directive. The query is read up to that name with the
+    /// same walk completion uses, never parsed whole, so it works in a half-typed query as completion
+    /// does: that is when a field's documentation is wanted. The caret counts as on a name from its
+    /// first character to just after its last.
+    /// </summary>
+    internal static GraphQLDocsLocation? Locate(string text, int offset, GraphQLSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(schema);
+        offset = Math.Clamp(offset, 0, text.Length);
+        var tokens = GraphQLLexer.Tokenize(text).Where(t => t.Kind is not (GraphQLTokenKind.Comment or GraphQLTokenKind.Invalid or GraphQLTokenKind.End)).ToList();
+        var at = tokens.FindIndex(t => t.Kind == GraphQLTokenKind.Name && t.Start <= offset && offset <= t.End);
+        if (at < 0)
+        {
+            // On a directive's '@' or a variable's '$': the name after it.
+            at = tokens.FindIndex(t => t.Kind is GraphQLTokenKind.At or GraphQLTokenKind.Dollar && t.Start == offset);
+            at = at >= 0 && at + 1 < tokens.Count && tokens[at + 1].Kind == GraphQLTokenKind.Name && tokens[at + 1].Start == tokens[at].End ? at + 1 : -1;
+        }
+
+        if (at < 0)
+        {
+            return null;
+        }
+
+        var walk = new Walk(text, schema);
+        for (var i = 0; i < at; i++)
+        {
+            walk.Take(tokens[i]);
+        }
+
+        return walk.Locate(text[tokens[at].Start..tokens[at].End], tokens.Skip(at + 1).Take(2).ToList(), Fragments(text, GraphQLLexer.Tokenize(text)));
+    }
+
     /// <summary>The ones that start with what's typed, then the ones that contain it; deprecated ones last; otherwise in the schema's order.</summary>
     private static List<GraphQLCompletionItem> Filter(IEnumerable<GraphQLCompletionItem> items, string prefix)
     {
@@ -128,6 +163,9 @@ public static class GraphQLCompletions
 
         /// <summary>What a list's items are.</summary>
         public GraphQLTypeRef? ItemType { get; init; }
+
+        /// <summary>An argument list's field or directive, as a place in the docs pane (M32).</summary>
+        public GraphQLDocsLocation? Owner { get; init; }
 
         public HashSet<string> Given { get; } = new(StringComparer.Ordinal);
 
@@ -204,7 +242,7 @@ public static class GraphQLCompletions
             _directiveLast = false;
             if (directiveArguments)
             {
-                _frames.Push(new Frame(FrameKind.Arguments) { Inputs = _directive?.Arguments });
+                _frames.Push(new Frame(FrameKind.Arguments) { Inputs = _directive?.Arguments, Owner = _directive is { } d ? GraphQLDocsLocation.Directive(d.Name) : null });
                 return;
             }
 
@@ -321,7 +359,10 @@ public static class GraphQLCompletions
                     frame.Field = null;
                     return;
                 case GraphQLTokenKind.ParenLeft:
-                    _frames.Push(new Frame(FrameKind.Arguments) { Inputs = frame.Field?.Arguments });
+                    var owner = frame.Type is { } parentType && frame.Field is { } named && parentType.Field(named.Name) is not null
+                        ? GraphQLDocsLocation.Field(parentType.Name, named.Name)
+                        : null;
+                    _frames.Push(new Frame(FrameKind.Arguments) { Inputs = frame.Field?.Arguments, Owner = owner });
                     return;
                 case GraphQLTokenKind.BraceLeft:
                     var type = frame.Spread switch
@@ -405,6 +446,98 @@ public static class GraphQLCompletions
                     return frame.Kind == FrameKind.ListValue;
             }
         }
+
+        /// <summary>
+        /// The place <paramref name="word"/> documents, read where the walk has got to: the tokens
+        /// before it have been taken, and <paramref name="next"/> are the two after it, which tell an
+        /// alias (<c>alias: field</c>) from a field.
+        /// </summary>
+        public GraphQLDocsLocation? Locate(string word, List<GraphQLToken> next, List<(string Name, string Type)> fragments)
+        {
+            var schema = _schema!;
+            var frame = Top;
+            if (_previous.Kind == GraphQLTokenKind.At)
+            {
+                return schema.Directive(word) is { } directive ? GraphQLDocsLocation.Directive(directive.Name) : null;
+            }
+
+            if (_previous.Kind == GraphQLTokenKind.Dollar)
+            {
+                // A variable: the type it's defined with, once that's written.
+                var defined = _variables.LastOrDefault(v => v.Name == word).Type;
+                return frame.Kind != FrameKind.VariableDefinitions && !string.IsNullOrEmpty(defined) ? TypeNamed(defined.Trim('[', ']', '!', ' ')) : null;
+            }
+
+            switch (frame.Kind)
+            {
+                case FrameKind.Document:
+                    return word switch
+                    {
+                        "query" => Root(GraphQLOperationType.Query),
+                        "mutation" => Root(GraphQLOperationType.Mutation),
+                        "subscription" => Root(GraphQLOperationType.Subscription),
+                        _ => null,
+                    };
+                case FrameKind.VariableDefinitions:
+                    return _typeStart != -1 ? TypeNamed(word) : null;
+                case FrameKind.FragmentHead:
+                    return frame.Step == 2 ? TypeNamed(word) : null;
+                case FrameKind.SelectionSet:
+                    if (frame.Spread == 1)
+                    {
+                        return word == "on" ? null : fragments.Where(f => f.Name == word).Select(f => TypeNamed(f.Type)).FirstOrDefault();
+                    }
+
+                    if (frame.Spread == 2)
+                    {
+                        return TypeNamed(word);
+                    }
+
+                    if (frame.Type is not { } parent)
+                    {
+                        return null;
+                    }
+
+                    // An alias names nothing in the schema: the field after its ':' is what it asks for.
+                    var name = next is [{ Kind: GraphQLTokenKind.Colon }, { Kind: GraphQLTokenKind.Name } field, ..] ? _text[field.Start..field.End] : word;
+                    if (parent.Field(name) is not null)
+                    {
+                        return GraphQLDocsLocation.Field(parent.Name, name);
+                    }
+
+                    // __typename, __schema, and __type: the type each answers with.
+                    return schema.Field(parent, name) is { } meta ? TypeNamed(meta.Type.NamedType) : null;
+                case FrameKind.Arguments:
+                    if (frame.ExpectsValue)
+                    {
+                        return EnumValue(frame.Input?.Type, word);
+                    }
+
+                    return frame.Owner is { } owner && frame.Inputs?.Any(i => i.Name == word) == true ? owner with { Item = word } : null;
+                case FrameKind.ObjectValue:
+                    if (frame.ExpectsValue)
+                    {
+                        return EnumValue(frame.Input?.Type, word);
+                    }
+
+                    return frame.Type?.InputField(word) is not null ? GraphQLDocsLocation.Type(frame.Type.Name, word) : null;
+                case FrameKind.ListValue:
+                    return EnumValue(frame.ItemType, word);
+                default:
+                    return null;
+            }
+        }
+
+        private GraphQLDocsLocation? Root(GraphQLOperationType operation) =>
+            _schema!.RootType(operation) is { } root ? GraphQLDocsLocation.Type(root.Name) : null;
+
+        private GraphQLDocsLocation? TypeNamed(string name) =>
+            _schema!.Type(name) is { } type ? GraphQLDocsLocation.Type(type.Name) : null;
+
+        private GraphQLDocsLocation? EnumValue(GraphQLTypeRef? type, string word) =>
+            type is not null && _schema!.Type(type.NamedType) is { Kind: GraphQLTypeKind.Enum } named && named.EnumValues.Any(v => v.Name == word)
+                ? GraphQLDocsLocation.Type(named.Name, word)
+                : null;
 
         public IEnumerable<GraphQLCompletionItem> Suggest(List<(string Name, string Type)> fragments)
         {

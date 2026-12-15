@@ -98,7 +98,11 @@ src/
                             #     graphql-js stops at the first; held to Hot Chocolate's parser over a corpus
       GraphQLValidator.cs   #     graphql-js's rules and messages: the document's own (fragments, variables, names),
                             #     and with a schema, fields, arguments, values, directives, and fragment types
-      GraphQLCompletions.cs #     suggestions at a caret, from the tokens before it (a half-typed query still gets them)
+      GraphQLCompletions.cs #     suggestions at a caret, from the tokens before it (a half-typed query still gets them);
+                            #     and the same walk telling what the name at a caret documents (decision 147)
+      GraphQLDocs.cs        #     the docs pane's places, its pages and searches as rows of styled spans, and where
+                            #     F1 lands (decision 147)
+      GraphQLMarkdown.cs    #     a description's inline Markdown as spans; web links only for http and https
       GraphQLSchema.cs      #     the schema read from an introspection answer (JsonDocument), never thrown on
       GraphQLIntrospection.cs # graphql-js 16's introspection query, the request built from a prepared one (its
                             #     headers and auth, POST, JSON) or a plain tab's (its headers as typed, M30), its
@@ -239,6 +243,7 @@ src/
                             #   tests pass their own
     SaveFilePicker.cs       #   ISaveFilePicker and the platform's save dialog
     FolderPicker.cs         #   IFolderPicker and the platform's folder dialog, for opening a collection
+    WebBrowser.cs           #   IWebBrowser and the system browser, for a link clicked in a schema's description (decision 147)
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
       MainWindowViewModel.cs  # tabs, opening history entries (from the sidebar, --open, or the inu open listener it
                               # starts), saving each send (the tabs' ISendHost); bringing a collection's tabs up to
@@ -264,7 +269,10 @@ src/
                               # as written and its environment, fetched on request through the request's own headers,
                               # auth, proxy, and -k, off the UI thread and cancellable; the query checked off the UI
                               # thread as typing pauses; completion at a caret, worked out off the UI thread; a
-                              # plain tab's schema by its URL, asked with its headers as typed (decision 142)
+                              # plain tab's schema by its URL, asked with its headers as typed (decision 142); F1's
+                              # place in the query, found off the UI thread, for the docs pane (decision 147)
+      GraphQLDocsViewModel.cs # the schema documentation pane (decision 147): the place shown, Back and Forward, search
+                              # as typed, each page or search built by Core off the UI thread, a web link to IWebBrowser
       RequestTabViewModel.BodyKind.cs # a plain tab's body as text or GraphQL (decision 142): New tab's GraphQL choice,
                               # switching that keeps both bodies (a GraphQL text body read into the editors off the UI
                               # thread, the editors written back as the body they send), the Content-Type row it adds
@@ -310,6 +318,8 @@ src/
                             #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;
                             #   GraphQLEditor, the query editor's GraphQL colouring (per line), its problems dashed
                             #   underneath (the lines on screen), and completion in AvaloniaEdit's list (decision 137);
+                            #   GraphQLDocsView, the docs pane beside the query, a virtualised list of
+                            #   GraphQLDocsRowView rows, text runs hit-tested for links (decision 147);
                             #   ReferenceMarks, the references nothing sets marked in a collection tab's text boxes (a
                             #   layer behind the presenter's text), read-only rows, and editors (per line; decision 128);
                             #   Tint, a method's or status's colour from the palette, following the theme, and
@@ -324,7 +334,8 @@ tests/
                             #   LoopbackProxy (a forward proxy: CONNECT, absolute form, 407s), ProxyEnvironmentCases
                             #   (proxy variables both front ends' tests send through, decision 98), HandoffPipes
                             #   (a fresh inu open endpoint per test, raw clients, stuck listeners); GraphQLFixtureServer
-                            #   (a Hot Chocolate executor over a fixture schema, answering on it; decision 137) and
+                            #   (a Hot Chocolate executor over a fixture schema, answering on it; decision 137),
+                            #   LargeSchema, an introspection answer of 1,000 generated types (decision 147), and
                             #   GeneratedIntrospection (an introspection answer of any size, decision 148); CiBudgets and
                             #   Timings, where every test's timing is recorded instead of asserted (decision 93)
   Inu.HistoryProbe/         # a console app the concurrency tests run as separate writer, reader, and pruning processes,
@@ -336,9 +347,10 @@ tests/
                             #   Bodies/: every awkward body CLAUDE.md lists, charsets, hex, the formatter and its limits;
                             #   Collections/: the YAML and .bru readers and writers, every fixtures/bruno collection,
                             #   prepared requests on /echo; Auth/: the OAuth 2.0 token flow against FakeTokenEndpoint
-                            #   GraphQL/: the lexer and parser (against Hot Chocolate's), validation, completion at
-                            #   fixed cursor positions, introspection against GraphQLFixtureServer, and kept schemas
-                            #   (damaged rows, the cap, reads raced by fetches and forgets);
+                            #   GraphQL/: the lexer and parser (against Hot Chocolate's), validation, completion and
+                            #   the docs pane's F1 at fixed cursor positions, its pages, search, and Markdown,
+                            #   introspection against GraphQLFixtureServer, and kept schemas (damaged rows, the
+                            #   cap, reads raced by fetches and forgets);
                             #   Curl/: pasted commands split as each shell would (bash itself checks the POSIX
                             #   cases), and every fixtures/curl command pasted building what its argv builds
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
@@ -354,7 +366,7 @@ tests/
                             #   collections opened, browsed, and sent (CollectionTests), undefined variables marked
                             #   where they're written (UndefinedVariableTests), the GraphQL query editor (GraphQLTabTests),
                             #   GraphQL tabs without a collection (PlainGraphQLTabTests), GraphQL entries in
-                            #   history (GraphQLHistoryTests),
+                            #   history (GraphQLHistoryTests), the schema documentation pane (GraphQLDocsPaneTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests, ThemeTests (light,
                             #   dark, and the system's; the palette's contrast; decision 119)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
