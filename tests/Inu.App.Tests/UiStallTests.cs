@@ -231,7 +231,6 @@ public sealed class UiStallTests(ServerFixture fixture)
     [AvaloniaFact]
     public async Task Marking_1000_entries_and_opening_a_20_MB_JSON_entry_and_a_2_MB_GraphQL_entry_never_blocks_for_50_ms()
     {
-        StartFromACollectedHeap();
         var services = Services(history: o => o with { KeepFullBodies = true });
         var store = Store(services);
         var now = DateTimeOffset.UtcNow;
@@ -262,12 +261,14 @@ public sealed class UiStallTests(ServerFixture fixture)
             };
         }
 
-        var json = "{\"items\":[" + string.Join(",", Enumerable.Range(0, 700_000).Select(i => $"{{\"id\":{i},\"name\":\"shiba\"}}")) + "]}";
-        var graphQL = GraphQL(45_000, 0);
-        Assert.True(json.Length > 20_000_000, $"{json.Length} characters");
-        Assert.True(graphQL.Length is > 1_500_000 and < RequestTabViewModel.EditableBodyLimitBytes, $"{graphQL.Length} characters");
-        await Task.Run(async () =>
+        // Built and saved inside, so the test's own 20 MB of text is garbage, collected below,
+        // before anything is measured: only INU's own work and memory are.
+        var (jsonBytes, graphQLChars) = await Task.Run(async () =>
         {
+            var json = "{\"items\":[" + string.Join(",", Enumerable.Range(0, 700_000).Select(i => $"{{\"id\":{i},\"name\":\"shiba\"}}")) + "]}";
+            var graphQL = GraphQL(45_000, 0);
+            Assert.True(json.Length > 20_000_000, $"{json.Length} characters");
+            Assert.True(graphQL.Length is > 1_500_000 and < RequestTabViewModel.EditableBodyLimitBytes, $"{graphQL.Length} characters");
             for (var i = 0; i < HistoryViewModel.ListedEntries - 2; i++)
             {
                 var body = i % 2 == 0 ? GraphQL(3, i) : $"{{\"name\":\"shiba {i}\"}}";
@@ -279,8 +280,10 @@ public sealed class UiStallTests(ServerFixture fixture)
             await store.SaveAsync(Record("http://api.test/small-graphql", GraphQL(10, 1), now.AddMinutes(2)), Token);
             await store.SaveAsync(Record("http://api.test/large-json", json, now.AddMinutes(3)), Token);
             await store.SaveAsync(Record("http://api.test/large-graphql", graphQL, now.AddMinutes(4)), Token);
+            return (json.Length, graphQL.Length);
         }, Token);
 
+        StartFromACollectedHeap();
         await WarmUpAsync(fixture.Server.Url("/echo"));
         await using var vm = new MainWindowViewModel(services);
         var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
@@ -316,9 +319,10 @@ public sealed class UiStallTests(ServerFixture fixture)
 
         Assert.True(text.ShowsTextBody);
         Assert.True(text.HasKeptBody, "a 20 MB body is kept, not opened for editing");
-        Assert.Equal(json.Length, text.KeptBody!.Bytes.Length);
+        Assert.Equal(jsonBytes, text.KeptBody!.Bytes.Length);
         Assert.True(opened.ShowsGraphQLBody);
         Assert.Equal(45_003, opened.GraphQLQuery.LineCount);
+        Assert.Equal(graphQLChars, opened.KeptBody!.Bytes.Length);
         Report("1,000 entries marked", loading);
         AssertNoStall(loading, "marking the sidebar");
         Report("history entries opened: 20 MB JSON as text, a 1.9 MB GraphQL body in the query editor", probe);
