@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Inu.Core.Collections;
+using Inu.Core.GraphQL;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Storage;
@@ -30,6 +31,7 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
     private readonly CancellationTokenSource _cancel = new();
     private readonly (RequestSpec Request, SendOptions Options)? _editor;
     private readonly bool _fromTab;
+    private readonly GraphQLBodyParts? _graphQL;
     private HistoryEntry? _entry;
     private Task _saving = Task.CompletedTask;
     private bool _nameTyped;
@@ -43,6 +45,7 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
     /// </param>
     /// <param name="fromTab">Saving a tab's last send, rather than an entry chosen in the sidebar.</param>
     /// <param name="startIn">The folder to offer first, when it's in an open collection.</param>
+    /// <param name="graphQL">A GraphQL tab's query and variables (M30), so its send is saved as a GraphQL request.</param>
     internal SaveToCollectionViewModel(
         string entryId,
         HistoryStore store,
@@ -52,8 +55,10 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
         (RequestSpec Request, SendOptions Options)? editor,
         bool fromTab,
         string? startIn,
-        Action<SaveToCollectionViewModel> closed)
+        Action<SaveToCollectionViewModel> closed,
+        GraphQLBodyParts? graphQL = null)
     {
+        _graphQL = graphQL;
         _entryId = entryId;
         _store = store;
         _files = files;
@@ -247,7 +252,7 @@ public sealed partial class SaveToCollectionViewModel : ObservableObject, IDispo
         using var paused = _collections.PauseWatching();
         try
         {
-            var saving = Task.Run(() => CollectionSaver.SaveHistoryEntryAsync(entry, folder.Folder.Path, name, _files, token), token);
+            var saving = Task.Run(() => CollectionSaver.SaveHistoryEntryAsync(entry, folder.Folder.Path, name, _files, _graphQL, token), token);
             _saving = saving;
             var result = await saving.ConfigureAwait(true);
             if (result.FilePath is not { } file)

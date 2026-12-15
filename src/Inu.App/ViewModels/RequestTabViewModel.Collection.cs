@@ -255,10 +255,11 @@ public sealed partial class RequestTabViewModel
     [NotifyPropertyChangedFor(nameof(ShowsTextBody), nameof(ShowsFormBody), nameof(ShowsGraphQLBody), nameof(ShowsNoBody), nameof(ShowsFixedBody), nameof(FixedBodyDescription))]
     public partial BodyKindOption? SelectedBodyKind { get; set; }
 
-    public bool ShowsBodyKinds => IsCollectionRequest && FileRequest!.Kind != CollectionRequestKind.GraphQL;
+    /// <summary>Every tab but a collection's GraphQL request, whose body is its query: a plain tab's is text or GraphQL (M30).</summary>
+    public bool ShowsBodyKinds => !IsCollectionRequest || FileRequest!.Kind != CollectionRequestKind.GraphQL;
 
-    /// <summary>The text editor: every history and new tab, and a collection tab's JSON, text, XML, or SPARQL body.</summary>
-    public bool ShowsTextBody => !IsCollectionRequest || SelectedBodyKind?.Kind is CollectionBodyKind.Json or CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql;
+    /// <summary>The text editor: a history or new tab sent as text, and a collection tab's JSON, text, XML, or SPARQL body.</summary>
+    public bool ShowsTextBody => SelectedBodyKind?.Kind is CollectionBodyKind.Json or CollectionBodyKind.Text or CollectionBodyKind.Xml or CollectionBodyKind.Sparql;
 
     public bool ShowsFormBody => SelectedBodyKind?.Kind == CollectionBodyKind.FormUrlEncoded;
 
@@ -404,11 +405,8 @@ public sealed partial class RequestTabViewModel
         }
 
         Body.TextChanged += (_, _) => FollowEdits();
-        GraphQLQuery.TextChanged += (_, _) =>
-        {
-            ScheduleDirtyCheck();
-            CheckQuerySoon();
-        };
+        // The query is checked as it's typed in every tab (StartBodyKind).
+        GraphQLQuery.TextChanged += (_, _) => ScheduleDirtyCheck();
         GraphQLVariables.TextChanged += (_, _) => ScheduleDirtyCheck();
         PropertyChanged += OnCollectionTabPropertyChanged;
         InheritedHeaders = CollectionRequestPreparer.InheritedHeaders(collection, request);

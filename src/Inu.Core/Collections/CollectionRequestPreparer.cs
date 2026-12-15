@@ -822,7 +822,7 @@ public static class CollectionRequestPreparer
                 return (Encoding.UTF8.GetBytes(FormUrlEncoding.Encode(body.Fields.Where(f => f.Enabled).Select(f => (f.Name, resolver.Resolve(f.Value))))), null, BodyContentType(body));
             case CollectionBodyKind.GraphQL:
                 // The query and the variables' text are filled in first, and the variables parsed after (Bruno's #884).
-                return GraphQLBody(body with { GraphQLQuery = resolver.Resolve(body.GraphQLQuery), GraphQLVariables = resolver.Resolve(body.GraphQLVariables) }) is { } graphQL
+                return GraphQL.GraphQLRequestBody.Build(resolver.Resolve(body.GraphQLQuery), resolver.Resolve(body.GraphQLVariables)) is { } graphQL
                     ? (graphQL, null, "application/json")
                     : (ReadOnlyMemory<byte>.Empty, "Its GraphQL variables aren't valid JSON, so there's no body to send. Fix them in Bruno or the file, or replace the body here.", null);
             case CollectionBodyKind.MultipartForm:
@@ -853,34 +853,6 @@ public static class CollectionRequestPreparer
 
             default:
                 return (ReadOnlyMemory<byte>.Empty, null, null);
-        }
-    }
-
-    /// <summary>
-    /// What Bruno sends for a GraphQL request: <c>JSON.stringify({ query, variables: JSON.parse(variables) })</c>,
-    /// with comments taken out of the variables first. <c>null</c> when the variables aren't JSON.
-    /// </summary>
-    private static byte[]? GraphQLBody(CollectionBody body)
-    {
-        var variables = body.GraphQLVariables.Trim().Length == 0 ? "{}" : body.GraphQLVariables;
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(variables, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-
-        using (document)
-        {
-            var json = new StringBuilder("{\"query\":");
-            JavaScriptJson.AppendString(json, body.GraphQLQuery);
-            json.Append(",\"variables\":");
-            JavaScriptJson.AppendValue(json, document.RootElement);
-            json.Append('}');
-            return Encoding.UTF8.GetBytes(json.ToString());
         }
     }
 

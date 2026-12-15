@@ -235,7 +235,12 @@
       <TabItem x:Name="BodyTab" Header="Body" FontSize="14">
         <DockPanel>
           <ComboBox x:Name="BodyKindBox" DockPanel.Dock="Top" ItemsSource="{Binding BodyKinds}" SelectedItem="{Binding SelectedBodyKind}"
-                    IsVisible="{Binding ShowsBodyKinds}" MinWidth="200" Margin="0,0,0,6" />
+                    IsVisible="{Binding ShowsBodyKinds}" MinWidth="200" Margin="0,0,0,6"
+                    AutomationProperties.Name="Body type" />
+          <!-- M30: what switching between text and GraphQL did with the body it left. -->
+          <Border DockPanel.Dock="Top" Classes="warning" IsVisible="{Binding HasBodySwitchNote}" Margin="0,0,0,6">
+            <TextBlock x:Name="BodySwitchNoteText" Classes="notice" Text="{Binding BodySwitchNote}" />
+          </Border>
         <Panel>
           <Panel IsVisible="{Binding ShowsTextBody}">
           <ae:TextEditor x:Name="BodyEditor" Document="{Binding Body}" IsVisible="{Binding HasEditableBody}"

@@ -177,10 +177,10 @@ The CLI and the GUI ship as separate executables.
 
 ### 4.8 GraphQL (GUI)
 
-- A query editor plus a variables pane (JSON).
+- A query editor plus a variables pane (JSON). *Amended by decision 142:* any tab can be GraphQL, not only a collection's request: New tab offers it, and a tab that isn't a collection's switches its body between text and GraphQL.
 - Introspection is fetched on demand and cached per endpoint and environment.
 - Completion covers fields, arguments, enum values, and fragments, and validation errors show inline.
-- Subscriptions are out of scope for v1.
+- Subscriptions are out of scope for v1 (confirmed by decision 144).
 
 ### 4.9 Performance and footprint budgets (setup defaults)
 

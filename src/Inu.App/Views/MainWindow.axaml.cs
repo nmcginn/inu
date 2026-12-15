@@ -40,7 +40,10 @@ public sealed partial class MainWindow : Window
             handledEventsToo: true);
 
         // The menu shows the platform's own shortcut: Cmd+S on macOS, Ctrl+S elsewhere.
-        SaveEntryToCollection.InputGesture = new KeyGesture(Key.S, Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control);
+        var command = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
+        SaveEntryToCollection.InputGesture = new KeyGesture(Key.S, command);
+        NewHttpTabItem.InputGesture = new KeyGesture(Key.T, command);
+        NewGraphQLTabItem.InputGesture = new KeyGesture(Key.G, command | KeyModifiers.Shift);
 
         // Collections: a tap or Enter opens a request or opens and closes a folder; the arrow keys
         // expand and collapse, as in a tree; F2 renames a request.
@@ -174,7 +177,7 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Ctrl+Enter sends (Cmd+Enter on macOS), Ctrl+T opens a tab, Ctrl+W closes one, Ctrl+O opens a
     /// collection, Ctrl+S saves the tab's last send, or the history entry selected, into a collection,
-    /// and Ctrl+Shift+V opens a pasted curl command.
+    /// Ctrl+Shift+V opens a pasted curl command, and Ctrl+Shift+G a GraphQL tab.
     /// </summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
@@ -194,6 +197,14 @@ public sealed partial class MainWindow : Window
         {
             // Paste a curl command (decision 138), from anywhere in the window.
             vm.OpenPasteCurlCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.G && e.KeyModifiers == (command | KeyModifiers.Shift))
+        {
+            // New tab's GraphQL choice (M30); Ctrl+T stays HTTP.
+            vm.NewGraphQLTabCommand.Execute(null);
             e.Handled = true;
             return;
         }

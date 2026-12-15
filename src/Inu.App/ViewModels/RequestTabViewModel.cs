@@ -130,7 +130,8 @@ public sealed partial class RequestTabViewModel : ObservableObject
         KeptBody? kept,
         SendOptions options,
         TextDocument? graphQLQuery = null,
-        TextDocument? graphQLVariables = null)
+        TextDocument? graphQLVariables = null,
+        bool graphQL = false)
     {
         _host = host;
         GraphQLQuery = graphQLQuery ?? new TextDocument();
@@ -181,6 +182,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
         UpdateAutoHeaders();
         UpdateBodyHighlighting();
+        StartBodyKind(graphQL);
     }
 
     /// <summary>Methods offered in the drop-down. Any other token can be typed.</summary>
@@ -356,7 +358,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
             if (string.IsNullOrWhiteSpace(Url))
             {
-                return "New request";
+                return SendsGraphQL ? "New GraphQL request" : "New request";
             }
 
             var shown = Url.Contains("://", StringComparison.Ordinal) ? Url[(Url.IndexOf("://", StringComparison.Ordinal) + 3)..] : Url;
@@ -712,7 +714,16 @@ public sealed partial class RequestTabViewModel : ObservableObject
     }
 
     /// <summary>The request exactly as the editor describes it, or why it can't be sent.</summary>
-    internal bool TryBuild(out RequestSpec request, out SendOptions options, out string? error)
+    internal bool TryBuild(out RequestSpec request, out SendOptions options, out string? error) => TryBuild(out request, out options, out error, bodyInstead: null);
+
+    /// <summary>
+    /// The request as the editor describes it with another body, which its Content-Length row
+    /// follows: what a plain tab's Fetch schema starts from, whatever the tab's own body is.
+    /// </summary>
+    private bool TryBuildHeadersOnly(out RequestSpec request, out SendOptions options, out string? error) =>
+        TryBuild(out request, out options, out error, GraphQLIntrospection.Body);
+
+    private bool TryBuild(out RequestSpec request, out SendOptions options, out string? error, ReadOnlyMemory<byte>? bodyInstead)
     {
         request = null!;
         options = null!;
@@ -723,7 +734,18 @@ public sealed partial class RequestTabViewModel : ObservableObject
         }
 
         ReadOnlyMemory<byte> body;
-        if (KeptBody is { } kept)
+        if (bodyInstead is { } instead)
+        {
+            body = instead;
+        }
+        else if (SendsGraphQL)
+        {
+            if (!TryBuildGraphQLBody(out body, out error))
+            {
+                return false;
+            }
+        }
+        else if (KeptBody is { } kept)
         {
             if (!kept.CanSend)
             {
@@ -763,7 +785,10 @@ public sealed partial class RequestTabViewModel : ObservableObject
                 defaults.Add(row.Name);
             }
 
-            headers.Add(row.ToHeader());
+            // The row shows the body's length as it last worked it out; the send uses the body's own.
+            headers.Add(row.Auto == HeaderAuto.ContentLength
+                ? row.ToHeader() with { Value = body.Length.ToString(CultureInfo.InvariantCulture) }
+                : row.ToHeader());
         }
 
         int? timeoutMs = null;
@@ -791,7 +816,14 @@ public sealed partial class RequestTabViewModel : ObservableObject
         return true;
     }
 
-    partial void OnUrlChanged(string value) => UpdateAutoHeaders();
+    partial void OnUrlChanged(string value)
+    {
+        UpdateAutoHeaders();
+        if (!IsCollectionRequest)
+        {
+            FollowSchema();
+        }
+    }
 
     partial void OnResponseChanged(ResponseViewModel? oldValue, ResponseViewModel? newValue)
     {
@@ -819,6 +851,13 @@ public sealed partial class RequestTabViewModel : ObservableObject
                     row.SetAutoValue(authority ?? "");
                     break;
                 case HeaderAuto.ContentLength:
+                    if (SendsGraphQL)
+                    {
+                        // Unknown until worked out, or while the variables aren't JSON: the send says why.
+                        row.SetAutoValue(_graphQLBodySizeBytes is { } size ? size.ToString(CultureInfo.InvariantCulture) : "");
+                        break;
+                    }
+
                     length ??= KeptBody is { } kept ? kept.Bytes.Length : Encoding.UTF8.GetByteCount(Body.Text);
                     row.SetAutoValue(length == 0 ? "" : length.Value.ToString(CultureInfo.InvariantCulture));
                     break;
