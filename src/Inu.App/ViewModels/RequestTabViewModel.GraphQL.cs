@@ -100,6 +100,8 @@ public sealed partial class RequestTabViewModel
         }
     }
 
+    private int _docsLookups;
+
     /// <summary>The schema documentation pane beside the query (M32).</summary>
     public GraphQLDocsViewModel Docs { get; }
 
@@ -113,14 +115,18 @@ public sealed partial class RequestTabViewModel
     {
         if (QuerySchema is not { } schema)
         {
+            _docsLookups++;
             Docs.Note = null;
             Docs.IsOpen = true;
             return;
         }
 
+        // Two quick clicks look up two names on the thread pool, which may finish in either order:
+        // the later click wins, and the earlier one's answer is dropped.
+        var lookup = ++_docsLookups;
         var text = GraphQLQuery.CreateSnapshot();
         var location = await Task.Run(() => GraphQLDocs.At(text.Text, offset, schema), CancellationToken.None).ConfigureAwait(true);
-        if (!ReferenceEquals(schema, QuerySchema))
+        if (lookup != _docsLookups || !ReferenceEquals(schema, QuerySchema))
         {
             return;
         }

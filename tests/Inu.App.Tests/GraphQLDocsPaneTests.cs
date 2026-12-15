@@ -91,6 +91,13 @@ public sealed class GraphQLDocsPaneTests(ServerFixture fixture)
         Settle(shown.Window);
     }
 
+    /// <summary>Waits for the pane to be at exactly <paramref name="location"/>, built: a title alone can be the page before.</summary>
+    private static async Task AtAsync(Shown shown, GraphQLDocsLocation location)
+    {
+        await WaitUntilAsync(() => shown.Docs is { IsBuilding: false, Rows.Count: > 0 } docs && docs.Location == location, because: $"the docs to be at {location} ({location.Item}); they're at {shown.Docs.Location} ({shown.Docs.Location.Item})");
+        Settle(shown.Window);
+    }
+
     private static string[] Rows(Shown shown) => [.. shown.Docs.Rows.Select(r => r.Text)];
 
     private static string? Selected(Shown shown) => (shown.List.SelectedItem as GraphQLDocsRow)?.Text;
@@ -280,19 +287,19 @@ public sealed class GraphQLDocsPaneTests(ServerFixture fixture)
         // On an argument: the field's page, at the argument.
         editor.CaretOffset = Query.IndexOf("first: 2", StringComparison.Ordinal);
         shown.Window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
-        await PageAsync(shown, "Query.users");
+        await AtAsync(shown, GraphQLDocsLocation.Field("Query", "users", "first"));
         await WaitUntilAsync(() => Selected(shown) == "first: Int = 20", because: "the argument's row");
 
         // Ctrl+click on an enum value: its enum's page, at the value; the click doesn't move the caret.
         var caret = editor.CaretOffset;
         ClickQuery(shown, Query.IndexOf("ADMIN", StringComparison.Ordinal) + 2, RawInputModifiers.Control);
-        await PageAsync(shown, "Role");
+        await AtAsync(shown, GraphQLDocsLocation.Type("Role", "ADMIN"));
         await WaitUntilAsync(() => Selected(shown) == "ADMIN", because: "the value's row");
         Assert.Equal(caret, editor.CaretOffset);
 
         // Ctrl+click on a variable's type, and on a deprecated field.
         ClickQuery(shown, Query.IndexOf("Role)", StringComparison.Ordinal) + 1, RawInputModifiers.Control);
-        await PageAsync(shown, "Role");
+        await AtAsync(shown, GraphQLDocsLocation.Type("Role"));
         ClickQuery(shown, Query.IndexOf("username", StringComparison.Ordinal) + 1, RawInputModifiers.Control);
         await PageAsync(shown, "User.username");
         Assert.Equal(["User.username", "Deprecated: Use name.", "Type", "String", "Arguments (0)", "None."], Rows(shown));
@@ -306,8 +313,27 @@ public sealed class GraphQLDocsPaneTests(ServerFixture fixture)
 
         // Back goes through every place F1 and Ctrl+click went.
         shown.Docs.BackCommand.Execute(null);
-        await PageAsync(shown, "Role");
+        await AtAsync(shown, GraphQLDocsLocation.Type("Role"));
         Assert.Null(shown.Docs.Note);
+    }
+
+    [AvaloniaFact]
+    public async Task Of_two_quick_F1s_the_later_wins_however_their_lookups_finish()
+    {
+        var endpoint = new GraphQLFixtureServer(fixture.Server);
+        await using var shown = await ShowAsync(endpoint);
+        var longQuery = Query + "\n" + string.Join("\n", Enumerable.Range(0, 20_000).Select(i => $"# padding {i}"));
+        shown.Tab.GraphQLQuery.Text = longQuery;
+
+        // Each looks up its name on the thread pool; the earlier may well finish last.
+        for (var round = 0; round < 20; round++)
+        {
+            var first = shown.Tab.ShowDocsAtAsync(longQuery.IndexOf("ADMIN", StringComparison.Ordinal));
+            var second = shown.Tab.ShowDocsAtAsync(longQuery.IndexOf("username", StringComparison.Ordinal));
+            await Task.WhenAll(first, second);
+            Assert.Equal(GraphQLDocsLocation.Field("User", "username"), shown.Docs.Location);
+            shown.Docs.HomeCommand.Execute(null);
+        }
     }
 
     [AvaloniaFact]
