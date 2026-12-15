@@ -96,6 +96,28 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
         set => Choose(ThemePreference.Dark, value);
     }
 
+    /// <summary>
+    /// How much room the window gives its controls (decision 150): Compact, the default, or
+    /// Comfortable. Applies at once, to every tab and panel.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCompact), nameof(IsComfortable))]
+    public partial DensityPreference Density { get; set; }
+
+    /// <summary>The "compact" choice, for its radio button.</summary>
+    public bool IsCompact
+    {
+        get => Density == DensityPreference.Compact;
+        set => Choose(DensityPreference.Compact, value);
+    }
+
+    /// <summary>The "comfortable" choice.</summary>
+    public bool IsComfortable
+    {
+        get => Density == DensityPreference.Comfortable;
+        set => Choose(DensityPreference.Comfortable, value);
+    }
+
     /// <summary>Keep history bodies over 8 MB whole (decision 55). Applies to the next send.</summary>
     [ObservableProperty]
     public partial bool KeepFullHistoryBodies { get; set; }
@@ -161,6 +183,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
             Proxy = loaded.Settings.Proxy;
             ProxyMode = loaded.Settings.ProxyMode;
             Theme = loaded.Settings.Theme;
+            Density = loaded.Settings.Density;
             ChosenEnvironments = loaded.Settings.ChosenEnvironments;
             Variables = loaded.Settings.Variables;
             OAuth2Profiles = loaded.Settings.OAuth2Profiles;
@@ -191,6 +214,14 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
         }
     }
 
+    private void Choose(DensityPreference density, bool chosen)
+    {
+        if (chosen)
+        {
+            Density = density;
+        }
+    }
+
     partial void OnKeepFullHistoryBodiesChanged(bool value) => SaveChange();
 
     partial void OnProxyChanged(string value) => SaveChange();
@@ -198,6 +229,8 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
     partial void OnProxyModeChanged(ProxyMode value) => SaveChange();
 
     partial void OnThemeChanged(ThemePreference value) => SaveChange();
+
+    partial void OnDensityChanged(DensityPreference value) => SaveChange();
 
     /// <summary>Saves which collections are open, as they change.</summary>
     public void SaveOpenCollections(IReadOnlyList<string> paths)
@@ -281,6 +314,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
         ProxyMode = ProxyMode,
         Proxy = Proxy,
         Theme = Theme,
+        Density = Density,
         ChosenEnvironments = ChosenEnvironments,
         Variables = Variables,
         OAuth2Profiles = OAuth2Profiles,

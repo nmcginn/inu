@@ -8,9 +8,9 @@
              x:Class="Inu.App.Views.RequestTabView"
              x:DataType="vm:RequestTabViewModel">
   <!-- Decision 128: every field marked below asks the tab's marks about its own text. -->
-  <Grid RowDefinitions="Auto,Auto,*,9,*" Margin="0,6,0,0" views:ReferenceMarks.References="{Binding VariableMarks}">
+  <Grid RowDefinitions="Auto,Auto,*,9,*" Margin="{DynamicResource InuAboveM}" views:ReferenceMarks.References="{Binding VariableMarks}">
     <!-- The request line: method, URL, send. -->
-    <Grid Grid.Row="0" ColumnDefinitions="120,*,Auto,Auto" ColumnSpacing="6">
+    <Grid Grid.Row="0" ColumnDefinitions="120,*,Auto,Auto" ColumnSpacing="{DynamicResource InuSpaceM}">
       <views:MethodBox x:Name="MethodBox" Grid.Column="0" Method="{Binding Method}" />
       <TextBox x:Name="UrlBox" Grid.Column="1" Text="{Binding Url}" views:ReferenceMarks.IsMarked="True"
                PlaceholderText="https://api.example.com/items"
@@ -37,9 +37,9 @@
 
     <StackPanel Grid.Row="1">
       <!-- Where a collection request came from, and what Bruno would do that INU doesn't (decision 83). -->
-      <DockPanel Margin="0,4,0,0">
+      <DockPanel Margin="{DynamicResource InuAboveS}">
         <!-- Decision 127: the collection's environment, the same for each of its tabs, and its secrets' values. -->
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsCollectionRequest}">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" IsVisible="{Binding IsCollectionRequest}">
           <TextBlock Text="Environment" VerticalAlignment="Center" FontSize="12" Opacity="0.75" />
           <ComboBox x:Name="EnvironmentBox" MinWidth="150" FontSize="12"
                     ItemsSource="{Binding Environments}" SelectedItem="{Binding SelectedEnvironment}"
@@ -50,7 +50,7 @@
                   ToolTip.Tip="INU's global variables, and the values of this environment's secrets" />
         </StackPanel>
         <TextBlock x:Name="RequestSource" Text="{Binding Source}" IsVisible="{Binding HasSource}"
-                   FontSize="12" Opacity="0.65" Margin="2,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                   FontSize="12" Opacity="0.65" Margin="{DynamicResource InuBeforeXS}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       </DockPanel>
       <Border Classes="warning" IsVisible="{Binding HasNotes}">
         <TextBlock x:Name="RequestNotes" Classes="notice" Text="{Binding Notes}" />
@@ -58,7 +58,7 @@
       <!-- Decision 96: the file changed outside INU since the tab opened; reload it, or keep the tab's edits. -->
       <Border x:Name="FileChangeBar" Classes="warning" IsVisible="{Binding HasFileChange}">
         <DockPanel>
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0,0,0">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" VerticalAlignment="Center" Margin="{DynamicResource InuBeforeL}">
             <Button x:Name="ReloadFromFileButton" Content="Reload from file"
                     Command="{Binding ReloadFromFileCommand}" IsVisible="{Binding OffersReload}" />
             <Button x:Name="DismissFileChangeButton" Content="{Binding DismissLabel}"
@@ -80,14 +80,14 @@
     </StackPanel>
 
     <!-- What gets sent: every header is a visible, editable row (PLAN §4.2). -->
-    <TabControl Grid.Row="2" Padding="0,4,0,0">
+    <TabControl Grid.Row="2" Padding="{DynamicResource InuTabPanePadding}">
       <TabItem Header="Headers" FontSize="14">
         <DockPanel>
-          <Button DockPanel.Dock="Bottom" Content="Add header" Command="{Binding AddHeaderCommand}" Margin="0,6,0,0" />
+          <Button DockPanel.Dock="Bottom" Content="Add header" Command="{Binding AddHeaderCommand}" Margin="{DynamicResource InuAboveM}" />
           <!-- Decision 105: on a collection's request, what INU, the collection, and its folders add,
                read-only above the request's own rows. Nothing is sent that isn't shown. -->
-          <StackPanel DockPanel.Dock="Top" IsVisible="{Binding IsCollectionRequest}" Margin="0,0,0,4">
-            <Expander x:Name="InheritedExpander" HorizontalAlignment="Stretch" Padding="8,4"
+          <StackPanel DockPanel.Dock="Top" IsVisible="{Binding IsCollectionRequest}" Margin="{DynamicResource InuBelowS}">
+            <Expander x:Name="InheritedExpander" HorizontalAlignment="Stretch" Padding="{DynamicResource InuExpanderPadding}"
                       ToolTip.Tip="Added by INU, the collection, and its folders. Read-only here: a header of the request's own with the same name replaces one.">
               <Expander.Header>
                 <TextBlock x:Name="InheritedSummary" Text="{Binding InheritedSummary}" TextTrimming="CharacterEllipsis" FontSize="13" />
@@ -95,7 +95,7 @@
             <ItemsControl x:Name="InheritedRows" ItemsSource="{Binding InheritedHeaders}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="core:InheritedHeader">
-                  <Grid ColumnDefinitions="2*,3*,*" ColumnSpacing="6" Margin="0,2" Opacity="0.65">
+                  <Grid ColumnDefinitions="2*,3*,*" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}" Opacity="0.65">
                     <views:MarkedTextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
                                            TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}"
                                            views:ReferenceMarks.IsMarked="{Binding !NotSent}" />
@@ -109,7 +109,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             </Expander>
-            <TextBlock Text="The request's own headers, saved in its file:" FontSize="12" Opacity="0.65" Margin="0,6,0,0" />
+            <TextBlock Text="The request's own headers, saved in its file:" FontSize="12" Opacity="0.65" Margin="{DynamicResource InuAboveM}" />
           </StackPanel>
           <!-- Virtualised: only the rows in view are built, so a request with many headers
                opens as fast as one with a few. -->
@@ -128,7 +128,7 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:HeaderRowViewModel">
-                  <Grid ColumnDefinitions="Auto,2*,3*,32,Auto" ColumnSpacing="6" Margin="0,2">
+                  <Grid ColumnDefinitions="Auto,2*,3*,32,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
                     <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this header" MinWidth="0" />
                     <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}"
                              views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
@@ -148,13 +148,13 @@
       <!-- Decision 105: a collection request's parameters, in step with its URL. -->
       <TabItem x:Name="ParamsTab" Header="Params" FontSize="14" IsVisible="{Binding IsCollectionRequest}">
         <DockPanel>
-          <Button DockPanel.Dock="Bottom" Content="Add query parameter" Command="{Binding AddParamCommand}" Margin="0,6,0,0" />
-          <TextBlock DockPanel.Dock="Top" FontSize="12" Opacity="0.65" Margin="0,0,0,4" TextWrapping="Wrap"
+          <Button DockPanel.Dock="Bottom" Content="Add query parameter" Command="{Binding AddParamCommand}" Margin="{DynamicResource InuAboveM}" />
+          <TextBlock DockPanel.Dock="Top" FontSize="12" Opacity="0.65" Margin="{DynamicResource InuBelowS}" TextWrapping="Wrap"
                      Text="Query parameters are the URL's query, and the URL follows them. A path parameter fills its :name in the URL when sent." />
           <ItemsControl x:Name="ParamRows" ItemsSource="{Binding Params}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ParamRowViewModel">
-                <Grid ColumnDefinitions="Auto,2*,3*,48,Auto" ColumnSpacing="6" Margin="0,2">
+                <Grid ColumnDefinitions="Auto,2*,3*,48,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
                   <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Use this parameter" MinWidth="0" />
                   <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name"
                            IsReadOnly="{Binding IsPath}" FontFamily="{StaticResource MonoFont}"
@@ -175,17 +175,17 @@
       <!-- Decision 135: a collection request's own auth, chosen and edited as Bruno's auth pane edits it. -->
       <TabItem x:Name="AuthTab" Header="Auth" FontSize="14" IsVisible="{Binding IsCollectionRequest}">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="8" Margin="0,4,0,0">
+          <StackPanel Spacing="{DynamicResource InuSpaceL}" Margin="{DynamicResource InuAboveS}">
             <ComboBox x:Name="AuthModeBox" ItemsSource="{Binding AuthModes}" SelectedItem="{Binding SelectedAuthMode}" MinWidth="200"
                       AutomationProperties.Name="Auth mode" />
             <TextBlock x:Name="InheritedAuthText" Text="{Binding InheritedAuth}" IsVisible="{Binding ShowsInheritedAuth}" TextWrapping="Wrap" Opacity="0.8" />
             <TextBlock Text="No auth is sent with this request." IsVisible="{Binding ShowsNoAuth}" Opacity="0.6" />
             <TextBlock x:Name="KeptAuthText" Classes="notice" Text="{Binding KeptAuthDescription}" IsVisible="{Binding ShowsKeptAuth}" />
             <!-- Decision 136: the OAuth 2.0 token INU keeps for this auth, never its value; got anew or forgotten here. -->
-            <StackPanel x:Name="OAuth2TokenPanel" Spacing="6" IsVisible="{Binding ShowsOAuth2Token}">
+            <StackPanel x:Name="OAuth2TokenPanel" Spacing="{DynamicResource InuSpaceM}" IsVisible="{Binding ShowsOAuth2Token}">
               <TextBlock Text="OAuth 2.0 token" FontWeight="SemiBold" />
               <TextBlock x:Name="TokenStatusText" Text="{Binding TokenStatus}" TextWrapping="Wrap" Opacity="0.8" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceL}">
                 <Button x:Name="GetTokenButton" Content="Get access token" Command="{Binding GetTokenCommand}" IsVisible="{Binding IsNotGettingToken}"
                         ToolTip.Tip="Ask the token endpoint for a new token now, and keep it for the sends that follow" />
                 <Button x:Name="CancelGetTokenButton" Content="Cancel" Command="{Binding GetTokenCancelCommand}" IsVisible="{Binding IsGettingToken}" />
@@ -196,7 +196,7 @@
                 <TextBlock x:Name="TokenMessageText" Classes="notice" Text="{Binding TokenMessage}" />
               </Border>
             </StackPanel>
-            <Grid IsVisible="{Binding ShowsBasicAuth}" ColumnDefinitions="90,*" RowDefinitions="Auto,Auto" RowSpacing="6">
+            <Grid IsVisible="{Binding ShowsBasicAuth}" ColumnDefinitions="90,*" RowDefinitions="Auto,Auto" RowSpacing="{DynamicResource InuSpaceM}">
               <TextBlock Text="Username" VerticalAlignment="Center" />
               <TextBox x:Name="AuthUsernameBox" Grid.Column="1" Text="{Binding AuthUsername}" FontFamily="{StaticResource MonoFont}"
                        AutomationProperties.Name="Username" views:ReferenceMarks.IsMarked="True" />
@@ -211,7 +211,7 @@
                        PasswordChar="●" RevealPassword="{Binding RevealsAuthSecrets}"
                        AutomationProperties.Name="Token" views:ReferenceMarks.IsMarked="True" />
             </Grid>
-            <Grid IsVisible="{Binding ShowsApiKeyAuth}" ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+            <Grid IsVisible="{Binding ShowsApiKeyAuth}" ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="{DynamicResource InuSpaceM}">
               <TextBlock Text="Key" VerticalAlignment="Center" />
               <TextBox x:Name="AuthKeyBox" Grid.Column="1" Text="{Binding AuthKey}" FontFamily="{StaticResource MonoFont}"
                        AutomationProperties.Name="Key" views:ReferenceMarks.IsMarked="True" />
@@ -232,10 +232,10 @@
       <TabItem x:Name="BodyTab" Header="Body" FontSize="14">
         <DockPanel>
           <ComboBox x:Name="BodyKindBox" DockPanel.Dock="Top" ItemsSource="{Binding BodyKinds}" SelectedItem="{Binding SelectedBodyKind}"
-                    IsVisible="{Binding ShowsBodyKinds}" MinWidth="200" Margin="0,0,0,6"
+                    IsVisible="{Binding ShowsBodyKinds}" MinWidth="200" Margin="{DynamicResource InuBelowM}"
                     AutomationProperties.Name="Body type" />
           <!-- M30: what switching between text and GraphQL did with the body it left. -->
-          <Border DockPanel.Dock="Top" Classes="warning" IsVisible="{Binding HasBodySwitchNote}" Margin="0,0,0,6">
+          <Border DockPanel.Dock="Top" Classes="warning" IsVisible="{Binding HasBodySwitchNote}" Margin="{DynamicResource InuBelowM}">
             <TextBlock x:Name="BodySwitchNoteText" Classes="notice" Text="{Binding BodySwitchNote}" />
           </Border>
         <Panel>
@@ -244,11 +244,11 @@
                          views:JsonColoring.IsEnabled="{Binding HighlightJson}" views:ReferenceMarks.IsMarked="True"
                          ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
-          <StackPanel IsVisible="{Binding HasKeptBody}" Spacing="6" Margin="0,6">
+          <StackPanel IsVisible="{Binding HasKeptBody}" Spacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuVerticalM}">
             <TextBlock x:Name="KeptBodyText" Classes="notice" Text="{Binding KeptBody.Description, FallbackValue=''}" />
             <TextBlock x:Name="KeptBodyMessage" Classes="notice" Opacity="0.8"
                        Text="{Binding KeptBodyMessage}" IsVisible="{Binding HasKeptBodyMessage}" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}">
               <Button x:Name="FormatKeptBodyButton" Content="Pretty-print it to edit" Command="{Binding FormatKeptBodyCommand}"
                       IsVisible="{Binding CanFormatKeptBody}"
                       ToolTip.Tip="Indents the JSON, which changes the body that will be sent" />
@@ -256,14 +256,14 @@
             </StackPanel>
           </StackPanel>
           </Panel>
-          <TextBlock Text="This request has no body." Opacity="0.6" Margin="0,6" IsVisible="{Binding ShowsNoBody}" />
+          <TextBlock Text="This request has no body." Opacity="0.6" Margin="{DynamicResource InuVerticalM}" IsVisible="{Binding ShowsNoBody}" />
           <TextBlock x:Name="FixedBodyText" Classes="notice" Text="{Binding FixedBodyDescription}" IsVisible="{Binding ShowsFixedBody}" />
           <DockPanel IsVisible="{Binding ShowsFormBody}">
-            <Button DockPanel.Dock="Bottom" Content="Add field" Command="{Binding AddFormFieldCommand}" Margin="0,6,0,0" />
+            <Button DockPanel.Dock="Bottom" Content="Add field" Command="{Binding AddFormFieldCommand}" Margin="{DynamicResource InuAboveM}" />
             <ItemsControl x:Name="FormRows" ItemsSource="{Binding FormFields}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:HeaderRowViewModel">
-                  <Grid ColumnDefinitions="Auto,2*,3*,Auto" ColumnSpacing="6" Margin="0,2">
+                  <Grid ColumnDefinitions="Auto,2*,3*,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
                     <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this field" MinWidth="0" />
                     <!-- Bruno fills in a form's values, not its names (decision 123). -->
                     <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}" />
@@ -279,10 +279,10 @@
           </DockPanel>
           <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowsGraphQLBody}">
             <!-- Decision 137: the schema the query is checked and completed with, got only when asked. -->
-            <StackPanel x:Name="SchemaPanel" Grid.Row="0" Spacing="4" Margin="0,0,0,6">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel x:Name="SchemaPanel" Grid.Row="0" Spacing="{DynamicResource InuSpaceS}" Margin="{DynamicResource InuBelowM}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource InuSpaceL}">
                 <TextBlock x:Name="SchemaStatusText" Text="{Binding SchemaStatus}" TextWrapping="Wrap" Opacity="0.8" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceL}">
                   <Button x:Name="FetchSchemaButton" Content="{Binding FetchSchemaLabel}" Command="{Binding FetchSchemaCommand}" IsVisible="{Binding IsNotFetchingSchema}"
                           ToolTip.Tip="Ask the endpoint for its schema with the introspection query, sent with this request's URL, headers, and auth" />
                   <Button x:Name="CancelFetchSchemaButton" Content="Cancel" Command="{Binding FetchSchemaCancelCommand}" IsVisible="{Binding IsFetchingSchema}" />
@@ -306,21 +306,21 @@
                                ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
                                HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
                 <!-- The query's problems, each a link to where it is. -->
-                <DockPanel Grid.Row="2" IsVisible="{Binding HasQueryProblems}" Margin="0,4,0,0">
+                <DockPanel Grid.Row="2" IsVisible="{Binding HasQueryProblems}" Margin="{DynamicResource InuAboveS}">
                   <TextBlock DockPanel.Dock="Top" Text="{Binding QueryProblemsSummary}" FontSize="12" Opacity="0.65" />
                   <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto">
                     <ItemsControl x:Name="QueryProblemsList" ItemsSource="{Binding ListedQueryProblems}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="graphql:GraphQLDiagnostic">
                           <Button Classes="problem" Content="{Binding}" Click="OnQueryProblemClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                  Background="Transparent" BorderThickness="0" Padding="2,1" FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                  Background="Transparent" BorderThickness="0" Padding="{DynamicResource InuProblemPadding}" FontFamily="{StaticResource MonoFont}" FontSize="12"
                                   Foreground="{DynamicResource InuErrorText}" />
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </ScrollViewer>
                 </DockPanel>
-                <TextBlock Grid.Row="3" Text="Variables (JSON)" FontSize="12" Opacity="0.65" Margin="0,6,0,0" />
+                <TextBlock Grid.Row="3" Text="Variables (JSON)" FontSize="12" Opacity="0.65" Margin="{DynamicResource InuAboveM}" />
                 <ae:TextEditor x:Name="GraphQLVariablesEditor" Grid.Row="4" Document="{Binding GraphQLVariables}" views:ReferenceMarks.IsMarked="True"
                                views:JsonColoring.IsEnabled="True"
                                ShowLineNumbers="True" FontFamily="{StaticResource MonoFont}" FontSize="13"
@@ -335,10 +335,10 @@
         </DockPanel>
       </TabItem>
       <TabItem Header="Options" FontSize="14">
-        <StackPanel Spacing="8" Margin="0,6">
+        <StackPanel Spacing="{DynamicResource InuSpaceL}" Margin="{DynamicResource InuVerticalM}">
           <CheckBox IsChecked="{Binding FollowRedirects}" Content="Follow redirects, recording each hop (curl's -L)" />
           <CheckBox x:Name="InsecureBox" IsChecked="{Binding AllowInvalidCertificates}" Content="Accept invalid TLS certificates (curl's -k)" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
+          <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceL}">
             <TextBlock Text="Timeout in seconds (empty for none)" VerticalAlignment="Center" />
             <NumericUpDown Value="{Binding TimeoutSeconds}" Minimum="0" Increment="1" FormatString="0.###" Width="140" />
           </StackPanel>
@@ -351,9 +351,9 @@
 
     <!-- What came back. -->
     <Panel Grid.Row="4">
-      <TextBlock Text="Send the request to see the response here." Opacity="0.6" Margin="0,8"
+      <TextBlock Text="Send the request to see the response here." Opacity="0.6" Margin="{DynamicResource InuVerticalL}"
                  IsVisible="{Binding ShowPrompt}" />
-      <StackPanel IsVisible="{Binding IsSending}" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="0,8">
+      <StackPanel IsVisible="{Binding IsSending}" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceL}" VerticalAlignment="Top" Margin="{DynamicResource InuVerticalL}">
         <ProgressBar IsIndeterminate="True" Width="120" />
         <TextBlock Text="Sending…" />
       </StackPanel>

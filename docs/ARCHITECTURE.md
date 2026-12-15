@@ -232,13 +232,17 @@ src/
     Program.cs              #   startup; starts reading the settings before Avalonia, so the window is made in its theme (decision 119)
     StartupArguments.cs     #   `INU --open <id>`, which `inu open` starts it with
     FootprintProbe.cs       #   `INU --footprint`: ready/shown on stdout, send/quit on stdin, for the harness (decision 73)
-    App.axaml               #   Fluent, compact, with the shiba accent; INU's styles (sidebar, editors, banners, the
-                            #   status pill, methods) over the palette (decision 119); AvaloniaEdit's styles, the light
+    App.axaml               #   Fluent at its normal density, with the shiba accent; INU's styles (sidebar, editors, banners, the
+                            #   status pill, methods) over the palette (decision 119) and the density's spacing
+                            #   (decision 150); AvaloniaEdit's styles, the light
                             #   grid-cell templates (decision 62), and AvaloniaEdit's TextArea template without its
                             #   Document.Text watermark (decision 68)
     ShutdownAfterCleanup.cs #   quitting: asks the window first (unsaved collection edits, decision 129), then holds the
                             #   exit until the window's cleanup is done (decision 115)
     Themes/Palette.axaml    #   every colour INU sets itself, by role, in a Light and a Dark dictionary (decision 119)
+    Themes/Comfortable.axaml #  INU's spacing in Comfortable density, in the application's resources (decision 150)
+    Themes/Compact.axaml    #   CompactDensity: Fluent's compact resources copied, and INU's spacing in Compact, put in
+                            #   a window's own resources by WindowDensity when it chooses Compact (decision 150)
     AppServices.cs          #   everything outside the window: engine and its temporary folder, clock, history directory,
                             #   settings, save dialog, the environment the proxy variables are read from (decision 98);
                             #   tests pass their own
@@ -328,7 +332,8 @@ src/
                             #   MethodBox, the method list of a tab and of New request, with Custom… in a flyout
                             #   (decision 149);
                             #   Tint, a method's or status's colour from the palette, following the theme, and
-                            #   ThemeVariantConverter, the setting as the window's variant (decision 119); the
+                            #   ThemeVariantConverter, the setting as the window's variant (decision 119);
+                            #   WindowDensity, the density setting on the window (decision 150); the
                             #   read-only inherited headers' converters (decision 117)
 tests/
   Directory.Build.props     # xunit.v3 + VSTest runner for every *.Tests project
@@ -373,7 +378,8 @@ tests/
                             #   GraphQL tabs without a collection (PlainGraphQLTabTests), GraphQL entries in
                             #   history (GraphQLHistoryTests), the schema documentation pane (GraphQLDocsPaneTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests, ThemeTests (light,
-                            #   dark, and the system's; the palette's contrast; decision 119)
+                            #   dark, and the system's; the palette's contrast; decision 119), DensityTests (Compact and
+                            #   Comfortable; LayoutAudit, controls clipped, squeezed, or overlapping; decision 150)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
 assets/

@@ -68,6 +68,7 @@ public sealed class SettingsStoreTests
         Assert.False(loaded.Settings.KeepFullHistoryBodies);
         Assert.Equal(ProxyMode.Environment, loaded.Settings.ProxyMode);
         Assert.Equal(ThemePreference.System, loaded.Settings.Theme);
+        Assert.Equal(DensityPreference.Compact, loaded.Settings.Density);
         Assert.Empty(AllFiles(directory));
     }
 
@@ -113,6 +114,7 @@ public sealed class SettingsStoreTests
             ProxyMode = ProxyMode.Always,
             Proxy = " http://alice:p@ss w0rd@proxy.corp.test:3128 ",
             Theme = ThemePreference.Dark,
+            Density = DensityPreference.Comfortable,
         };
 
         Assert.Null(await Settings(directory).SaveAsync(saved, Token));
@@ -157,6 +159,23 @@ public sealed class SettingsStoreTests
         Assert.Equal(theme, loaded.Settings.Theme);
         Assert.Equal(theme, read.Settings.Theme);
         Assert.Equal(stored, (await RowsAsync(directory))["theme"]);
+    }
+
+    [Theory]
+    [InlineData(DensityPreference.Compact, "\"compact\"")]
+    [InlineData(DensityPreference.Comfortable, "\"comfortable\"")]
+    public async Task Each_density_reads_back_and_is_stored_as_a_word(DensityPreference density, string stored)
+    {
+        var directory = NewDirectory();
+
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { Density = density }, Token));
+        var loaded = await Settings(directory).LoadAsync(Token);
+        var read = await Settings(directory).ReadAsync(Token);
+
+        Assert.Null(loaded.Error);
+        Assert.Equal(density, loaded.Settings.Density);
+        Assert.Equal(density, read.Settings.Density);
+        Assert.Equal(stored, (await RowsAsync(directory))["density"]);
     }
 
     [Fact]
@@ -283,6 +302,9 @@ public sealed class SettingsStoreTests
         { "theme", "\"sepia\"" },
         { "theme", "\"Dark\"" },
         { "theme", "true" },
+        { "density", "\"cozy\"" },
+        { "density", "\"Comfortable\"" },
+        { "density", "1" },
         { "chosenEnvironments", "[\"local\"]" },
         { "chosenEnvironments", "{\"/work/a\": 1}" },
         { "globalVariables", "{\"name\": \"a\"}" },
@@ -308,6 +330,7 @@ public sealed class SettingsStoreTests
             ProxyMode = ProxyMode.Never,
             Proxy = "http://p.test:1",
             Theme = ThemePreference.Dark,
+            Density = DensityPreference.Comfortable,
             ChosenEnvironments = new Dictionary<string, string> { ["/work/a"] = "local" },
             Variables = Variables,
             OAuth2Profiles = Profiles,
@@ -323,6 +346,7 @@ public sealed class SettingsStoreTests
             "openCollections" => saved with { OpenCollections = [] },
             "proxyMode" => saved with { ProxyMode = ProxyMode.Environment },
             "theme" => saved with { Theme = ThemePreference.System },
+            "density" => saved with { Density = DensityPreference.Compact },
             "chosenEnvironments" => saved with { ChosenEnvironments = new Dictionary<string, string>() },
             "globalVariables" => saved with { Variables = saved.Variables with { Globals = [] } },
             "environmentSecrets" => saved with { Variables = saved.Variables with { Secrets = [] } },

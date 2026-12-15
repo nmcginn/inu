@@ -9,13 +9,13 @@
   <!-- Variables (decision 127): INU's global variables, and the chosen environment's secrets' values,
        kept in INU's database as typed. Drawn and driven as "Save to collection" is (decision 94):
        Tab stays inside it while it's open, Enter saves, Escape cancels. -->
-  <Border x:Name="VariablesPanel" Width="640" MaxWidth="640" Margin="16,56,16,16" Padding="16"
+  <Border x:Name="VariablesPanel" Width="640" MaxWidth="640" Margin="16,56,16,16" Padding="{DynamicResource InuPanelPadding}"
           HorizontalAlignment="Center" VerticalAlignment="Top"
           CornerRadius="6" BorderThickness="1"
           Background="{DynamicResource FlyoutPresenterBackground}"
           BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
           KeyboardNavigation.TabNavigation="Cycle">
-    <StackPanel Spacing="6">
+    <StackPanel Spacing="{DynamicResource InuSpaceM}">
       <DockPanel>
         <CheckBox x:Name="ShowValues" DockPanel.Dock="Right" IsChecked="{Binding ShowValues}" Content="Show values"
                   ToolTip.Tip="Show secrets' values as typed, instead of as dots" />
@@ -23,11 +23,11 @@
       </DockPanel>
 
       <!-- The chosen environment's secrets: the file names them, INU keeps their values. -->
-      <TextBlock x:Name="SecretsHeading" Classes="section" Margin="0,4,0,0" Text="{Binding SecretsHeading}" IsVisible="{Binding HasSecrets}" />
+      <TextBlock x:Name="SecretsHeading" Classes="section" Margin="{DynamicResource InuAboveS}" Text="{Binding SecretsHeading}" IsVisible="{Binding HasSecrets}" />
       <ItemsControl x:Name="SecretRows" ItemsSource="{Binding Secrets}" IsVisible="{Binding HasSecrets}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:VariableRowViewModel">
-            <Grid ColumnDefinitions="2*,3*" ColumnSpacing="6" Margin="0,2">
+            <Grid ColumnDefinitions="2*,3*" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
               <TextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
               <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value"
                        PasswordChar="●" RevealPassword="{Binding Reveals}" FontFamily="{StaticResource MonoFont}"
@@ -43,11 +43,11 @@
       <TextBlock x:Name="SecretsHint" Classes="notice" FontSize="12" Opacity="0.75" Text="{Binding SecretsHint}" IsVisible="{Binding HasSecretsHint}" />
 
       <!-- INU's own global variables (decision 126): below a collection's, in every collection. -->
-      <TextBlock Classes="section" Margin="0,8,0,0" Text="Global variables" />
+      <TextBlock Classes="section" Margin="{DynamicResource InuAboveL}" Text="Global variables" />
       <ItemsControl x:Name="GlobalRows" ItemsSource="{Binding Globals}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:VariableRowViewModel">
-            <Grid ColumnDefinitions="Auto,2*,3*,Auto,Auto" ColumnSpacing="6" Margin="0,2">
+            <Grid ColumnDefinitions="Auto,2*,3*,Auto,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
               <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Fill this variable in" MinWidth="0" />
               <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}">
                 <TextBox.KeyBindings>
@@ -76,7 +76,7 @@
       <Border Classes="error" IsVisible="{Binding HasError}">
         <TextBlock x:Name="VariablesError" Classes="notice" Text="{Binding Error}" />
       </Border>
-      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right" Margin="{DynamicResource InuAboveM}">
         <Button x:Name="VariablesCancel" Content="Cancel" Command="{Binding CloseCommand}" ToolTip.Tip="Close without changing anything (Esc)" />
         <Button x:Name="VariablesSave" Content="Save" Classes="accent" MinWidth="80" HorizontalContentAlignment="Center"
                 Command="{Binding SaveCommand}" ToolTip.Tip="Keep these variables (Enter)" />

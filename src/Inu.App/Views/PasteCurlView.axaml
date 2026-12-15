@@ -8,46 +8,46 @@
   </UserControl.KeyBindings>
   <!-- Decision 138: a curl command opened in a tab as inu send would send it. Drawn as the other
        panels are; Tab stays inside it, Ctrl+Enter (Cmd+Enter) opens, Escape cancels. -->
-  <Border x:Name="PasteCurlPanel" Width="680" MaxWidth="680" Margin="16,56,16,16" Padding="16"
+  <Border x:Name="PasteCurlPanel" Width="680" MaxWidth="680" Margin="16,56,16,16" Padding="{DynamicResource InuPanelPadding}"
           HorizontalAlignment="Center" VerticalAlignment="Top"
           CornerRadius="6" BorderThickness="1"
           Background="{DynamicResource FlyoutPresenterBackground}"
           BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
           KeyboardNavigation.TabNavigation="Cycle">
-    <StackPanel Spacing="6">
+    <StackPanel Spacing="{DynamicResource InuSpaceM}">
       <TextBlock x:Name="PasteCurlHeading" Text="Paste a curl command" FontSize="16" FontWeight="SemiBold" />
       <TextBlock Text="It opens in a new tab as the request inu send would send for it: the same headers, in the same order, and the same body."
                  FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
 
       <TextBox x:Name="PasteCurlText" Text="{Binding Text}" IsVisible="{Binding HasEditableCommand}"
-               AcceptsReturn="True" AcceptsTab="False" TextWrapping="NoWrap" Height="220" Margin="0,4,0,0"
+               AcceptsReturn="True" AcceptsTab="False" TextWrapping="NoWrap" Height="220" Margin="{DynamicResource InuAboveS}"
                FontFamily="{StaticResource MonoFont}" FontSize="12"
                ScrollViewer.HorizontalScrollBarVisibility="Auto"
                PlaceholderText="curl https://api.example.com/items -H 'Accept: application/json'"
                AutomationProperties.Name="curl command" />
-      <Border x:Name="PasteCurlKept" Classes="warning" IsVisible="{Binding HasKeptCommand}" Margin="0,4,0,0">
+      <Border x:Name="PasteCurlKept" Classes="warning" IsVisible="{Binding HasKeptCommand}" Margin="{DynamicResource InuAboveS}">
         <DockPanel>
-          <Button x:Name="PasteCurlClearKept" DockPanel.Dock="Right" Content="Clear" Margin="8,0,0,0" VerticalAlignment="Center"
+          <Button x:Name="PasteCurlClearKept" DockPanel.Dock="Right" Content="Clear" Margin="{DynamicResource InuBeforeL}" VerticalAlignment="Center"
                   Command="{Binding ClearKeptCommand}" ToolTip.Tip="Drop it, to paste or type another" />
           <TextBlock x:Name="PasteCurlKeptText" Classes="notice" Text="{Binding KeptDescription}" />
         </DockPanel>
       </Border>
 
-      <DockPanel Margin="0,2,0,0">
-        <TextBlock Text="Quoting" VerticalAlignment="Center" Margin="0,0,8,0" DockPanel.Dock="Left" />
+      <DockPanel Margin="{DynamicResource InuAboveXS}">
+        <TextBlock Text="Quoting" VerticalAlignment="Center" Margin="{DynamicResource InuAfterL}" DockPanel.Dock="Left" />
         <ComboBox x:Name="PasteCurlShell" DockPanel.Dock="Left" MinWidth="200"
                   ItemsSource="{x:Static vm:PasteCurlViewModel.Shells}" SelectedItem="{Binding SelectedShell}"
                   AutomationProperties.Name="Quoting"
                   ToolTip.Tip="Which shell the command was written for, whose quotes and line endings decide what curl would get" />
         <TextBlock x:Name="PasteCurlShellHint" Text="{Binding ShellHint}" FontSize="12" Opacity="0.7"
-                   VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
+                   VerticalAlignment="Center" Margin="{DynamicResource InuBeforeL}" TextTrimming="CharacterEllipsis" />
       </DockPanel>
 
       <Border Classes="error" IsVisible="{Binding HasError}">
         <TextBlock x:Name="PasteCurlError" Classes="notice" Text="{Binding Error}" />
       </Border>
 
-      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right" Margin="{DynamicResource InuAboveM}">
         <TextBlock Text="Reading…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding IsReading}" />
         <Button x:Name="PasteCurlCancel" Content="Cancel" Command="{Binding CloseCommand}" ToolTip.Tip="Close without opening anything (Esc)" />
         <Button x:Name="PasteCurlOpen" Content="Open in a tab" Classes="accent" Command="{Binding OpenCommand}"

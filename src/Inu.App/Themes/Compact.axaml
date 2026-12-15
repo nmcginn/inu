@@ -1,0 +1,111 @@
+<!-- Compact density (decision 150), the default since decision 119: Fluent's own compact resources,
+     and INU's spacing at the sizes it has always had. A window that chose Compact holds one of
+     these in its resources (WindowDensity), over the application's Comfortable.axaml, so a change
+     of density is one dictionary in or out, and the headless tests' windows don't share it. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    x:Class="Inu.App.Themes.CompactDensity">
+  <!-- Fluent's compact density: what FluentTheme's DensityStyle="Compact" looks up first, copied
+       from Avalonia.Themes.Fluent 12.2.1's DensityStyles/Compact.xaml, which isn't public to
+       include. DensityTests holds this copy to Fluent's own, key for key, so an Avalonia update
+       that changes it fails the build rather than drifting. -->
+  <x:Double x:Key="ControlContentThemeFontSize">14</x:Double>
+  <x:Double x:Key="TextControlThemeMinHeight">24</x:Double>
+  <x:Double x:Key="TextControlThemeMinWidth">32</x:Double>
+  <Thickness x:Key="TextControlThemePadding">4,2,4,2</Thickness>
+  <Thickness x:Key="ListBoxItemPadding">4,2,4,2</Thickness>
+  <Thickness x:Key="TableViewRowPadding">2,2,2,2</Thickness>
+  <Thickness x:Key="TableViewCellPadding">2,0,2,0</Thickness>
+  <x:Double x:Key="TableViewColumnResizerWidth">4</x:Double>
+  <Thickness x:Key="TableViewColumnResizerMargin">0,-2,-2,-2</Thickness>
+  <Thickness x:Key="ComboBoxItemThemePadding">11,5,11,7</Thickness>
+  <Thickness x:Key="MenuFlyoutItemThemePaddingNarrow">4,4,8,4</Thickness>
+  <Thickness x:Key="MenuBarItemPadding">5,2,5,2</Thickness>
+  <x:Double x:Key="TreeViewItemMinHeight">24</x:Double>
+  <Thickness x:Key="TimePickerHostPadding">0,1,0,2</Thickness>
+  <Thickness x:Key="DatePickerHostPadding">0,1,0,2</Thickness>
+  <Thickness x:Key="DatePickerHostMonthPadding">9,0,0,1</Thickness>
+  <Thickness x:Key="ComboBoxEditableTextPadding">10,0,30,0</Thickness>
+  <x:Double x:Key="ComboBoxMinHeight">24</x:Double>
+  <Thickness x:Key="ComboBoxPadding">12,1,0,3</Thickness>
+  <x:Double x:Key="NavigationViewItemOnLeftMinHeight">32</x:Double>
+  <x:Double x:Key="TabItemMinHeight">28</x:Double>
+  <Thickness x:Key="TabItemHeaderMargin">6,0,6,0</Thickness>
+  <Thickness x:Key="ButtonPadding">6,4,6,4</Thickness>
+  <x:Double x:Key="CheckBoxMinHeight">24</x:Double>
+  <x:Double x:Key="RadioButtonMinHeight">24</x:Double>
+  <Thickness x:Key="CheckBoxPadding">4,0,0,0</Thickness>
+  <Thickness x:Key="RadioButtonPadding">4,0,0,0</Thickness>
+  <Thickness x:Key="ButtonSpinnerPadding">6,0,6,0</Thickness>
+  <Thickness x:Key="CommandBarButtonPadding">6,2,6,2</Thickness>
+  <Thickness x:Key="CommandBarToggleButtonPadding">6,2,6,2</Thickness>
+  <Thickness x:Key="CommandBarPadding">2,0,2,0</Thickness>
+  <x:Double x:Key="CalendarButtonMinWidth">32</x:Double>
+  <x:Double x:Key="CalendarButtonMinHeight">32</x:Double>
+  <x:Double x:Key="CommandBarButtonWidth">52</x:Double>
+  <x:Double x:Key="CommandBarButtonMinHeight">32</x:Double>
+  <x:Double x:Key="CommandBarButtonIsInOverflowMinHeight">28</x:Double>
+  <x:Double x:Key="CommandBarSeparatorMinHeight">20</x:Double>
+  <x:Double x:Key="CommandBarMinHeight">40</x:Double>
+  <x:Double x:Key="PipsPagerNavigationButtonSize">20</x:Double>
+
+  <!-- Spacing between things: a scale of INU's own, used wherever INU spaces its controls. -->
+  <x:Double x:Key="InuSpaceXS">2</x:Double>
+  <x:Double x:Key="InuSpaceS">4</x:Double>
+  <x:Double x:Key="InuSpaceM">6</x:Double>
+  <x:Double x:Key="InuSpaceL">8</x:Double>
+  <x:Double x:Key="InuSpaceXL">16</x:Double>
+  <x:Double x:Key="InuStatusSpacing">14</x:Double>
+  <Thickness x:Key="InuAboveXS">0,2,0,0</Thickness>
+  <Thickness x:Key="InuAboveS">0,4,0,0</Thickness>
+  <Thickness x:Key="InuAboveM">0,6,0,0</Thickness>
+  <Thickness x:Key="InuAboveL">0,8,0,0</Thickness>
+  <Thickness x:Key="InuBelowS">0,0,0,4</Thickness>
+  <Thickness x:Key="InuBelowM">0,0,0,6</Thickness>
+  <Thickness x:Key="InuBelowL">0,0,0,8</Thickness>
+  <Thickness x:Key="InuBeforeXS">2,0,0,0</Thickness>
+  <Thickness x:Key="InuBeforeM">6,0,0,0</Thickness>
+  <Thickness x:Key="InuBeforeL">8,0,0,0</Thickness>
+  <Thickness x:Key="InuAfterM">0,0,6,0</Thickness>
+  <Thickness x:Key="InuAfterL">0,0,8,0</Thickness>
+  <Thickness x:Key="InuLineMargin">0,1</Thickness>
+  <Thickness x:Key="InuRowMargin">0,2</Thickness>
+  <Thickness x:Key="InuVerticalS">0,4</Thickness>
+  <Thickness x:Key="InuVerticalM">0,6</Thickness>
+  <Thickness x:Key="InuVerticalL">0,8</Thickness>
+  <Thickness x:Key="InuAroundS">4</Thickness>
+
+  <!-- The window: the sidebar, the tabs beside it, and the panes inside a tab. -->
+  <x:Double x:Key="InuWindowMinWidth">640</x:Double>
+  <x:Double x:Key="InuWindowMinHeight">400</x:Double>
+  <Thickness x:Key="InuSidebarMargin">8,6,8,8</Thickness>
+  <Thickness x:Key="InuContentMargin">0,8,8,8</Thickness>
+  <Thickness x:Key="InuTabPanePadding">0,4,0,0</Thickness>
+  <Thickness x:Key="InuTabCloseButtonPadding">4,0</Thickness>
+
+  <!-- Rows: history and collections in the sidebar, the docs pane's, and the headers grid's cells (decision 62). -->
+  <Thickness x:Key="InuSidebarRowPadding">4,2,4,2</Thickness>
+  <Thickness x:Key="InuSidebarRowGap">0,0,0,1</Thickness>
+  <Thickness x:Key="InuHistoryRowLineGap">0,1,0,0</Thickness>
+  <Thickness x:Key="InuCollectionRowPadding">8,4</Thickness>
+  <Thickness x:Key="InuDocsRowPadding">6,2</Thickness>
+  <x:Double x:Key="InuCellHeight">26</x:Double>
+  <Thickness x:Key="InuCellPadding">6,3</Thickness>
+  <Thickness x:Key="InuCellButtonPadding">8,4</Thickness>
+  <Thickness x:Key="InuGlyphButtonPadding">8,0</Thickness>
+  <Thickness x:Key="InuLinkButtonPadding">4,2</Thickness>
+  <Thickness x:Key="InuProblemPadding">2,1</Thickness>
+
+  <!-- Controls INU draws its own way. -->
+  <Thickness x:Key="InuSmallButtonPadding">8,2</Thickness>
+  <Thickness x:Key="InuMethodBoxPadding">12,2,0,2</Thickness>
+  <Thickness x:Key="InuRadioIndent">24,0,0,0</Thickness>
+  <Thickness x:Key="InuEditorPadding">4,2</Thickness>
+  <Thickness x:Key="InuPillPadding">8,1</Thickness>
+  <Thickness x:Key="InuExpanderPadding">8,4</Thickness>
+
+  <!-- Banners, and the panels shown over the window. -->
+  <Thickness x:Key="InuBannerPadding">8,4</Thickness>
+  <Thickness x:Key="InuPanelPadding">16</Thickness>
+  <Thickness x:Key="InuCardPadding">8</Thickness>
+</ResourceDictionary>

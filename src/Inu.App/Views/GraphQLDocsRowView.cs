@@ -37,6 +37,9 @@ internal sealed class GraphQLDocsRowView : TextBlock
     {
         TextWrapping = TextWrapping.Wrap;
         ActualThemeVariantChanged += (_, _) => Draw();
+
+        // The space above a section and below a title follows the density (decision 150).
+        ResourcesChanged += (_, _) => Place();
     }
 
     public GraphQLDocsRow? Row
@@ -58,6 +61,21 @@ internal sealed class GraphQLDocsRowView : TextBlock
 
     private IBrush? Brush(string key) => this.TryFindResource(key, ActualThemeVariant, out var found) ? found as IBrush : null;
 
+    private double Space(string key, double fallback) => this.TryFindResource(key, out var found) && found is double space ? space : fallback;
+
+    /// <summary>A row's indent by its depth, and the density's space above a section and below a title.</summary>
+    private void Place()
+    {
+        if (Row is not { } row)
+        {
+            return;
+        }
+
+        var above = row.Kind == GraphQLDocsRowKind.Section ? Space("InuSpaceL", 8) : 0;
+        var below = row.Kind == GraphQLDocsRowKind.Title ? Space("InuSpaceS", 4) : 0;
+        Margin = new Thickness(row.Indent * 16, above, 0, below);
+    }
+
     private void Draw()
     {
         var inlines = Inlines ??= [];
@@ -68,7 +86,7 @@ internal sealed class GraphQLDocsRowView : TextBlock
         }
 
         var mono = this.TryFindResource("MonoFont", out var font) && font is FontFamily family ? family : FontFamily.Default;
-        Margin = new Thickness(row.Indent * 16, row.Kind == GraphQLDocsRowKind.Section ? 8 : 0, 0, row.Kind == GraphQLDocsRowKind.Title ? 4 : 0);
+        Place();
         (FontSize, FontWeight, FontFamily, FontStyle) = row.Kind switch
         {
             GraphQLDocsRowKind.Title => (16d, FontWeight.SemiBold, FontFamily.Default, FontStyle.Normal),

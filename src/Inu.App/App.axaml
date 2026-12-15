@@ -9,6 +9,9 @@
     <ResourceDictionary.MergedDictionaries>
       <!-- INU's colours in light and dark (decision 119). -->
       <ResourceInclude Source="avares://INU/Themes/Palette.axaml" />
+      <!-- INU's spacing in Comfortable density, beside Fluent's normal density; a window that
+           chooses Compact puts Compact.axaml over it (decision 150). -->
+      <ResourceInclude Source="avares://INU/Themes/Comfortable.axaml" />
     </ResourceDictionary.MergedDictionaries>
     <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Menlo, SF Mono, DejaVu Sans Mono, monospace</FontFamily>
     <!-- A text box for grid cells: a border, a placeholder, and the text, without Fluent's
@@ -20,8 +23,8 @@
       <Setter Property="BorderBrush" Value="{DynamicResource TextControlBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
-      <Setter Property="Padding" Value="6,3" />
-      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="{DynamicResource InuCellPadding}" />
+      <Setter Property="MinHeight" Value="{DynamicResource InuCellHeight}" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="SelectionBrush" Value="{DynamicResource TextControlSelectionHighlightColor}" />
       <Setter Property="CaretBrush" Value="{DynamicResource TextControlForeground}" />
@@ -85,7 +88,7 @@
     <ControlTheme x:Key="CellButton" TargetType="Button">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource ButtonForeground}" />
-      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Padding" Value="{DynamicResource InuCellButtonPadding}" />
       <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Template">
@@ -105,10 +108,11 @@
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
-    <!-- Compact, for the screens of the laptops INU is for, and the shiba's orange for the accent:
-         a deep one under white text in light, the mascot's own under dark text in dark (decision 119).
-         RegionColor is each theme's window background, as InuWindowBackground. -->
-    <FluentTheme DensityStyle="Compact">
+    <!-- The shiba's orange for the accent: a deep one under white text in light, the mascot's own
+         under dark text in dark (decision 119). RegionColor is each theme's window background, as
+         InuWindowBackground. Fluent's normal density here is Comfortable's; Compact, the default,
+         is Fluent's compact resources in each window that chooses it (decision 150). -->
+    <FluentTheme>
       <FluentTheme.Palettes>
         <ColorPaletteResources x:Key="Light" Accent="#BF570B" RegionColor="#FFFFFF" />
         <ColorPaletteResources x:Key="Dark" Accent="#F08A2E" RegionColor="#1F1D1B" ChromeWhite="#1F1D1B" />
@@ -117,10 +121,10 @@
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
     <Style Selector="TextBlock.notice">
       <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="Margin" Value="0,4" />
+      <Setter Property="Margin" Value="{DynamicResource InuVerticalS}" />
     </Style>
     <Style Selector="Button.small">
-      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="Padding" Value="{DynamicResource InuSmallButtonPadding}" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="MinHeight" Value="0" />
     </Style>
@@ -129,16 +133,16 @@
       <Setter Property="BorderBrush" Value="{DynamicResource InuWarningBorder}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Padding" Value="8,4" />
-      <Setter Property="Margin" Value="0,4" />
+      <Setter Property="Padding" Value="{DynamicResource InuBannerPadding}" />
+      <Setter Property="Margin" Value="{DynamicResource InuVerticalS}" />
     </Style>
     <Style Selector="Border.error">
       <Setter Property="Background" Value="{DynamicResource InuErrorBackground}" />
       <Setter Property="BorderBrush" Value="{DynamicResource InuErrorBorder}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Padding" Value="8,4" />
-      <Setter Property="Margin" Value="0,4" />
+      <Setter Property="Padding" Value="{DynamicResource InuBannerPadding}" />
+      <Setter Property="Margin" Value="{DynamicResource InuVerticalS}" />
     </Style>
 
     <!-- The sidebar: its own surface, with a line where it meets the tabs. -->
@@ -152,7 +156,8 @@
     </Style>
     <Style Selector="Border.sidebar ListBoxItem">
       <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Margin" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="{DynamicResource InuSidebarRowPadding}" />
+      <Setter Property="Margin" Value="{DynamicResource InuSidebarRowGap}" />
     </Style>
     <Style Selector="Border.sidebar ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource InuRowPointerOver}" />
@@ -178,7 +183,7 @@
       <Setter Property="Background" Value="{DynamicResource InuEditorBackground}" />
       <Setter Property="BorderBrush" Value="{DynamicResource InuDivider}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="Padding" Value="{DynamicResource InuEditorPadding}" />
       <Setter Property="LineNumbersForeground" Value="{DynamicResource InuLineNumbers}" />
     </Style>
 
@@ -193,7 +198,7 @@
     <!-- A response's status, in a pill coloured by Tint.Status. -->
     <Style Selector="Border.pill">
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="8,1" />
+      <Setter Property="Padding" Value="{DynamicResource InuPillPadding}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
@@ -204,7 +209,7 @@
 
     <Style Selector="TextBlock.section">
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Margin" Value="0,8,0,0" />
+      <Setter Property="Margin" Value="{DynamicResource InuAboveL}" />
     </Style>
   </Application.Styles>
 </Application>

@@ -9,23 +9,23 @@
   </UserControl.KeyBindings>
   <!-- New request, Rename, and Move in a collection (decision 95): one request file changed, no other.
        Tab stays inside it while it's open; Enter does it. -->
-  <Border x:Name="RequestFilePanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="16"
+  <Border x:Name="RequestFilePanel" Width="560" MaxWidth="560" Margin="16,56,16,16" Padding="{DynamicResource InuPanelPadding}"
           HorizontalAlignment="Center" VerticalAlignment="Top"
           CornerRadius="6" BorderThickness="1"
           Background="{DynamicResource FlyoutPresenterBackground}"
           BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
           KeyboardNavigation.TabNavigation="Cycle">
-    <StackPanel Spacing="6">
+    <StackPanel Spacing="{DynamicResource InuSpaceM}">
       <TextBlock x:Name="RequestFileHeading" Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" />
       <TextBlock x:Name="RequestFileWhere" Text="{Binding Where}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
 
       <!-- A new request's type, method, and URL, as Bruno's New Request asks for them (M12b). -->
-      <StackPanel x:Name="RequestFileType" Orientation="Horizontal" Spacing="16" Margin="0,4,0,0" IsVisible="{Binding IsCreate}">
+      <StackPanel x:Name="RequestFileType" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceXL}" Margin="{DynamicResource InuAboveS}" IsVisible="{Binding IsCreate}">
         <RadioButton x:Name="RequestFileHttp" GroupName="RequestType" Content="_HTTP" IsChecked="{Binding IsHttp}" />
         <RadioButton x:Name="RequestFileGraphQL" GroupName="RequestType" Content="_GraphQL" IsChecked="{Binding IsGraphQL}"
                      ToolTip.Tip="Opens in the query editor, with the schema's completion and checks" />
       </StackPanel>
-      <Grid ColumnDefinitions="110,*" ColumnSpacing="6" IsVisible="{Binding IsCreate}">
+      <Grid ColumnDefinitions="110,*" ColumnSpacing="{DynamicResource InuSpaceM}" IsVisible="{Binding IsCreate}">
         <views:MethodBox x:Name="RequestFileMethod" Grid.Column="0" Method="{Binding Method}" />
         <TextBox x:Name="RequestFileUrl" Grid.Column="1" Text="{Binding Url}"
                  PlaceholderText="{Binding UrlPlaceholder}" FontFamily="{StaticResource MonoFont}">
@@ -35,14 +35,14 @@
         </TextBox>
       </Grid>
 
-      <StackPanel Spacing="6" IsVisible="{Binding HasNames}">
-        <TextBlock Text="Name" Margin="0,4,0,0" />
+      <StackPanel Spacing="{DynamicResource InuSpaceM}" IsVisible="{Binding HasNames}">
+        <TextBlock Text="Name" Margin="{DynamicResource InuAboveS}" />
         <TextBox x:Name="RequestFileName" Text="{Binding Name}" PlaceholderText="List users">
           <TextBox.KeyBindings>
             <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
           </TextBox.KeyBindings>
         </TextBox>
-        <TextBlock Text="File name" Margin="0,4,0,0" />
+        <TextBlock Text="File name" Margin="{DynamicResource InuAboveS}" />
         <TextBox x:Name="RequestFileFileName" Text="{Binding FileName}" FontFamily="{StaticResource MonoFont}"
                  ToolTip.Tip="Follows the name until you change it, as in Bruno">
           <TextBox.KeyBindings>
@@ -51,8 +51,8 @@
         </TextBox>
       </StackPanel>
 
-      <StackPanel Spacing="6" IsVisible="{Binding IsMove}">
-        <TextBlock Text="Folder" Margin="0,4,0,0" />
+      <StackPanel Spacing="{DynamicResource InuSpaceM}" IsVisible="{Binding IsMove}">
+        <TextBlock Text="Folder" Margin="{DynamicResource InuAboveS}" />
         <ComboBox x:Name="RequestFileFolder" HorizontalAlignment="Stretch"
                   ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}">
           <ComboBox.ItemTemplate>
@@ -75,7 +75,7 @@
       <Border Classes="error" IsVisible="{Binding HasError}">
         <TextBlock x:Name="RequestFileError" Classes="notice" Text="{Binding Error}" />
       </Border>
-      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right" Margin="{DynamicResource InuAboveM}">
         <TextBlock Text="Working…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding IsWorking}" />
         <Button x:Name="RequestFileCancel" Content="Cancel" Command="{Binding CloseCommand}" ToolTip.Tip="Close without changing anything (Esc)" />
         <Button x:Name="RequestFileCommit" Content="{Binding CommitText}" Classes="accent" MinWidth="80" HorizontalContentAlignment="Center"

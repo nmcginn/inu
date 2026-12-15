@@ -7,23 +7,24 @@
         Title="{Binding Title}"
         Background="{DynamicResource InuWindowBackground}"
         RequestedThemeVariant="{Binding Settings.Theme, Converter={x:Static views:ThemeVariantConverter.Instance}}"
+        views:WindowDensity.Density="{Binding Settings.Density}"
         Width="1200" Height="760"
-        MinWidth="640" MinHeight="400">
+        MinWidth="{DynamicResource InuWindowMinWidth}" MinHeight="{DynamicResource InuWindowMinHeight}">
   <Panel>
   <Grid ColumnDefinitions="300,4,*">
     <!-- The sidebar: history (every request either front end sent, newest first) and collections. -->
     <Border Grid.Column="0" Classes="sidebar">
-    <DockPanel Margin="8,6,8,8">
+    <DockPanel Margin="{DynamicResource InuSidebarMargin}">
       <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding HasOpenError}">
         <TextBlock x:Name="OpenError" Classes="notice" Text="{Binding OpenError}" />
       </Border>
-      <TabControl x:Name="Sidebar" Padding="0,4,0,0">
+      <TabControl x:Name="Sidebar" Padding="{DynamicResource InuTabPanePadding}">
         <TabItem x:Name="HistoryTab" Header="History" FontSize="14">
           <DockPanel>
             <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding History.HasError}">
               <TextBlock x:Name="HistoryError" Classes="notice" Text="{Binding History.Error}" />
             </Border>
-            <TextBlock DockPanel.Dock="Top" Classes="notice" Margin="4"
+            <TextBlock DockPanel.Dock="Top" Classes="notice" Margin="{DynamicResource InuAroundS}"
                        IsVisible="{Binding History.IsEmpty}"
                        Opacity="0.7"
                        Text="Nothing sent yet. Requests you send here or with inu send appear in this list." />
@@ -39,12 +40,12 @@
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:HistoryItemViewModel">
                   <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ToolTip.Tip="{Binding ToolTip}">
-                    <TextBlock Grid.Column="0" Classes="method" Text="{Binding Badge}" MinWidth="44" Margin="0,0,6,0"
+                    <TextBlock Grid.Column="0" Classes="method" Text="{Binding Badge}" MinWidth="44" Margin="{DynamicResource InuAfterM}"
                                views:Tint.Method="{Binding Badge}" />
                     <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Text="{Binding StatusText}" Margin="6,0,0,0" FontWeight="SemiBold" FontSize="12"
+                    <TextBlock Grid.Column="2" Text="{Binding StatusText}" Margin="{DynamicResource InuBeforeM}" FontWeight="SemiBold" FontSize="12"
                                VerticalAlignment="Center" views:Tint.Status="{Binding Kind}" />
-                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" FontSize="11" Opacity="0.65" Margin="0,1,0,0">
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" FontSize="11" Opacity="0.65" Margin="{DynamicResource InuHistoryRowLineGap}">
                       <Run Text="{Binding WhenText}" />
                       <Run Text=" · " />
                       <Run Text="{Binding SourceText}" />
@@ -58,7 +59,7 @@
         <!-- Bruno collections (decision 85): a flat, virtualised list of the rows expanded into view. -->
         <TabItem x:Name="CollectionsTab" Header="Collections" FontSize="14">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuBelowM}">
               <Button x:Name="OpenCollectionButton" Content="Open collection…" Command="{Binding Collections.PickCommand}"
                       IsVisible="{Binding Collections.CanPick}"
                       ToolTip.Tip="Open the folder of a Bruno collection, the one with opencollection.yml or bruno.json (Ctrl+O)" />
@@ -72,7 +73,7 @@
             <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding Collections.HasError}">
               <TextBlock x:Name="CollectionsError" Classes="notice" Text="{Binding Collections.Error}" />
             </Border>
-            <TextBlock DockPanel.Dock="Top" Classes="notice" Margin="4" Opacity="0.7"
+            <TextBlock DockPanel.Dock="Top" Classes="notice" Margin="{DynamicResource InuAroundS}" Opacity="0.7"
                        IsVisible="{Binding Collections.IsEmpty}"
                        Text="No collections open. Open a Bruno collection's folder to browse and send its requests. INU reads Bruno's YAML collections." />
             <ListBox x:Name="CollectionList"
@@ -80,7 +81,7 @@
                      SelectedItem="{Binding Collections.SelectedRow}">
               <ListBox.Styles>
                 <Style Selector="ListBoxItem">
-                  <Setter Property="Padding" Value="8,4" />
+                  <Setter Property="Padding" Value="{DynamicResource InuCollectionRowPadding}" />
                 </Style>
               </ListBox.Styles>
               <!-- Decision 95: each changes one request file, and no other. -->
@@ -113,8 +114,8 @@
 
     <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent" />
 
-    <DockPanel Grid.Column="2" Margin="0,8,8,8">
-      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+    <DockPanel Grid.Column="2" Margin="{DynamicResource InuContentMargin}">
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right">
         <!-- M30: an HTTP tab, or a GraphQL one with the query editor; Ctrl+T stays HTTP. -->
         <SplitButton x:Name="NewTabButton" Content="New tab" Command="{Binding NewTabCommand}"
                      ToolTip.Tip="New request tab (Ctrl+T), or open the list for a GraphQL tab (Ctrl+Shift+G)">
@@ -132,9 +133,10 @@
         <Button x:Name="SettingsButton" Content="Settings">
           <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
-              <StackPanel Width="340" Spacing="6">
+              <StackPanel Width="340" Spacing="{DynamicResource InuSpaceM}">
                 <!-- Decision 119: the system's look by default, or always light or dark. Applies at once. -->
                 <TextBlock Classes="section" Margin="0" Text="Appearance" />
+                <TextBlock Text="Theme" Opacity="0.75" FontSize="12" />
                 <RadioButton x:Name="ThemeSystem"
                              GroupName="Theme"
                              IsChecked="{Binding Settings.FollowsSystemTheme}"
@@ -147,6 +149,16 @@
                              GroupName="Theme"
                              IsChecked="{Binding Settings.UsesDarkTheme}"
                              Content="Dark" />
+                <!-- Decision 150: Compact by default, or Comfortable's larger controls and spacing. Applies at once. -->
+                <TextBlock Text="Density" Margin="{DynamicResource InuAboveS}" Opacity="0.75" FontSize="12" />
+                <RadioButton x:Name="DensityCompact"
+                             GroupName="Density"
+                             IsChecked="{Binding Settings.IsCompact}"
+                             Content="Compact" />
+                <RadioButton x:Name="DensityComfortable"
+                             GroupName="Density"
+                             IsChecked="{Binding Settings.IsComfortable}"
+                             Content="Comfortable" />
                 <TextBlock Classes="section" Text="History" />
                 <CheckBox x:Name="KeepFullBodies"
                           IsChecked="{Binding Settings.KeepFullHistoryBodies}"
@@ -167,7 +179,7 @@
                              IsEnabled="{Binding Settings.CanSave}"
                              Content="Always use this proxy" />
                 <TextBox x:Name="ProxyBox"
-                         Margin="24,0,0,0"
+                         Margin="{DynamicResource InuRadioIndent}"
                          Text="{Binding Settings.Proxy}"
                          IsEnabled="{Binding Settings.AlwaysUsesProxy}"
                          PlaceholderText="http://host:port"
@@ -207,12 +219,12 @@
       <TabStrip x:Name="Tabs" DockPanel.Dock="Top" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
         <TabStrip.ItemTemplate>
           <DataTemplate x:DataType="vm:RequestTabViewModel">
-            <StackPanel Orientation="Horizontal" Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}">
               <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontSize="14" />
               <!-- Decision 105: a collection tab with edits its file doesn't have yet. -->
               <TextBlock Text="●" VerticalAlignment="Center" FontSize="10" Opacity="0.7"
                          IsVisible="{Binding HasUnsavedChanges}" ToolTip.Tip="Not saved to its file (Ctrl+S saves)" />
-              <Button x:Name="CloseTabButton" Content="×" Padding="4,0" FontSize="12" VerticalAlignment="Center"
+              <Button x:Name="CloseTabButton" Content="×" Padding="{DynamicResource InuTabCloseButtonPadding}" FontSize="12" VerticalAlignment="Center"
                       ToolTip.Tip="Close tab (Ctrl+W, or a middle click)"
                       Command="{Binding $parent[TabStrip].((vm:MainWindowViewModel)DataContext).CloseTabCommand}"
                       CommandParameter="{Binding}" />
