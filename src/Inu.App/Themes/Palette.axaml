@@ -51,6 +51,11 @@
       <SolidColorBrush x:Key="InuGraphQLNumber" Color="#953800" />
       <SolidColorBrush x:Key="InuGraphQLComment" Color="#5F6670" />
 
+      <!-- The docs pane (M32): a web link in a schema's description, and why something is deprecated.
+           Each also reads at AA on a selected row. -->
+      <SolidColorBrush x:Key="InuLink" Color="#0860CA" />
+      <SolidColorBrush x:Key="InuDeprecated" Color="#8A4600" />
+
       <!-- Banners: something to know about, and something that went wrong. -->
       <SolidColorBrush x:Key="InuWarningBackground" Color="#FFF5DD" />
       <SolidColorBrush x:Key="InuWarningBorder" Color="#E3B04B" />
@@ -110,6 +115,9 @@
       <SolidColorBrush x:Key="InuGraphQLString" Color="#86D993" />
       <SolidColorBrush x:Key="InuGraphQLNumber" Color="#FFAA66" />
       <SolidColorBrush x:Key="InuGraphQLComment" Color="#9BA3AD" />
+
+      <SolidColorBrush x:Key="InuLink" Color="#5EA8FF" />
+      <SolidColorBrush x:Key="InuDeprecated" Color="#E0A33A" />
 
       <SolidColorBrush x:Key="InuWarningBackground" Color="#33290F" />
       <SolidColorBrush x:Key="InuWarningBorder" Color="#8A6514" />

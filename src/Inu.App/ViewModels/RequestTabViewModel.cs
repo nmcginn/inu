@@ -55,6 +55,9 @@ public interface ISendHost
     /// <summary>The GraphQL schemas fetched while INU runs, by endpoint and environment, shared by every tab (decision 137).</summary>
     GraphQLSchemaCache Schemas { get; }
 
+    /// <summary>Opens a web link clicked in a schema's description (M32); <c>null</c> where there is no browser.</summary>
+    IWebBrowser? WebBrowser { get; }
+
     /// <summary>
     /// <paramref name="request"/> prepared to send, off the UI thread, with its collection's chosen
     /// environment, INU's global variables and secrets' values, and the environment INU runs in
@@ -135,6 +138,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
         bool graphQLFromBody = false)
     {
         _host = host;
+        Docs = new GraphQLDocsViewModel(host.WebBrowser);
         GraphQLQuery = graphQLQuery ?? new TextDocument();
         GraphQLVariables = graphQLVariables ?? new TextDocument();
         _baseOptions = options;

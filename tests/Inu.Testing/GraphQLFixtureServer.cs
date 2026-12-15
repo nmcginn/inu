@@ -111,6 +111,9 @@ public sealed class GraphQLFixtureServer
     /// <summary>Answers every query with the error Hot Chocolate gives when introspection is turned off.</summary>
     public bool IntrospectionOff { get; set; }
 
+    /// <summary>When set, the answer to every query: a schema other than <see cref="Sdl"/>, such as <see cref="LargeSchema"/>'s.</summary>
+    public string? Answer { get; set; }
+
     /// <summary>Answers with a web page, as a URL that isn't the endpoint might.</summary>
     public bool AnswersWithPage { get; set; }
 
@@ -145,6 +148,11 @@ public sealed class GraphQLFixtureServer
         if (IntrospectionOff)
         {
             return (200, "application/json", """{"errors":[{"message":"Introspection is not allowed for the current request.","extensions":{"code":"HC0046"}}]}""");
+        }
+
+        if (Answer is { } answer)
+        {
+            return (200, "application/json", answer);
         }
 
         var body = request[(request.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4)..];

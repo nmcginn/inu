@@ -1015,6 +1015,102 @@ public sealed class UiStallTests(ServerFixture fixture)
     }
 
     /// <summary>
+    /// M32's slow paths: the docs pane over a schema the GitHub public schema's size (1,000 types of
+    /// its own, generated), opened at its roots (every type a row), scrolled end to end, searched as
+    /// a name is typed, a result followed, F1 in the query, and Back and Forward. Pages and searches
+    /// are built off the UI thread, and the list builds only the rows on screen.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Opening_searching_and_following_the_docs_of_a_1000_type_schema_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var endpoint = new GraphQLFixtureServer(fixture.Server);
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using var shown = await CollectionWindowAsync();
+        var (vm, window) = shown;
+
+        // The warm-up: every step once, on a small schema, so the probe measures INU, not the JIT.
+        endpoint.Answer = LargeSchema.Introspection(40);
+        await DocsStepsAsync(vm, window, endpoint.Url, probe: null);
+
+        endpoint.Answer = LargeSchema.Introspection(1_000);
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var tab = await DocsStepsAsync(vm, window, endpoint.Url + "?large", probe);
+        probe.Dispose();
+
+        Assert.True(tab.QuerySchema!.Types.Count() > 1_000);
+        Report("docs pane, a 1,000-type schema: open at its roots, scroll, search, follow, F1, Back and Forward", probe);
+        Assert.True(probe.Samples > 20, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>A new GraphQL tab to <paramref name="url"/>, its schema fetched, and every way through its docs pane.</summary>
+    private static async Task<RequestTabViewModel> DocsStepsAsync(MainWindowViewModel vm, MainWindow window, string url, DispatcherStallProbe? probe)
+    {
+        const string Query = "{\n  repository0(id: \"1\") { name owner { id } }\n}";
+        vm.NewGraphQLTabCommand.Execute(null);
+        var tab = vm.SelectedTab!;
+        tab.Url = url;
+        tab.GraphQLQuery.Text = Query;
+        await SettleAsync();
+        await tab.FetchSchemaCommand.ExecuteAsync(null);
+        Assert.NotNull(tab.QuerySchema);
+        var view = window.GetVisualDescendants().OfType<RequestTabView>().Single(v => ReferenceEquals(v.DataContext, tab));
+        var docs = tab.Docs;
+        async Task PageAsync(string title)
+        {
+            await WaitUntilAsync(() => docs is { IsBuilding: false, Rows.Count: > 0 } && docs.Title == title, because: $"the docs to show {title}");
+            await SettleAsync();
+        }
+
+        probe?.Mark("open the docs at the schema's roots");
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control | RawInputModifiers.Shift);
+        await PageAsync("Schema");
+        var list = view.Named<ListBox>("DocsList");
+        probe?.Mark("scroll the types end to end");
+        list.ScrollIntoView(docs.Rows.Count - 1);
+        await SettleAsync();
+        list.ScrollIntoView(0);
+        await SettleAsync();
+
+        probe?.Mark("search as typed");
+        view.Named<TextBox>("DocsSearchBox").Focus();
+        foreach (var c in "owner")
+        {
+            window.KeyTextInput(c.ToString());
+            await Task.Delay(30, Token);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        await WaitUntilAsync(() => !docs.IsBuilding && docs.SearchText == "owner" && docs.Rows.Count > 1, because: "the search");
+        await SettleAsync();
+        probe?.Mark("follow a result");
+        window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await WaitUntilAsync(() => !docs.IsBuilding && !docs.IsSearching, because: "the result's page");
+        await SettleAsync();
+
+        probe?.Mark("F1 in the query");
+        var editor = view.Named<TextEditor>("GraphQLQueryEditor");
+        editor.TextArea.Focus();
+        editor.CaretOffset = Query.IndexOf("repository0", StringComparison.Ordinal) + 3;
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        await PageAsync("Query.repository0");
+        probe?.Mark("Back and Forward");
+        window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        await WaitUntilAsync(() => !docs.IsBuilding && docs.Title != "Query.repository0", because: "Back");
+        await SettleAsync();
+        window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        await PageAsync("Search");
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.Alt);
+        await WaitUntilAsync(() => !docs.IsBuilding && !docs.IsSearching, because: "Forward");
+        await SettleAsync();
+        return tab;
+    }
+
+    /// <summary>
     /// M30: a tab's body switched between text and GraphQL, with no stall. A 5 MB text body that
     /// isn't GraphQL is read off the UI thread and kept; a 2 MB GraphQL body's 45,000-line query
     /// opens in the editor, is checked, edited, and becomes the text body again, built and measured

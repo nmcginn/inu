@@ -47,6 +47,9 @@ public sealed record AppServices
     /// <summary>Asks which collection folder to open: the platform's dialog, or a test's answer.</summary>
     public IFolderPicker? Folders { get; init; }
 
+    /// <summary>Opens a web link the user clicked in a schema's description (M32): the system browser, or a test's record.</summary>
+    public IWebBrowser? WebBrowser { get; init; }
+
     /// <summary>How collections are read from disk (decision 50); tests may hand in a disk that fails.</summary>
     public IFileSystem CollectionFiles { get; init; } = new PhysicalFileSystem();
 
@@ -91,6 +94,7 @@ public sealed record AppServices
                 Time = time,
                 SaveFiles = new StorageSaveFilePicker(),
                 Folders = new StorageFolderPicker(),
+                WebBrowser = new SystemWebBrowser(),
                 OpenEndpoint = openEndpoint,
                 Unavailable = $"INU can't tell where to keep history because {variable} isn't set. Requests still send; set {variable} and restart INU to keep them.",
             };
@@ -104,6 +108,7 @@ public sealed record AppServices
             Time = time,
             SaveFiles = new StorageSaveFilePicker(),
             Folders = new StorageFolderPicker(),
+            WebBrowser = new SystemWebBrowser(),
             OpenEndpoint = openEndpoint,
             History = history,
             Settings = new SettingsStore(history),

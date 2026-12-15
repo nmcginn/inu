@@ -175,6 +175,31 @@ public sealed class GraphQLTabTests(ServerFixture fixture)
     }
 
     [AvaloniaFact]
+    public async Task A_collection_requests_docs_open_at_the_caret_and_follow_its_environments_schema()
+    {
+        var endpoint = new GraphQLFixtureServer(fixture.Server) { RequiredAuthorization = "Bearer right" };
+        await using var vm = await StartedWithAsync(Services(), await ShopAsync(endpoint));
+        var tab = await OpenAsync(vm, "Users");
+        await tab.FetchSchemaCommand.ExecuteAsync(null);
+        Assert.Same(tab.QuerySchema, tab.Docs.Schema);
+
+        // M32: F1 on a field of the collection's request, as in any GraphQL tab.
+        await tab.ShowDocsAtAsync(Query.IndexOf("users(", StringComparison.Ordinal) + 1);
+        Assert.True(tab.Docs.IsOpen);
+        Assert.Equal(GraphQLDocsLocation.Field("Query", "users"), tab.Docs.Location);
+        await WaitUntilAsync(() => tab.Docs is { IsBuilding: false, Rows.Count: > 0 }, because: "the field's page");
+        Assert.Equal("Query.users", tab.Docs.Rows[0].Text);
+
+        // Another environment has no schema yet: the pane says so, and offers Fetch schema.
+        tab.SelectedEnvironment = tab.Environments.Single(e => e.Name == "staging");
+        Assert.True(tab.Docs.HasNoSchema);
+        Assert.Empty(tab.Docs.Rows);
+        tab.SelectedEnvironment = tab.Environments.Single(e => e.Name == "local");
+        await WaitUntilAsync(() => tab.Docs is { IsBuilding: false, Rows.Count: > 0 }, because: "the page again");
+        Assert.Equal("Query.users", tab.Docs.Rows[0].Text);
+    }
+
+    [AvaloniaFact]
     public async Task A_tab_coming_back_to_the_front_takes_a_schema_another_tab_fetched_meanwhile()
     {
         var endpoint = new GraphQLFixtureServer(fixture.Server);

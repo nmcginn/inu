@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Inu.App.ViewModels;
 
 namespace Inu.App.Views;
@@ -177,7 +178,8 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Ctrl+Enter sends (Cmd+Enter on macOS), Ctrl+T opens a tab, Ctrl+W closes one, Ctrl+O opens a
     /// collection, Ctrl+S saves the tab's last send, or the history entry selected, into a collection,
-    /// Ctrl+Shift+V opens a pasted curl command, and Ctrl+Shift+G a GraphQL tab.
+    /// Ctrl+Shift+V opens a pasted curl command, Ctrl+Shift+G a GraphQL tab, and Ctrl+Shift+D shows or
+    /// hides a GraphQL tab's docs.
     /// </summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
@@ -198,6 +200,18 @@ public sealed partial class MainWindow : Window
             // Paste a curl command (decision 138), from anywhere in the window.
             vm.OpenPasteCurlCommand.Execute(null);
             e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.D && e.KeyModifiers == (command | KeyModifiers.Shift))
+        {
+            // The schema's docs beside a GraphQL query (M32).
+            if (vm.SelectedTab is { ShowsGraphQLBody: true } tab)
+            {
+                this.GetVisualDescendants().OfType<RequestTabView>().FirstOrDefault(v => ReferenceEquals(v.DataContext, tab))?.ToggleDocs();
+                e.Handled = true;
+            }
+
             return;
         }
 

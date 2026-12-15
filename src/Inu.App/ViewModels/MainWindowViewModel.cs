@@ -152,6 +152,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public ISaveFilePicker? SaveFiles => _services.SaveFiles;
 
+    public IWebBrowser? WebBrowser => _services.WebBrowser;
+
     public Core.Storage.IFileSystem CollectionFiles => _services.CollectionFiles;
 
     /// <summary>In the history database, beside the settings (decision 133); none kept without a data directory.</summary>
