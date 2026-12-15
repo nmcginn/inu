@@ -19,6 +19,12 @@ namespace Inu.Core.Collections;
 /// </param>
 public sealed record PromotedRequest(NewHttpRequest Request, IReadOnlyList<string> Notes, IReadOnlyDictionary<string, string> SecretValues, PromotedDataFile? DataFile = null)
 {
+    /// <summary>
+    /// A GraphQL request whose body Bruno builds its own way from the query and variables sent (M31):
+    /// the same query and variables, other bytes, which a note already says.
+    /// </summary>
+    public bool RebuildsGraphQLBody { get; init; }
+
     /// <summary>The request with its <c>file</c> body naming <paramref name="relativePath"/>, relative to the collection's root as Bruno reads it.</summary>
     public PromotedRequest WithDataFilePath(string relativePath)
     {
@@ -89,7 +95,9 @@ public static class HistoryPromotion
     /// <param name="graphQL">
     /// The query and variables a GraphQL tab sent the entry with (M30), as its editors hold them. When
     /// they build exactly the body that was sent, the entry is saved as a GraphQL request with them,
-    /// as Bruno writes one; otherwise, as an HTTP request with the body sent.
+    /// as Bruno writes one. Without them, or when they don't, a body that is a GraphQL request body is
+    /// saved as a GraphQL request with its own query and variables (M31), and anything else as an
+    /// HTTP request with the body sent.
     /// </param>
     public static PromoteResult Promote(HistoryEntry entry, string name, int seq, Func<CollectionBody, bool>? holds = null, GraphQL.GraphQLBodyParts? graphQL = null)
     {
@@ -127,13 +135,21 @@ public static class HistoryPromotion
         var dataFile = bodyText is null ? new PromotedDataFile(bodyBytes, contentType ?? "") : null;
         var body = dataFile is not null ? dataFile.Body("") : ChooseBody(bodyText!, contentType);
         var kind = CollectionRequestKind.Http;
-        if (graphQL is not null && dataFile is null && GraphQLParts(graphQL, bodyBytes) is { } parts)
+        var exactGraphQL = true;
+        if (dataFile is null && GraphQLParts(graphQL, bodyBytes, notes) is { } parts)
         {
+            exactGraphQL = parts.Exact;
             var graphQLBody = new CollectionBody(CollectionBodyKind.GraphQL) { GraphQLQuery = parts.Query, GraphQLVariables = parts.Variables ?? "" };
             if (holds is null || holds(graphQLBody))
             {
                 kind = CollectionRequestKind.GraphQL;
                 body = graphQLBody;
+                if (!parts.Exact)
+                {
+                    notes.Add(parts.OperationName is { } operation
+                        ? $"It's saved as a GraphQL request, which Bruno sends as {{\"query\": …, \"variables\": …}} with no operationName. The body sent named its query's only operation ({operation}), so the server runs the same one, but the bytes differ."
+                        : "It's saved as a GraphQL request, which Bruno sends as {\"query\": …, \"variables\": …} written its own way. The body sent had the same query and variables, but its spacing, order, or escapes differ, so the bytes differ.");
+                }
             }
             else
             {
@@ -205,29 +221,53 @@ public static class HistoryPromotion
                 },
                 notes,
                 secrets,
-                dataFile),
+                dataFile)
+            {
+                RebuildsGraphQLBody = kind == CollectionRequestKind.GraphQL && !exactGraphQL,
+            },
             null);
     }
 
     private static PromoteResult Failed(string error) => new(null, error);
 
+    /// <summary>The query and variables a GraphQL request is saved with, and whether they build exactly the body sent.</summary>
+    private sealed record GraphQLSave(string Query, string? Variables, string? OperationName, bool Exact);
+
     /// <summary>
-    /// The query and variables to save a GraphQL tab's entry with: the tab's own, as its editors hold
-    /// them, when they build exactly the body sent; otherwise, since the tab was edited after the
-    /// send, the body's own, when they build it back exactly. <c>null</c> when neither does, and the
-    /// entry is saved as HTTP with the body sent.
+    /// The query and variables to save an entry with as a GraphQL request. A GraphQL tab's own, as
+    /// its editors hold them, when they build exactly the body sent (M30). Otherwise the body's own,
+    /// when it is a GraphQL body (M31), whatever sent it: exactly, when they build it back byte for
+    /// byte, or as the same query and variables written Bruno's way, which <see cref="GraphQLSave.Exact"/>
+    /// says, for a note. <c>null</c>, and the entry is saved as HTTP with the body sent, when the body
+    /// isn't GraphQL, or names one of several operations, which a collection's GraphQL request can't.
     /// </summary>
-    private static GraphQL.GraphQLBodyParts? GraphQLParts(GraphQL.GraphQLBodyParts tab, ReadOnlyMemory<byte> sent)
+    private static GraphQLSave? GraphQLParts(GraphQL.GraphQLBodyParts? tab, ReadOnlyMemory<byte> sent, List<string> notes)
     {
         bool Builds(GraphQL.GraphQLBodyParts parts) =>
             parts.OperationName is null && GraphQL.GraphQLRequestBody.Build(parts.Query, parts.Variables ?? "") is { } built && built.AsSpan().SequenceEqual(sent.Span);
 
-        if (Builds(tab))
+        if (tab is not null && Builds(tab))
         {
-            return tab;
+            return new GraphQLSave(tab.Query, tab.Variables, null, Exact: true);
         }
 
-        return GraphQL.GraphQLRequestBody.Read(sent) is { } own && Builds(own) ? own : null;
+        if (GraphQL.GraphQLRequestBody.Read(sent) is not { } own)
+        {
+            return null;
+        }
+
+        if (Builds(own))
+        {
+            return new GraphQLSave(own.Query, own.Variables, null, Exact: true);
+        }
+
+        if (!GraphQL.GraphQLRequestBody.RunsTheSameWithoutOperationName(own))
+        {
+            notes.Add($"Its body is a GraphQL request naming the operation {own.OperationName} among others, which a GraphQL request in a collection can't (Bruno sends no operationName), so it's saved as an HTTP request with the JSON body that was sent.");
+            return null;
+        }
+
+        return new GraphQLSave(own.Query, own.Variables, own.OperationName, Exact: false);
     }
 
     /// <summary>

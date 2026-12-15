@@ -232,6 +232,40 @@ public sealed class SaveCommandTests(ServerFixture fixture)
         Assert.Equal(sent[^1], now[^1]);
     }
 
+    [Theory]
+    [InlineData("as Bruno builds it", "{\"query\":\"query GetUser($id: ID!) { user(id: $id) { name } }\",\"variables\":{\"id\":\"1\"}}", "")]
+    [InlineData(
+        "spaced, variables first",
+        "{ \"variables\": { \"id\": \"1\" },\n  \"query\": \"query GetUser($id: ID!) { user(id: $id) { name } }\" }",
+        "inu: note: It's saved as a GraphQL request, which Bruno sends as {\"query\": …, \"variables\": …} written its own way. The body sent had the same query and variables, but its spacing, order, or escapes differ, so the bytes differ.\n")]
+    public async Task A_GraphQL_body_sent_with_d_is_saved_as_a_GraphQL_request_with_the_query_and_variables_it_sent(string what, string body, string stderr)
+    {
+        var history = TempDirectory.CreateEmpty();
+        var root = NewCollection();
+        var (id, echoed) = await SendAsync(history, "-H", "Content-Type: application/json", "-d", body, Server.Url("/echo/graphql"));
+
+        var saved = await (Cli.Piped with { HistoryDirectory = history, WorkingDirectory = root }).RunAsync("save", id, "--to", "api/Get user");
+
+        Assert.True(saved.ExitCode == 0, $"{what}: {saved}");
+        Assert.Equal(stderr, saved.Stderr);
+        var file = Path.Join(root, "api", "Get user.yml");
+        var text = await File.ReadAllTextAsync(file, Token);
+        Assert.StartsWith("info:\n  name: Get user\n  type: graphql\n", text, StringComparison.Ordinal);
+        var collection = (await CollectionFormats.OpenAsync(root, new PhysicalFileSystem(), Token)).Collection!;
+        var request = Find(collection.Root, file);
+        Assert.Equal(CollectionRequestKind.GraphQL, request.Kind);
+        Assert.Equal("query GetUser($id: ID!) { user(id: $id) { name } }", request.Body.GraphQLQuery);
+        Assert.Equal("{\"id\":\"1\"}", request.Body.GraphQLVariables.Replace(" ", "", StringComparison.Ordinal));
+
+        // The same head, and a body holding the same query and variables, as Bruno builds it.
+        var sent = Encoding.UTF8.GetString(echoed);
+        var now = Encoding.UTF8.GetString(await SendSavedAsync(root, file));
+        Assert.Equal("{\"query\":\"query GetUser($id: ID!) { user(id: $id) { name } }\",\"variables\":{\"id\":\"1\"}}", now[(now.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4)..]);
+        Assert.Equal(Head(sent).Where(l => !l.StartsWith("Content-Length:", StringComparison.Ordinal)), Head(now).Where(l => !l.StartsWith("Content-Length:", StringComparison.Ordinal)));
+
+        static string[] Head(string echoed) => echoed[..echoed.IndexOf("\r\n\r\n", StringComparison.Ordinal)].Split("\r\n");
+    }
+
     [Fact]
     public async Task The_new_request_goes_after_the_folder_s_last_one_and_nothing_else_in_the_collection_changes()
     {

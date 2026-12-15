@@ -105,7 +105,9 @@ src/
                             #     answer read with failures as sentences; and GraphQLSchemaCache, schemas by
                             #     endpoint and environment (a plain tab's by its URL alone), in memory
       GraphQLRequestBody.cs #     the body a GraphQL request sends, one builder for collection and plain tabs alike
-                            #     (decision 142), and its reader, telling a GraphQL body from any other JSON
+                            #     (decision 142), and its reader, telling a GraphQL body from any other JSON; a look
+                            #     at a body's start that rules GraphQL out unread, and the operation a history row
+                            #     is called by (decision 146)
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
       OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
@@ -113,7 +115,9 @@ src/
       OpenListener.cs       #     the GUI's side: one listener per user, one connection at a time, 2 s each
     History/                #   the shared history store (decisions 48, 49):
       HistoryStore.cs       #     save (bodies hashed and copied a part at a time, one transaction, retention), list
-                            #     with filters, get one entry (bodies over 8 MB read from their files)
+                            #     with filters (and each request body's hash, when asked), get one entry (bodies over
+                            #     8 MB read from their files), and small bodies read by hash, tested on their start
+                            #     first, for telling one kind from another across a list (decision 146)
       HistoryWatcher.cs     #     one held read connection; PRAGMA data_version says when to look, and the newest entry
                             #     and the count whether history (not a setting) changed (decisions 60, 109)
       HistorySchema.cs      #     the SQLite tables and triggers, schema version 1 (settings add their own table, 109)
@@ -260,13 +264,17 @@ src/
       RequestTabViewModel.BodyKind.cs # a plain tab's body as text or GraphQL (decision 142): New tab's GraphQL choice,
                               # switching that keeps both bodies (a GraphQL text body read into the editors off the UI
                               # thread, the editors written back as the body they send), the Content-Type row it adds
-                              # and takes back, and the GraphQL body's Content-Length worked out as typing pauses
+                              # and takes back, and the GraphQL body's Content-Length worked out as typing pauses; a
+                              # history entry's GraphQL body opened in the editors, and the text body sent as written
+                              # until they're edited (decision 146)
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
                               # its body came from, disposed once nothing reads it (decision 69)
       AppendSlices.cs         # how much of the rest goes in per slice: about 8 ms on whatever machine (decision 90)
-      HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60)
+      HistoryViewModel.cs     # the sidebar: polls HistoryWatcher, lists the latest 1,000 (decision 60); marks a GraphQL
+                              # entry GQL and calls it by its operation, each request body told once, by its hash,
+                              # off the UI thread (decision 146)
       CollectionsViewModel.cs # open collections as a flat list of the rows in view, expanded by path; opening off the
                               # UI thread; reopened at start from settings (decisions 84, 85); checked every 2 s
                               # and on activation for changes outside INU, read again keeping unchanged rows (96)
@@ -338,7 +346,8 @@ tests/
                             #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
                             #   collections opened, browsed, and sent (CollectionTests), undefined variables marked
                             #   where they're written (UndefinedVariableTests), the GraphQL query editor (GraphQLTabTests),
-                            #   GraphQL tabs without a collection (PlainGraphQLTabTests),
+                            #   GraphQL tabs without a collection (PlainGraphQLTabTests), GraphQL entries in
+                            #   history (GraphQLHistoryTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests, ThemeTests (light,
                             #   dark, and the system's; the palette's contrast; decision 119)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);

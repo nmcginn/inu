@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Inu.Core.GraphQL;
 using Inu.Core.History;
 using Inu.Core.Http;
 
@@ -15,7 +16,23 @@ public sealed record HistoryItemViewModel(
     StatusKind Kind,
     string WhenText,
     string SourceText,
-    string ToolTip);
+    string ToolTip)
+{
+    /// <summary>Its request body is a GraphQL request body (M31), so the entry opens in the query editor.</summary>
+    public bool IsGraphQL { get; init; }
+
+    /// <summary>A GraphQL entry's operation, as <c>query GetUser</c>, when it has a name.</summary>
+    public string? Operation { get; init; }
+
+    /// <summary>The method, or GQL for a GraphQL entry, as the collections sidebar marks a GraphQL request.</summary>
+    public string Badge => IsGraphQL ? "GQL" : Method;
+
+    /// <summary>What the row is called: a GraphQL entry's operation where it has one, otherwise its URL.</summary>
+    public string Label => Operation ?? Url;
+}
+
+/// <summary>What the sidebar knows of a request body: GraphQL, with its operation's name if it has one.</summary>
+internal sealed record GraphQLMark(string? Operation);
 
 /// <summary>
 /// The history sidebar, fed by the shared store (PLAN §4.4). About once a second while the window
@@ -37,6 +54,13 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
     private Task? _loop;
     private readonly SemaphoreSlim _wake = new(0, 1);
     private volatile bool _active = true;
+
+    /// <summary>
+    /// Each listed request body's mark, by the hash history keeps it under (M31): <c>null</c> for a
+    /// body that isn't GraphQL. A body is read and told once, so a reload reads only the new ones.
+    /// Touched only by the poll, under its gate.
+    /// </summary>
+    private readonly Dictionary<string, GraphQLMark?> _marks = new(StringComparer.Ordinal);
 
     /// <param name="store">The store, or <c>null</c> when INU has nowhere to keep history.</param>
     /// <param name="unavailable">Why there is no store, shown in place of the list.</param>
@@ -177,12 +201,14 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
                 return;
             }
 
-            var listed = await _store!.ListAsync(new HistoryFilter { Limit = ListedEntries }, cancellationToken).ConfigureAwait(false);
+            var listed = await _store!.ListAsync(new HistoryFilter { Limit = ListedEntries, WithRequestBody = true }, cancellationToken).ConfigureAwait(false);
             if (!listed.Succeeded)
             {
                 Post(items: null, listed.Error);
                 return;
             }
+
+            await MarkAsync(listed.Entries, cancellationToken).ConfigureAwait(false);
 
             var now = _time.GetUtcNow();
             var zone = _time.LocalTimeZone;
@@ -190,7 +216,8 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
             for (var i = 0; i < items.Length; i++)
             {
                 // ListAsync returns oldest first; the sidebar shows newest first.
-                items[i] = Item(listed.Entries[listed.Entries.Count - 1 - i], now, zone);
+                var entry = listed.Entries[listed.Entries.Count - 1 - i];
+                items[i] = Item(entry, now, zone, entry.RequestBody is { } body ? _marks.GetValueOrDefault(body.Hash) : null);
             }
 
             Post(items, error: null);
@@ -222,7 +249,60 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
             Reloads++;
         });
 
-    internal static HistoryItemViewModel Item(HistorySummary entry, DateTimeOffset now, TimeZoneInfo zone)
+    /// <summary>
+    /// Tells the listed request bodies not yet told, as a tab opened from them will (M31): a body
+    /// the query editor could hold (up to its 2 MB), kept whole, that is a GraphQL request body.
+    /// Bodies are read in one go, those in the database only when their start could be GraphQL, so
+    /// a list of large JSON bodies costs a few hundred bytes each. Off the UI thread, with the poll.
+    /// </summary>
+    private async Task MarkAsync(IReadOnlyList<HistorySummary> entries, CancellationToken cancellationToken)
+    {
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        var unknown = new List<string>();
+        foreach (var entry in entries)
+        {
+            if (entry.RequestBody is not { } body || !listed.Add(body.Hash) || _marks.ContainsKey(body.Hash))
+            {
+                continue;
+            }
+
+            if (body.Truncated || body.OriginalSizeBytes > RequestTabViewModel.EditableBodyLimitBytes)
+            {
+                _marks[body.Hash] = null;
+            }
+            else
+            {
+                unknown.Add(body.Hash);
+            }
+        }
+
+        // Only what's listed is kept, so the marks never outgrow the list.
+        foreach (var hash in _marks.Keys.Where(h => !listed.Contains(h)).ToList())
+        {
+            _marks.Remove(hash);
+        }
+
+        if (unknown.Count == 0)
+        {
+            return;
+        }
+
+        var read = await _store!.ReadBodiesAsync(unknown, RequestTabViewModel.EditableBodyLimitBytes, GraphQLRequestBody.PrefixBytes, GraphQLRequestBody.MightBe, cancellationToken).ConfigureAwait(false);
+        if (!read.Succeeded)
+        {
+            // Unmarked this time, and asked again on the next reload; the list itself still shows.
+            return;
+        }
+
+        foreach (var hash in unknown)
+        {
+            _marks[hash] = read.Bodies.TryGetValue(hash, out var bytes) && GraphQLRequestBody.Read(bytes) is { } parts
+                ? new GraphQLMark(GraphQLRequestBody.OperationLabel(parts))
+                : null;
+        }
+    }
+
+    internal static HistoryItemViewModel Item(HistorySummary entry, DateTimeOffset now, TimeZoneInfo zone, GraphQLMark? graphQL = null)
     {
         var local = TimeZoneInfo.ConvertTime(entry.StartedAt, zone);
         var today = TimeZoneInfo.ConvertTime(now, zone).Date;
@@ -239,6 +319,15 @@ public sealed partial class HistoryViewModel : ObservableObject, IAsyncDisposabl
 
         var source = entry.Source == HistorySource.Cli ? "CLI" : "GUI";
         var tip = $"{entry.Method} {entry.Url}\n{status} · {ResponseViewModel.FormatDuration(entry.Total)} · {local.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture)} · from the {source} · {entry.Id}";
-        return new HistoryItemViewModel(entry.Id, entry.Method, entry.Url, status, kind, when, source, tip);
+        if (graphQL is not null)
+        {
+            tip = (graphQL.Operation is { } operation ? $"GraphQL {operation}\n" : "GraphQL\n") + tip;
+        }
+
+        return new HistoryItemViewModel(entry.Id, entry.Method, entry.Url, status, kind, when, source, tip)
+        {
+            IsGraphQL = graphQL is not null,
+            Operation = graphQL?.Operation,
+        };
     }
 }
