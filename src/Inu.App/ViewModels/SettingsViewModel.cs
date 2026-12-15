@@ -22,6 +22,12 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
     private int _saves;
 
     /// <summary>
+    /// The settings as this window last read or wrote them: a save writes only what differs, so
+    /// another INU's window saving meanwhile keeps its changes (decision 151).
+    /// </summary>
+    private SettingsBaseline _stored = SettingsBaseline.None;
+
+    /// <summary>
     /// How the proxy is chosen (decision 100): the variables (the default), <see cref="Proxy"/> for
     /// every URL, or none. Applies to the next send.
     /// </summary>
@@ -187,6 +193,7 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
             ChosenEnvironments = loaded.Settings.ChosenEnvironments;
             Variables = loaded.Settings.Variables;
             OAuth2Profiles = loaded.Settings.OAuth2Profiles;
+            _stored = loaded.Baseline;
         }
         finally
         {
@@ -332,7 +339,9 @@ public sealed partial class SettingsViewModel(SettingsStore? store, Task<Setting
             return;
         }
 
-        var error = await Task.Run(() => store!.SaveAsync(settings, CancellationToken.None)).ConfigureAwait(true);
-        Error = error is null ? null : $"Settings: {error} The change applies until INU quits.";
+        var since = _stored;
+        var saved = await Task.Run(() => store!.SaveAsync(settings, since, CancellationToken.None)).ConfigureAwait(true);
+        _stored = saved.Baseline;
+        Error = saved.Error is null ? null : $"Settings: {saved.Error} The change applies until INU quits.";
     }
 }

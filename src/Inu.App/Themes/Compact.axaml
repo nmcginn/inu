@@ -91,7 +91,7 @@
   <Thickness x:Key="InuDocsRowPadding">6,2</Thickness>
   <x:Double x:Key="InuCellHeight">26</x:Double>
   <Thickness x:Key="InuCellPadding">6,3</Thickness>
-  <Thickness x:Key="InuCellButtonPadding">8,4</Thickness>
+  <Thickness x:Key="InuCellButtonPadding">8,3</Thickness>
   <Thickness x:Key="InuGlyphButtonPadding">8,0</Thickness>
   <Thickness x:Key="InuLinkButtonPadding">4,2</Thickness>
   <Thickness x:Key="InuProblemPadding">2,1</Thickness>

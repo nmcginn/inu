@@ -1,5 +1,6 @@
 using Avalonia.Headless.XUnit;
 using Inu.App.ViewModels;
+using Inu.Core.Collections;
 using Inu.Core.History;
 using Inu.Core.Http;
 using Inu.Core.Settings;
@@ -205,5 +206,27 @@ public sealed class SettingsTests(ServerFixture fixture)
         await vm.Settings.Saving;
         Assert.Null(vm.Settings.Error);
         Assert.Equal(new AppSettings { KeepFullHistoryBodies = true, ProxyMode = ProxyMode.Never }, (await services.Settings.LoadAsync(Token)).Settings);
+    }
+
+    [AvaloniaFact]
+    public async Task Two_windows_open_at_once_keep_the_settings_each_other_saved()
+    {
+        var services = Services();
+        await using var first = new MainWindowViewModel(services);
+        await using var second = new MainWindowViewModel(services);
+        await first.StartAsync();
+        await second.StartAsync();
+
+        var globals = new StoredVariables { Globals = [new CollectionVariable("token", "abc", true, Secret: true)] };
+        first.Settings.SaveVariables(globals);
+        await first.Settings.Saving;
+        second.Settings.NeverUsesProxy = true;
+        await second.Settings.Saving;
+
+        Assert.Null(first.Settings.Error);
+        Assert.Null(second.Settings.Error);
+        var stored = (await services.Settings!.LoadAsync(Token)).Settings;
+        Assert.Equal(globals.Globals, stored.Variables.Globals);
+        Assert.Equal(ProxyMode.Never, stored.ProxyMode);
     }
 }

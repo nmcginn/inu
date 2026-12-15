@@ -359,7 +359,10 @@ public sealed class SettingsStoreTests
             $"INU's database, '{Path.Join(directory, HistoryLocation.DatabaseFileName)}', has a setting it can't read ({name}), so that one is at the default. Changing a setting will replace it.",
             loaded.Error);
 
-        // Saving replaces it, and the message goes.
+        // Saving replaces it, and the message goes: saving all, or saving only what changed.
+        Assert.Null((await Settings(directory).SaveAsync(loaded.Settings, loaded.Baseline, Token)).Error);
+        Assert.Null((await Settings(directory).LoadAsync(Token)).Error);
+        await SetRowAsync(directory, name, value);
         Assert.Null(await Settings(directory).SaveAsync(loaded.Settings, Token));
         Assert.Null((await Settings(directory).LoadAsync(Token)).Error);
     }
@@ -553,6 +556,57 @@ public sealed class SettingsStoreTests
         var next = await Settings(directory).LoadAsync(Token);
         Assert.True(next.Settings.KeepFullHistoryBodies);
         Assert.NotNull(next.Notice);
+    }
+
+    [Fact]
+    public async Task Two_INUs_saving_different_settings_keep_each_others_changes()
+    {
+        var directory = NewDirectory();
+        Assert.Null(await Settings(directory).SaveAsync(new AppSettings { Proxy = "http://p.test:1" }, Token));
+        var first = await Settings(directory).LoadAsync(Token);
+        var second = await Settings(directory).LoadAsync(Token);
+
+        // One window adds variables and a profile; the other, still holding what it read at start, changes the theme.
+        var added = first.Settings with { Variables = Variables, OAuth2Profiles = Profiles };
+        var saved = await Settings(directory).SaveAsync(added, first.Baseline, Token);
+        Assert.Null(saved.Error);
+        Assert.Null((await Settings(directory).SaveAsync(second.Settings with { Theme = ThemePreference.Dark }, second.Baseline, Token)).Error);
+
+        var now = (await Settings(directory).LoadAsync(Token)).Settings;
+        Assert.Equal(added with { Theme = ThemePreference.Dark }, now);
+
+        // Saving what's unchanged since writes nothing, so the second window's theme stays.
+        Assert.Null((await Settings(directory).SaveAsync(added, saved.Baseline, Token)).Error);
+        Assert.Equal(ThemePreference.Dark, (await Settings(directory).LoadAsync(Token)).Settings.Theme);
+    }
+
+    [Fact]
+    public async Task A_start_that_couldnt_read_the_database_saves_only_the_setting_changed_not_the_defaults_over_the_rest()
+    {
+        var directory = NewDirectory();
+        var stored = new AppSettings { Proxy = "http://p.test:1", ProxyMode = ProxyMode.Always, Variables = Variables, OAuth2Profiles = Profiles };
+        Assert.Null(await Settings(directory).SaveAsync(stored, Token));
+        var impatient = new SettingsStore(new HistoryStoreOptions { Directory = directory, BusyTimeoutMs = 200 });
+
+        SettingsLoadResult loaded;
+        await using (var holder = new SqliteConnection($"Data Source={Path.Join(directory, HistoryLocation.DatabaseFileName)};Pooling=False"))
+        {
+            // Exclusive locking mode keeps even WAL's readers out while the holder is open.
+            await holder.OpenAsync(Token);
+            await using var exclusive = holder.CreateCommand();
+            exclusive.CommandText = "PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; SELECT count(*) FROM settings;";
+            await exclusive.ExecuteScalarAsync(Token);
+            loaded = await impatient.LoadAsync(Token);
+        }
+
+        Assert.Equal(AppSettings.Default, loaded.Settings);
+        Assert.NotNull(loaded.Error);
+
+        // The lock is gone; the window changes one setting.
+        var result = await impatient.SaveAsync(loaded.Settings with { Theme = ThemePreference.Dark }, loaded.Baseline, Token);
+
+        Assert.Null(result.Error);
+        Assert.Equal(stored with { Theme = ThemePreference.Dark }, (await Settings(directory).LoadAsync(Token)).Settings);
     }
 
     [Fact]
