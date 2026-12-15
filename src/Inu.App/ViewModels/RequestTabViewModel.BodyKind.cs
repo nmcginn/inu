@@ -171,15 +171,16 @@ public sealed partial class RequestTabViewModel
         _agreesWithText = (GraphQLQuery.Version, GraphQLVariables.Version);
     }
 
-    /// <summary>What switching to GraphQL takes from the text body, read off the UI thread.</summary>
-    private sealed record TextBodyRead(string? Query, string? Variables, bool Same, string? Note);
+    /// <summary>What switching to GraphQL, or opening from history, takes from the text body, read off the UI thread.</summary>
+    /// <param name="IsGraphQL">The body is a GraphQL request body, whether or not the editors can hold it.</param>
+    private sealed record TextBodyRead(string? Query, string? Variables, bool Same, string? Note, bool IsGraphQL = true);
 
     private static TextBodyRead ReadTextBody(ReadOnlyMemory<byte> body, ITextSource query, ITextSource variables)
     {
         const string Kept = "The text body is kept as it is: switch back to Text to send it.";
         if (GraphQLRequestBody.Read(body) is not { } parts)
         {
-            return new(null, null, false, "The text body isn't a GraphQL request body ({\"query\": …}), so the query starts from what was here before. " + Kept);
+            return new(null, null, false, "The text body isn't a GraphQL request body ({\"query\": …}), so the query starts from what was here before. " + Kept, IsGraphQL: false);
         }
 
         var queryBytes = Encoding.UTF8.GetByteCount(parts.Query);
@@ -208,7 +209,7 @@ public sealed partial class RequestTabViewModel
         }
 
         var note = parts.OperationName is { } name
-            ? $"The text body named its operation ({name}), which a GraphQL tab doesn't send, as Bruno doesn't. If the query has more than one operation the server needs it: switch back to Text to send the body as it was."
+            ? $"The body names its operation ({name}), and is sent as it is until the query or variables are edited. Then it's built without the name, as Bruno builds one: if the query has more than one operation the server needs it, so edit the body as Text instead."
             : null;
         var same = query.Text == parts.Query && variables.Text == variablesText;
         return new(parts.Query, variablesText, same, note);
@@ -302,7 +303,13 @@ public sealed partial class RequestTabViewModel
 
         var query = GraphQLQuery.CreateSnapshot();
         var variables = GraphQLVariables.CreateSnapshot();
-        var size = await Task.Run(() => (long?)GraphQLRequestBody.Build(query.Text, variables.Text)?.LongLength, CancellationToken.None).ConfigureAwait(true);
+        // Unedited, the body sent is the text body the editors were read from.
+        var asText = EditorsAgreeWithText;
+        var kept = KeptBody;
+        var text = asText && kept is null ? Body.CreateSnapshot() : null;
+        var size = await Task.Run(
+            () => asText ? kept?.Bytes.Length ?? Encoding.UTF8.GetByteCount(text!.Text) : (long?)GraphQLRequestBody.Build(query.Text, variables.Text)?.LongLength,
+            CancellationToken.None).ConfigureAwait(true);
         if (check == _sizeChecks && SendsGraphQL)
         {
             _graphQLBodySizeBytes = size;
@@ -316,9 +323,28 @@ public sealed partial class RequestTabViewModel
     /// </summary>
     internal GraphQLBodyParts? SentGraphQL() => SendsGraphQL ? new GraphQLBodyParts(GraphQLQuery.Text, GraphQLVariables.Text, null) : null;
 
-    /// <summary>The body a GraphQL tab sends now, or why there's none.</summary>
+    /// <summary>
+    /// The editors hold exactly what the text body was read into, or written from, and haven't been
+    /// edited since: the text body is then the GraphQL body, as it was written (M31), so an entry
+    /// from history is sent again byte for byte however its JSON was spaced or ordered.
+    /// </summary>
+    private bool EditorsAgreeWithText => _agreesWithText is { } agreed
+        && GraphQLQuery.Version.CompareAge(agreed.Query) == 0 && GraphQLVariables.Version.CompareAge(agreed.Variables) == 0
+        && KeptBody is not { CanSend: false };
+
+    /// <summary>
+    /// The body a GraphQL tab sends now, or why there's none: the text body it was read from while
+    /// the query and variables are as read, otherwise the body they build.
+    /// </summary>
     private bool TryBuildGraphQLBody(out ReadOnlyMemory<byte> body, out string? error)
     {
+        if (EditorsAgreeWithText)
+        {
+            body = KeptBody is { } kept ? kept.Bytes : Encoding.UTF8.GetBytes(Body.Text);
+            error = null;
+            return true;
+        }
+
         if (GraphQLRequestBody.Build(GraphQLQuery.Text, GraphQLVariables.Text) is { } built)
         {
             body = built;

@@ -424,7 +424,11 @@ public sealed class PlainGraphQLTabTests(ServerFixture fixture)
         tab.Body.Text = "{\"query\":\"query A { a } query B { b }\",\"operationName\":\"B\"}";
         await SwitchAsync(tab, CollectionBodyKind.GraphQL);
         Assert.Equal("query A { a } query B { b }", tab.GraphQLQuery.Text);
-        Assert.Equal("The text body named its operation (B), which a GraphQL tab doesn't send, as Bruno doesn't. If the query has more than one operation the server needs it: switch back to Text to send the body as it was.", tab.BodySwitchNote);
+        Assert.Equal("The body names its operation (B), and is sent as it is until the query or variables are edited. Then it's built without the name, as Bruno builds one: if the query has more than one operation the server needs it, so edit the body as Text instead.", tab.BodySwitchNote);
+        // Unedited, the body is sent as written, its operation name included (M31).
+        tab.Url = fixture.Server.Url("/echo");
+        await tab.SendAsync();
+        Assert.Equal("{\"query\":\"query A { a } query B { b }\",\"operationName\":\"B\"}", BodyOf(Echoed(tab)));
         await SwitchAsync(tab, CollectionBodyKind.Text);
         Assert.Equal("{\"query\":\"query A { a } query B { b }\",\"operationName\":\"B\"}", tab.Body.Text);
 
@@ -457,15 +461,18 @@ public sealed class PlainGraphQLTabTests(ServerFixture fixture)
         Assert.Contains("\r\nX-Team: shop\r\n", Echoed(tab), StringComparison.Ordinal);
         Assert.EndsWith("{\"query\":\"{ me { id name } }\",\"variables\":{}}", Echoed(tab), StringComparison.Ordinal);
 
-        // From history: the entry just saved, opened, is text until switched.
+        // From history: the entry just saved opens as GraphQL (M31), and switches to text and back.
         await WaitUntilAsync(() => vm.History.Items.Count == 1, because: "the send in history");
         await vm.OpenEntryCommand.ExecuteAsync(vm.History.Items[0]);
         var fromHistory = vm.SelectedTab!;
         Assert.Equal(vm.History.Items[0].Id, fromHistory.HistoryId);
-        Assert.True(fromHistory.ShowsTextBody);
-        await SwitchAsync(fromHistory, CollectionBodyKind.GraphQL);
+        Assert.True(fromHistory.ShowsGraphQLBody);
         Assert.Equal("{ me { id name } }", fromHistory.GraphQLQuery.Text);
         Assert.Equal("{}", fromHistory.GraphQLVariables.Text);
+        await SwitchAsync(fromHistory, CollectionBodyKind.Text);
+        Assert.Equal("{\"query\":\"{ me { id name } }\",\"variables\":{}}", fromHistory.Body.Text);
+        await SwitchAsync(fromHistory, CollectionBodyKind.GraphQL);
+        Assert.Equal("{ me { id name } }", fromHistory.GraphQLQuery.Text);
     }
 
     [AvaloniaFact]

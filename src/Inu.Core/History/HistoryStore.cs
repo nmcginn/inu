@@ -123,7 +123,14 @@ public sealed class HistoryStore
 
             await using var command = connection.CreateCommand();
             var sql = new StringBuilder(
-                "SELECT id, started_at_ms, source, method, url, host, outcome, status_code, total_ms, response_body_bytes FROM entries WHERE 1 = 1");
+                "SELECT id, started_at_ms, source, method, url, host, outcome, status_code, total_ms, response_body_bytes");
+            if (filter.WithRequestBody)
+            {
+                // The record's own body object, as HistoryDetail wrote it: null for no body.
+                sql.Append(", json_extract(detail, '$.request.body.hash'), json_extract(detail, '$.request.body.originalSizeBytes'), json_extract(detail, '$.request.body.truncated')");
+            }
+
+            sql.Append(" FROM entries WHERE 1 = 1");
             if (filter.Id is { } id)
             {
                 sql.Append(" AND id = $id");
@@ -168,6 +175,9 @@ public sealed class HistoryStore
             {
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
+                    var requestBody = filter.WithRequestBody && !await reader.IsDBNullAsync(10, cancellationToken).ConfigureAwait(false)
+                        ? new HistoryBodyReference(reader.GetString(10), reader.GetInt64(11), reader.GetInt64(12) != 0)
+                        : null;
                     entries.Add(new HistorySummary(
                         Id: reader.GetString(0),
                         StartedAt: DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)),
@@ -178,7 +188,10 @@ public sealed class HistoryStore
                         Outcome: HistoryNames.Outcome(reader.GetString(6)),
                         StatusCode: await reader.IsDBNullAsync(7, cancellationToken).ConfigureAwait(false) ? null : reader.GetInt32(7),
                         Total: TimeSpan.FromMilliseconds(reader.GetDouble(8)),
-                        ResponseBodySizeBytes: await reader.IsDBNullAsync(9, cancellationToken).ConfigureAwait(false) ? null : reader.GetInt64(9)));
+                        ResponseBodySizeBytes: await reader.IsDBNullAsync(9, cancellationToken).ConfigureAwait(false) ? null : reader.GetInt64(9))
+                    {
+                        RequestBody = requestBody,
+                    });
                 }
             }
 
@@ -189,6 +202,107 @@ public sealed class HistoryStore
         {
             return new HistoryListResult([], $"couldn't read history in '{_options.Directory}': {Describe(e)}");
         }
+    }
+
+    /// <summary>
+    /// The bodies kept under <paramref name="hashes"/> that are no larger than
+    /// <paramref name="maxSizeBytes"/>, whole, and whose start passes <paramref name="worthReading"/>
+    /// (its first <paramref name="startBytes"/>): for telling one kind of body from another across a
+    /// list without opening each entry (M31). Bodies in the database are tested on their start
+    /// before they are read; one in a file is read whole and then tested. A hash that is gone, too
+    /// large, or turned away is simply not in the result.
+    /// </summary>
+    public async Task<HistoryBodiesResult> ReadBodiesAsync(
+        IReadOnlyCollection<string> hashes, long maxSizeBytes, int startBytes, BodyStartTest worthReading, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(hashes);
+        ArgumentNullException.ThrowIfNull(worthReading);
+        var bodies = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal);
+        if (hashes.Count == 0)
+        {
+            return new HistoryBodiesResult(bodies, null);
+        }
+
+        try
+        {
+            await using var connection = await OpenForReadAsync(cancellationToken).ConfigureAwait(false);
+            if (connection is null)
+            {
+                return new HistoryBodiesResult(bodies, null);
+            }
+
+            // One JSON array parameter, rather than a parameter per hash, which SQLite caps.
+            // Only hashes the store has reach a file name: those it lists back below.
+            var list = JsonArray(hashes);
+            var inDatabase = new List<string>();
+            var inFiles = new List<string>();
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText =
+                    "SELECT hash, in_file, substr(data, 1, $start) FROM blobs WHERE hash IN (SELECT value FROM json_each($hashes)) AND size_bytes <= $max";
+                command.Parameters.AddWithValue("$hashes", list);
+                command.Parameters.AddWithValue("$max", maxSizeBytes);
+                command.Parameters.AddWithValue("$start", Math.Max(1, startBytes));
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var hash = reader.GetString(0);
+                    if (reader.GetInt64(1) != 0)
+                    {
+                        inFiles.Add(hash);
+                    }
+                    else if (await reader.IsDBNullAsync(2, cancellationToken).ConfigureAwait(false) || worthReading(((byte[])reader.GetValue(2)).AsSpan()))
+                    {
+                        inDatabase.Add(hash);
+                    }
+                }
+            }
+
+            if (inDatabase.Count > 0)
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SELECT hash, data FROM blobs WHERE hash IN (SELECT value FROM json_each($hashes))";
+                command.Parameters.AddWithValue("$hashes", JsonArray(inDatabase));
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    bodies[reader.GetString(0)] = await reader.IsDBNullAsync(1, cancellationToken).ConfigureAwait(false) ? ReadOnlyMemory<byte>.Empty : (byte[])reader.GetValue(1);
+                }
+            }
+
+            foreach (var hash in inFiles)
+            {
+                if (await TryReadBodyFileAsync(hash, cancellationToken).ConfigureAwait(false) is { } bytes
+                    && bytes.Length <= maxSizeBytes
+                    && worthReading(bytes.Span[..Math.Min(bytes.Length, startBytes)]))
+                {
+                    bodies[hash] = bytes;
+                }
+            }
+
+            return new HistoryBodiesResult(bodies, null);
+        }
+        catch (Exception e) when (IsStoreFailure(e))
+        {
+            return new HistoryBodiesResult(new Dictionary<string, ReadOnlyMemory<byte>>(), $"couldn't read history in '{_options.Directory}': {Describe(e)}");
+        }
+    }
+
+    private static string JsonArray(IEnumerable<string> values)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartArray();
+            foreach (var value in values)
+            {
+                json.WriteStringValue(value);
+            }
+
+            json.WriteEndArray();
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     /// <summary>One entry, with its bodies.</summary>

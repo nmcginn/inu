@@ -222,6 +222,132 @@ public sealed class UiStallTests(ServerFixture fixture)
         window.Close();
     }
 
+    /// <summary>
+    /// M31's acceptance: a sidebar of 1,000 entries, every other one a GraphQL body of its own, is
+    /// listed and marked; then a 20 MB JSON body that isn't GraphQL opens as text, and a 1.9 MB
+    /// GraphQL body (a 45,000-line query) opens in the query editor, its Body on screen. Telling one
+    /// body from another, and reading the query, all happen off the UI thread.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Marking_1000_entries_and_opening_a_20_MB_JSON_entry_and_a_2_MB_GraphQL_entry_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var services = Services(history: o => o with { KeepFullBodies = true });
+        var store = Store(services);
+        var now = DateTimeOffset.UtcNow;
+        static string GraphQL(int fields, int seed) => System.Text.Encoding.UTF8.GetString(Core.GraphQL.GraphQLRequestBody.Build(
+            $"query Q{seed}($id: ID) {{\n  me: user(id: $id) {{ id }}\n{string.Join("\n", Enumerable.Range(0, fields).Select(i => $"  u{i}: user(id: \"{i}\") {{ id name }}"))}\n}}",
+            "{\"id\": \"1\"}")!);
+        static HistoryRecord Record(string url, string body, DateTimeOffset at)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(body);
+            var request = new RequestSpec("POST", url, [new("Host", "api.test"), new("Content-Length", bytes.Length.ToString(CultureInfo.InvariantCulture)), new("Content-Type", "application/json")], bytes);
+            var response = new ReceivedResponse
+            {
+                HttpVersion = "HTTP/1.1",
+                StatusCode = 200,
+                ReasonPhrase = "OK",
+                Headers = [new("Content-Length", "2")],
+                Body = MessageBody.FromBytes("{}"u8.ToArray()),
+                EncodedSizeBytes = 2,
+            };
+            var timings = new PhaseTimings(null, null, null, null, null, null, TimeSpan.FromMilliseconds(5));
+            return new HistoryRecord
+            {
+                Request = request,
+                Options = SendOptions.Default,
+                Result = new SendResult(SendOutcome.Completed, [new Exchange(request, ReadOnlyMemory<byte>.Empty, response, timings, null)], null),
+                StartedAt = at,
+                Source = HistorySource.Cli,
+            };
+        }
+
+        var json = "{\"items\":[" + string.Join(",", Enumerable.Range(0, 700_000).Select(i => $"{{\"id\":{i},\"name\":\"shiba\"}}")) + "]}";
+        var graphQL = GraphQL(45_000, 0);
+        Assert.True(json.Length > 20_000_000, $"{json.Length} characters");
+        Assert.True(graphQL.Length is > 1_500_000 and < RequestTabViewModel.EditableBodyLimitBytes, $"{graphQL.Length} characters");
+        await Task.Run(async () =>
+        {
+            for (var i = 0; i < HistoryViewModel.ListedEntries - 2; i++)
+            {
+                var body = i % 2 == 0 ? GraphQL(3, i) : $"{{\"name\":\"shiba {i}\"}}";
+                await store.SaveAsync(Record($"http://api.test/item/{i}", body, now.AddSeconds(-i)), Token);
+            }
+
+            // Small ones first, for the warm-up.
+            await store.SaveAsync(Record("http://api.test/small-json", "{\"items\":[]}", now.AddMinutes(1)), Token);
+            await store.SaveAsync(Record("http://api.test/small-graphql", GraphQL(10, 1), now.AddMinutes(2)), Token);
+            await store.SaveAsync(Record("http://api.test/large-json", json, now.AddMinutes(3)), Token);
+            await store.SaveAsync(Record("http://api.test/large-graphql", graphQL, now.AddMinutes(4)), Token);
+        }, Token);
+
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using var vm = new MainWindowViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
+        window.Show();
+        var loading = new DispatcherStallProbe();
+        await WaitUntilAsync(() => loading.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        vm.History.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(HistoryViewModel.Items))
+            {
+                loading.Mark($"{vm.History.Items.Count} rows swapped in");
+            }
+        };
+        loading.Mark("start");
+        await vm.StartAsync();
+        await WaitUntilAsync(() => vm.History.Items.Count == HistoryViewModel.ListedEntries, because: "the sidebar to fill", timeoutMs: 30_000);
+        loading.Mark("listed");
+        await loading.SampleOnAsync(50, because: "more samples");
+        loading.Dispose();
+        var items = vm.History.Items;
+        Assert.Equal(["query Q0", "http://api.test/large-json", "query Q1", "http://api.test/small-json"], items.Take(4).Select(i => i.Label));
+        Assert.Equal(HistoryViewModel.ListedEntries / 2, items.Count(i => i.IsGraphQL));
+
+        // The warm-up: both kinds of entry opened once, small, so the probe measures INU, not the JIT.
+        await OpenEntryStepsAsync(vm, window, items[3], probe: null);
+        await OpenEntryStepsAsync(vm, window, items[2], probe: null);
+
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var text = await OpenEntryStepsAsync(vm, window, items[1], probe);
+        var opened = await OpenEntryStepsAsync(vm, window, items[0], probe);
+        probe.Dispose();
+
+        Assert.True(text.ShowsTextBody);
+        Assert.True(text.HasKeptBody, "a 20 MB body is kept, not opened for editing");
+        Assert.Equal(json.Length, text.KeptBody!.Bytes.Length);
+        Assert.True(opened.ShowsGraphQLBody);
+        Assert.Equal(45_003, opened.GraphQLQuery.LineCount);
+        Report("1,000 entries marked", loading);
+        AssertNoStall(loading, "marking the sidebar");
+        Report("history entries opened: 20 MB JSON as text, a 1.9 MB GraphQL body in the query editor", probe);
+        Assert.True(probe.Samples > 20, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+        window.Close();
+    }
+
+    /// <summary>Opens <paramref name="item"/> from the sidebar and shows its Body; a GraphQL one is checked and its editor scrolled to the end.</summary>
+    private static async Task<RequestTabViewModel> OpenEntryStepsAsync(MainWindowViewModel vm, MainWindow window, HistoryItemViewModel item, DispatcherStallProbe? probe)
+    {
+        probe?.Mark($"open {item.Label}");
+        await vm.OpenEntryCommand.ExecuteAsync(item);
+        var tab = vm.SelectedTab!;
+        await SettleAsync();
+        probe?.Mark("show its body");
+        window.GetVisualDescendants().OfType<RequestTabView>().Single(v => ReferenceEquals(v.DataContext, tab)).Named<TabItem>("BodyTab").IsSelected = true;
+        await SettleAsync();
+        if (tab.ShowsGraphQLBody)
+        {
+            probe?.Mark("check the query");
+            await WaitUntilAsync(() => tab.QueryProblems.Count == 0 && tab.Headers.Single(h => h.Name == "Content-Length").Value.Length > 0, because: "the query to be checked and measured", timeoutMs: 30_000);
+            probe?.Mark("scroll the query");
+            await ScrollToEndAsync(window.GetVisualDescendants().OfType<TextEditor>().Single(e => e.Name == "GraphQLQueryEditor" && ReferenceEquals(e.DataContext, tab)));
+        }
+
+        return tab;
+    }
+
     /// <summary>M5's acceptance: a generated 20 MB single-line JSON body shows a preview, and the end of it, without a stall.</summary>
     [AvaloniaFact]
     public async Task A_20_MB_single_line_JSON_response_shows_a_preview_and_its_end_without_blocking_for_50_ms()

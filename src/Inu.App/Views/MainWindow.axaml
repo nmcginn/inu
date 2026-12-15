@@ -39,9 +39,9 @@
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:HistoryItemViewModel">
                   <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ToolTip.Tip="{Binding ToolTip}">
-                    <TextBlock Grid.Column="0" Classes="method" Text="{Binding Method}" MinWidth="44" Margin="0,0,6,0"
-                               views:Tint.Method="{Binding Method}" />
-                    <TextBlock Grid.Column="1" Text="{Binding Url}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="0" Classes="method" Text="{Binding Badge}" MinWidth="44" Margin="0,0,6,0"
+                               views:Tint.Method="{Binding Badge}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Grid.Column="2" Text="{Binding StatusText}" Margin="6,0,0,0" FontWeight="SemiBold" FontSize="12"
                                VerticalAlignment="Center" views:Tint.Status="{Binding Kind}" />
                     <TextBlock Grid.Row="1" Grid.ColumnSpan="3" FontSize="11" Opacity="0.65" Margin="0,1,0,0">

@@ -131,7 +131,8 @@ public sealed partial class RequestTabViewModel : ObservableObject
         SendOptions options,
         TextDocument? graphQLQuery = null,
         TextDocument? graphQLVariables = null,
-        bool graphQL = false)
+        bool graphQL = false,
+        bool graphQLFromBody = false)
     {
         _host = host;
         GraphQLQuery = graphQLQuery ?? new TextDocument();
@@ -182,6 +183,12 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
         UpdateAutoHeaders();
         UpdateBodyHighlighting();
+        if (graphQLFromBody)
+        {
+            // The editors hold the text body's query and variables: until they're edited, that body is what's sent.
+            _agreesWithText = (GraphQLQuery.Version, GraphQLVariables.Version);
+        }
+
         StartBodyKind(graphQL);
     }
 
@@ -369,27 +376,35 @@ public sealed partial class RequestTabViewModel : ObservableObject
     /// <summary>
     /// A tab holding exactly the request <paramref name="entry"/> sent, as the user specified it,
     /// with its options, and the response it got, for the caller to show once the tab is on screen.
-    /// Decoding both bodies happens off the UI thread.
+    /// A body that is a GraphQL request body opens in the query editor (M31), whatever sent it, and
+    /// is sent byte for byte as it was until the query or variables are edited. Decoding both
+    /// bodies, and telling GraphQL from anything else, happens off the UI thread.
     /// </summary>
     public static async Task<(RequestTabViewModel Tab, ResponseViewModel Response)> FromHistoryAsync(ISendHost host, HistoryEntry entry, TimeZoneInfo localZone)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(entry);
         var request = entry.Request;
-        var (document, kept) = await Task.Run(() =>
+        var (document, kept, graphQL) = await Task.Run(() =>
         {
-            var (text, keptBody) = BodyFromHistory(request.Body);
+            var (text, keptBody, content) = BodyFromHistory(request.Body);
             var built = new TextDocument(text ?? "");
             built.SetOwnerThread(null);
-            return (built, keptBody);
+            return (built, keptBody, GraphQLFromHistory(request.Body, content));
         }).ConfigureAwait(true);
         document.SetOwnerThread(Thread.CurrentThread);
+        graphQL?.Query?.SetOwnerThread(Thread.CurrentThread);
+        graphQL?.Variables?.SetOwnerThread(Thread.CurrentThread);
 
-        var tab = new RequestTabViewModel(host, request.Method, request.Url, RowsFromHistory(request), document, kept, entry.Options)
+        var opensAsGraphQL = graphQL?.Query is not null;
+        var tab = new RequestTabViewModel(
+            host, request.Method, request.Url, RowsFromHistory(request), document, kept, entry.Options,
+            graphQL?.Query, graphQL?.Variables, graphQL: opensAsGraphQL, graphQLFromBody: opensAsGraphQL)
         {
             HistoryId = entry.Id,
             EntryId = entry.Id,
         };
+        tab.BodySwitchNote = graphQL?.Note;
 
         var when = TimeZoneInfo.ConvertTime(entry.StartedAt, localZone);
         var source = entry.Source == HistorySource.Cli ? "the CLI" : "INU";
@@ -1027,8 +1042,8 @@ public sealed partial class RequestTabViewModel : ObservableObject
         return rows;
     }
 
-    /// <summary>The body as editable text, or kept as bytes when editing it as text would change it.</summary>
-    private static (string? Text, KeptBody? Kept) BodyFromHistory(StoredBody body)
+    /// <summary>The body as editable text, or kept as bytes when editing it as text would change it, and the bytes it holds.</summary>
+    private static (string? Text, KeptBody? Kept, ReadOnlyMemory<byte> Content) BodyFromHistory(StoredBody body)
     {
         var size = ResponseViewModel.FormatBytes(body.OriginalSizeBytes);
         // A request body is sent from memory, so one history kept in a file is read whole here.
@@ -1036,11 +1051,45 @@ public sealed partial class RequestTabViewModel : ObservableObject
         if (!body.IsComplete)
         {
             var why = body.Missing ? "its file is missing from the history directory" : $"history kept only the first {ResponseViewModel.FormatBytes(content.Length)}";
-            return (null, new KeptBody(content, CanSend: false, $"This request's {size} body can't be sent again: {why}."));
+            return (null, new KeptBody(content, CanSend: false, $"This request's {size} body can't be sent again: {why}."), content);
         }
 
-        return BodyForEditor(content, "before");
+        var (text, kept) = BodyForEditor(content, "before");
+        return (text, kept, content);
     }
+
+    /// <summary>A history entry's GraphQL body read into the query editor's documents, or why it opens as text.</summary>
+    private sealed record HistoryGraphQL(TextDocument? Query, TextDocument? Variables, string? Note);
+
+    /// <summary>
+    /// The query and variables of a history entry's body when it is a GraphQL request body the
+    /// editors can hold, as switching a text tab to GraphQL reads one (M30), so the two agree. The
+    /// sidebar marks the same bodies (<see cref="HistoryViewModel"/>). A body over the editor's
+    /// limit is never parsed: it stays text, sent as kept. Runs off the UI thread.
+    /// </summary>
+    private static HistoryGraphQL? GraphQLFromHistory(StoredBody body, ReadOnlyMemory<byte> content)
+    {
+        if (!body.IsComplete || content.Length > EditableBodyLimitBytes)
+        {
+            return null;
+        }
+
+        var read = ReadTextBody(content, EmptyText, EmptyText);
+        if (read.Query is null)
+        {
+            return read.IsGraphQL
+                ? new HistoryGraphQL(null, null, "This entry's body is a GraphQL request, but its query or variables are too large to edit here, so it opens as text, sent exactly as before.")
+                : null;
+        }
+
+        var query = new TextDocument(read.Query);
+        var variables = new TextDocument(read.Variables!);
+        query.SetOwnerThread(null);
+        variables.SetOwnerThread(null);
+        return new HistoryGraphQL(query, variables, read.Note);
+    }
+
+    private static readonly StringTextSource EmptyText = new("");
 
     /// <summary>A complete body as editable text, or kept as bytes, sent exactly <paramref name="how"/> ("before", "pasted").</summary>
     private static (string? Text, KeptBody? Kept) BodyForEditor(ReadOnlyMemory<byte> content, string how)

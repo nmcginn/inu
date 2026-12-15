@@ -157,7 +157,7 @@ public static class CollectionSaver
         var prepared = await CollectionRequestPreparer.PrepareAsync(collection, saved, fileSystem, cancellationToken).ConfigureAwait(false);
         if (prepared.Request is { } request)
         {
-            notes.AddRange(Differences(entry.Request, request, promotion.SecretValues, collection, into));
+            notes.AddRange(Differences(entry.Request, request, promotion.SecretValues, collection, into, promotion.RebuildsGraphQLBody));
         }
 
         return new CollectionSaveResult(path, notes, null);
@@ -444,6 +444,22 @@ public static class CollectionSaver
         }
     }
 
+    /// <summary>
+    /// The same query, and the same variables as JSON values (Bruno's body writes them its own way),
+    /// for a rebuilt GraphQL body; an <c>operationName</c> the sent body gave is the note's to say.
+    /// </summary>
+    private static bool SameGraphQL(GraphQL.GraphQLBodyParts? now, GraphQL.GraphQLBodyParts? sent)
+    {
+        if (now is null || sent is null || now.Query != sent.Query)
+        {
+            return false;
+        }
+
+        using var nowVariables = System.Text.Json.JsonDocument.Parse(now.Variables ?? "{}");
+        using var sentVariables = System.Text.Json.JsonDocument.Parse(sent.Variables ?? "{}");
+        return System.Text.Json.JsonElement.DeepEquals(nowVariables.RootElement, sentVariables.RootElement);
+    }
+
     internal static void TryDelete(IFileSystem fileSystem, string path)
     {
         try
@@ -460,8 +476,14 @@ public static class CollectionSaver
     /// Every way the request INU will now send from the file differs from the one history sent, by
     /// header name only, so no value (a secret's least of all) is ever repeated.
     /// </summary>
+    /// <param name="rebuildsGraphQLBody">
+    /// The file is a GraphQL request whose body Bruno builds from the query and variables sent, in
+    /// bytes of its own (M31): its body need only hold the same query and variables, and its
+    /// <c>Content-Length</c> follows it.
+    /// </param>
     internal static List<string> Differences(
-        StoredRequest sent, PreparedRequest prepared, IReadOnlyDictionary<string, string> secrets, CollectionTree collection, CollectionFolder folder)
+        StoredRequest sent, PreparedRequest prepared, IReadOnlyDictionary<string, string> secrets, CollectionTree collection, CollectionFolder folder,
+        bool rebuildsGraphQLBody = false)
     {
         var notes = new List<string>();
         var original = sent.Headers;
@@ -475,7 +497,11 @@ public static class CollectionSaver
             notes.Add("Its method or URL reads back differently from the one sent. This is a bug in INU; please report it with the entry.");
         }
 
-        if (!prepared.Body.Span.SequenceEqual(sent.Body.Content.ReadAll().Span) || prepared.BodyProblem is not null)
+        var sentBody = sent.Body.Content.ReadAll();
+        var bodyHolds = rebuildsGraphQLBody
+            ? SameGraphQL(GraphQL.GraphQLRequestBody.Read(prepared.Body), GraphQL.GraphQLRequestBody.Read(sentBody))
+            : prepared.Body.Span.SequenceEqual(sentBody.Span);
+        if (!bodyHolds || prepared.BodyProblem is not null)
         {
             notes.Add("Its body reads back differently from the one sent. This is a bug in INU; please report it with the entry.");
         }
@@ -518,7 +544,10 @@ public static class CollectionSaver
             notes.Add($"It doesn't send {HistoryPromotion.Join(dropped)} as the request sent did: a collection request can't.");
         }
 
-        var changed = original.Where((h, i) => pairedWith[i] >= 0 && now[pairedWith[i]].Value != h.Value).Select(h => h.Name).Distinct().ToList();
+        var changed = original.Where((h, i) => pairedWith[i] >= 0 && now[pairedWith[i]].Value != h.Value)
+            .Select(h => h.Name)
+            .Where(name => !rebuildsGraphQLBody || !name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+            .Distinct().ToList();
         if (changed.Count > 0)
         {
             notes.Add($"Its {HistoryPromotion.Join(changed)} {(changed.Count == 1 ? "header has" : "headers have")} a different value from the one sent{(changed.Any(inherited.Contains) ? ": its folder or the collection sets it" : "")}.");
