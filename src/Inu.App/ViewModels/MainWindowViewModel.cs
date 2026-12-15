@@ -379,13 +379,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         if (tab.CanSaveToCollection && tab.EntryId is { } id)
         {
             (RequestSpec, SendOptions)? editor = tab.TryBuild(out var request, out var options, out _) ? (request, options) : null;
-            OpenSaveToCollection(id, editor, fromTab: true);
+            OpenSaveToCollection(id, editor, fromTab: true, tab.SentGraphQL());
         }
 
         return Task.CompletedTask;
     }
 
-    private void OpenSaveToCollection(string id, (RequestSpec Request, SendOptions Options)? editor, bool fromTab)
+    private void OpenSaveToCollection(string id, (RequestSpec Request, SendOptions Options)? editor, bool fromTab, GraphQLBodyParts? graphQL = null)
     {
         if (_services.History is not { } options || IsPanelOpen)
         {
@@ -400,7 +400,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             null => null,
         };
         SaveToCollection = new SaveToCollectionViewModel(
-            id, new HistoryStore(options), _services.CollectionFiles, Collections, Time.LocalTimeZone, editor, fromTab, startIn, closed => SaveToCollection = SaveToCollection == closed ? null : SaveToCollection);
+            id, new HistoryStore(options), _services.CollectionFiles, Collections, Time.LocalTimeZone, editor, fromTab, startIn, closed => SaveToCollection = SaveToCollection == closed ? null : SaveToCollection, graphQL);
     }
 
     /// <summary>
@@ -726,6 +726,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
     private void NewTab()
     {
         var tab = new RequestTabViewModel(this);
+        Tabs.Add(tab);
+        SelectedTab = tab;
+    }
+
+    /// <summary>New tab's GraphQL choice (M30): a tab with the query editor, POST, and the caret in the query.</summary>
+    [RelayCommand]
+    private void NewGraphQLTab()
+    {
+        var tab = RequestTabViewModel.NewGraphQL(this);
         Tabs.Add(tab);
         SelectedTab = tab;
     }
@@ -1097,6 +1106,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         _stopListening.Dispose();
     }
 
+    /// <summary>An HTTP tab nobody has typed into, which opening something replaces. A GraphQL tab was chosen, so it stays.</summary>
     private static bool IsUntouched(RequestTabViewModel tab) =>
-        tab.HistoryId is null && tab.CollectionPath is null && !tab.HasResponse && !tab.IsSending && string.IsNullOrEmpty(tab.Url) && tab.Body.TextLength == 0;
+        tab.HistoryId is null && tab.CollectionPath is null && !tab.HasResponse && !tab.IsSending && string.IsNullOrEmpty(tab.Url) && tab.Body.TextLength == 0
+        && tab.KeptBody is null && !tab.ShowsGraphQLBody && tab.GraphQLQuery.TextLength == 0 && tab.GraphQLVariables.TextLength == 0;
 }

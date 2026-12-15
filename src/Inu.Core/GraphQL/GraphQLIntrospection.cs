@@ -186,6 +186,70 @@ public static class GraphQLIntrospection
     }
 
     /// <summary>
+    /// The schema request for a tab that isn't a collection's (M30), from the request its editor
+    /// describes: <c>POST</c> to its URL with every header it sends, in order and as typed, the
+    /// introspection query as its JSON body, <c>Content-Type: application/json</c> in place of the
+    /// first and any other left out, and <c>Content-Length</c> fitting the body, added before any
+    /// <c>Content-Type</c> it had to add if the request had none.
+    /// </summary>
+    public static RequestSpec Request(RequestSpec request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var body = Body;
+        var length = body.Length.ToString(CultureInfo.InvariantCulture);
+        var headers = new List<HttpHeader>();
+        bool type = false, framed = false;
+        foreach (var header in request.Headers)
+        {
+            if (header.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!type)
+                {
+                    type = true;
+                    headers.Add(header with { Value = "application/json" });
+                }
+
+                continue;
+            }
+
+            if (header.Name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!framed)
+                {
+                    framed = true;
+                    headers.Add(header with { Value = length });
+                }
+
+                continue;
+            }
+
+            headers.Add(header);
+        }
+
+        if (!framed)
+        {
+            headers.Add(new HttpHeader("Content-Length", length));
+        }
+
+        if (!type)
+        {
+            headers.Add(new HttpHeader("Content-Type", "application/json"));
+        }
+
+        return new RequestSpec("POST", request.Url, headers, body);
+    }
+
+    /// <summary>Sends a plain tab's schema request (<see cref="Request(RequestSpec)"/>) and reads the schema from what comes back.</summary>
+    public static async Task<GraphQLIntrospectionResult> FetchAsync(RequestEngine engine, RequestSpec request, SendOptions options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(options);
+        using var result = await engine.SendAsync(request, options with { DecodeContent = true }, cancellationToken).ConfigureAwait(false);
+        return Read(result, request.Url);
+    }
+
+    /// <summary>
     /// Sends <paramref name="request"/>, a schema request with any token it needs, and reads the schema
     /// from what comes back. Every failure is a sentence naming the URL (a secret query parameter's
     /// value left out) and what to check; none is thrown.
@@ -295,6 +359,13 @@ public sealed record GraphQLSchemaKey(string Endpoint, string Environment)
     /// <summary>The key for a collection request sent to <paramref name="endpoint"/> with <paramref name="environment"/> chosen (or none) in the collection at <paramref name="collectionRoot"/>.</summary>
     public static GraphQLSchemaKey For(string endpoint, string collectionRoot, string? environment) =>
         new(endpoint, $"{collectionRoot}\n{environment}");
+
+    /// <summary>
+    /// The key for a tab that isn't a collection's (M30): its URL as typed, with no variables to fill
+    /// in and no environment. Never the same as a collection's key, whose environment part always
+    /// names the collection's folder.
+    /// </summary>
+    public static GraphQLSchemaKey Unscoped(string endpoint) => new(endpoint, "");
 }
 
 public sealed record GraphQLCachedSchema(GraphQLSchema Schema, string Endpoint, DateTimeOffset FetchedAt);

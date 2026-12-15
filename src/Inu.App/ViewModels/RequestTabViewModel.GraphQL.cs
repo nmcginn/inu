@@ -70,12 +70,11 @@ public sealed partial class RequestTabViewModel
     /// </summary>
     internal void FollowSchema(bool again = false)
     {
-        if (_collection is not { } collection || FileRequest?.Kind != Core.Collections.CollectionRequestKind.GraphQL)
+        if (!ShowsGraphQLBody || SchemaKey() is not { } key)
         {
             return;
         }
 
-        var key = GraphQLSchemaKey.For(Url, collection.Directory, SelectedEnvironment?.Name);
         if (!again && key == _schemaKey)
         {
             return;
@@ -84,6 +83,11 @@ public sealed partial class RequestTabViewModel
         _schemaKey = key;
         ShowSchema(_host.Schemas.Get(key));
     }
+
+    /// <summary>A collection tab's URL as written, in its collection and environment; a plain tab's URL as typed (M30).</summary>
+    private GraphQLSchemaKey? SchemaKey() => IsCollectionRequest
+        ? _collection is { } collection ? GraphQLSchemaKey.For(Url, collection.Directory, SelectedEnvironment?.Name) : null
+        : GraphQLSchemaKey.Unscoped(Url);
 
     private void ShowSchema(GraphQLCachedSchema? cached)
     {
@@ -104,6 +108,12 @@ public sealed partial class RequestTabViewModel
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task FetchSchemaAsync(CancellationToken cancellationToken)
     {
+        if (!IsFetchingSchema && SendsGraphQL)
+        {
+            await FetchPlainSchemaAsync(cancellationToken).ConfigureAwait(true);
+            return;
+        }
+
         if (IsFetchingSchema || _collection is not { } collection || FileRequest is not { } request)
         {
             return;
@@ -178,12 +188,53 @@ public sealed partial class RequestTabViewModel
     }
 
     /// <summary>
+    /// A plain tab's Fetch schema (M30): the introspection query with the tab's URL and every header
+    /// it sends, in order and as typed, through INU's proxy, its <c>-k</c>, and its timeout, off the
+    /// UI thread and cancellable. A plain tab's auth is its headers, so they carry it.
+    /// </summary>
+    private async Task FetchPlainSchemaAsync(CancellationToken cancellationToken)
+    {
+        // The query's body isn't what's asked for, so variables that aren't JSON don't stop this.
+        if (!TryBuildHeadersOnly(out var request, out var options, out var error))
+        {
+            SchemaMessage = error;
+            return;
+        }
+
+        var key = GraphQLSchemaKey.Unscoped(Url);
+        IsFetchingSchema = true;
+        SchemaMessage = null;
+        try
+        {
+            var asking = GraphQLIntrospection.Request(request);
+            var fetched = await Task.Run(() => GraphQLIntrospection.FetchAsync(_host.Engine, asking, options, cancellationToken), CancellationToken.None).ConfigureAwait(true);
+            if (fetched.Cancelled)
+            {
+                return;
+            }
+
+            if (fetched.Schema is not { } schema)
+            {
+                SchemaMessage = fetched.Error;
+                return;
+            }
+
+            _host.Schemas.Set(key, new GraphQLCachedSchema(schema, asking.Url, _host.Time.GetUtcNow()));
+            FollowSchema(again: true);
+        }
+        finally
+        {
+            IsFetchingSchema = false;
+        }
+    }
+
+    /// <summary>
     /// Checks the query again once typing pauses, off the UI thread, against the schema the tab has
     /// now. A check overtaken by more typing, or by another schema, is dropped unseen.
     /// </summary>
     private void CheckQuerySoon(bool delayed = true)
     {
-        if (FileRequest?.Kind != Core.Collections.CollectionRequestKind.GraphQL)
+        if (!ShowsGraphQLBody)
         {
             return;
         }

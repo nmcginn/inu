@@ -37,7 +37,17 @@ public static class CollectionSaver
     /// <c>.bru</c> on it taken off; it is never normalised, so a name a file system would change is
     /// refused rather than saved under another name. Never replaces a file. Throws only for cancellation.
     /// </summary>
-    public static async Task<CollectionSaveResult> SaveHistoryEntryAsync(HistoryEntry entry, string folder, string name, IFileSystem fileSystem, CancellationToken cancellationToken)
+    public static Task<CollectionSaveResult> SaveHistoryEntryAsync(HistoryEntry entry, string folder, string name, IFileSystem fileSystem, CancellationToken cancellationToken) =>
+        SaveHistoryEntryAsync(entry, folder, name, fileSystem, graphQL: null, cancellationToken);
+
+    /// <summary>
+    /// As <see cref="SaveHistoryEntryAsync(HistoryEntry, string, string, IFileSystem, CancellationToken)"/>,
+    /// for an entry a GraphQL tab sent (M30): when <paramref name="graphQL"/>'s query and variables
+    /// build exactly the body that was sent, it is saved as a GraphQL request holding them as the tab
+    /// had them (<see cref="HistoryPromotion.Promote"/>).
+    /// </summary>
+    public static async Task<CollectionSaveResult> SaveHistoryEntryAsync(
+        HistoryEntry entry, string folder, string name, IFileSystem fileSystem, GraphQL.GraphQLBodyParts? graphQL, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(folder);
@@ -93,7 +103,7 @@ public static class CollectionSaver
         }
 
         var seq = NextSeq(into);
-        var promoted = HistoryPromotion.Promote(entry, name, seq, files.Holds);
+        var promoted = HistoryPromotion.Promote(entry, name, seq, files.Holds, graphQL);
         if (promoted.Promoted is not { } promotion)
         {
             return CollectionSaveResult.Failed(promoted.Error!);

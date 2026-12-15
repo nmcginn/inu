@@ -86,7 +86,12 @@ public static class HistoryPromotion
     /// saved as text, and text it can't keep in a file of its own under <c>data/</c>, as a body that
     /// isn't text is. Every body, when not given.
     /// </param>
-    public static PromoteResult Promote(HistoryEntry entry, string name, int seq, Func<CollectionBody, bool>? holds = null)
+    /// <param name="graphQL">
+    /// The query and variables a GraphQL tab sent the entry with (M30), as its editors hold them. When
+    /// they build exactly the body that was sent, the entry is saved as a GraphQL request with them,
+    /// as Bruno writes one; otherwise, as an HTTP request with the body sent.
+    /// </param>
+    public static PromoteResult Promote(HistoryEntry entry, string name, int seq, Func<CollectionBody, bool>? holds = null, GraphQL.GraphQLBodyParts? graphQL = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(name);
@@ -121,7 +126,22 @@ public static class HistoryPromotion
         // sent with the Content-Type that was sent (decision 107). The path is the saver's to choose.
         var dataFile = bodyText is null ? new PromotedDataFile(bodyBytes, contentType ?? "") : null;
         var body = dataFile is not null ? dataFile.Body("") : ChooseBody(bodyText!, contentType);
-        if (holds is not null && dataFile is null && !holds(body))
+        var kind = CollectionRequestKind.Http;
+        if (graphQL is not null && dataFile is null && GraphQLParts(graphQL, bodyBytes) is { } parts)
+        {
+            var graphQLBody = new CollectionBody(CollectionBodyKind.GraphQL) { GraphQLQuery = parts.Query, GraphQLVariables = parts.Variables ?? "" };
+            if (holds is null || holds(graphQLBody))
+            {
+                kind = CollectionRequestKind.GraphQL;
+                body = graphQLBody;
+            }
+            else
+            {
+                notes.Add("Its GraphQL query or variables can't be kept exactly in a .bru file (Bruno would read them back differently), so it's saved as an HTTP request with the JSON body that was sent.");
+            }
+        }
+
+        if (holds is not null && dataFile is null && kind == CollectionRequestKind.Http && !holds(body))
         {
             if (body.Kind == CollectionBodyKind.FormUrlEncoded)
             {
@@ -140,7 +160,10 @@ public static class HistoryPromotion
         // The defaults INU and Bruno add that the request went without: the saved request goes
         // without them too, as Bruno's omitHeaders says (decision 122). Taken before the defaults
         // that were sent are left out, since those are the ones it went with.
-        var omit = OmittableDefaults.Where(name => !headers.Any(h => h.Name.Equals(name, StringComparison.OrdinalIgnoreCase))).ToList();
+        // A GraphQL request has no omitHeaders (NewHttpRequest.Kind): what it went without is said below, as a difference.
+        List<string> omit = kind == CollectionRequestKind.GraphQL
+            ? []
+            : [.. OmittableDefaults.Where(name => !headers.Any(h => h.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))];
         LeaveOutDefaults(headers, request.Url, bodyBytes.Length, BodyContentType(body));
 
         var secrets = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -167,6 +190,7 @@ public static class HistoryPromotion
                 new NewHttpRequest
                 {
                     Name = name,
+                    Kind = kind,
                     Seq = seq,
                     Method = request.Method,
                     Url = request.Url,
@@ -186,6 +210,25 @@ public static class HistoryPromotion
     }
 
     private static PromoteResult Failed(string error) => new(null, error);
+
+    /// <summary>
+    /// The query and variables to save a GraphQL tab's entry with: the tab's own, as its editors hold
+    /// them, when they build exactly the body sent; otherwise, since the tab was edited after the
+    /// send, the body's own, when they build it back exactly. <c>null</c> when neither does, and the
+    /// entry is saved as HTTP with the body sent.
+    /// </summary>
+    private static GraphQL.GraphQLBodyParts? GraphQLParts(GraphQL.GraphQLBodyParts tab, ReadOnlyMemory<byte> sent)
+    {
+        bool Builds(GraphQL.GraphQLBodyParts parts) =>
+            parts.OperationName is null && GraphQL.GraphQLRequestBody.Build(parts.Query, parts.Variables ?? "") is { } built && built.AsSpan().SequenceEqual(sent.Span);
+
+        if (Builds(tab))
+        {
+            return tab;
+        }
+
+        return GraphQL.GraphQLRequestBody.Read(sent) is { } own && Builds(own) ? own : null;
+    }
 
     /// <summary>
     /// The headers INU adds to every collection request that Bruno's <c>omitHeaders</c> can leave
@@ -259,6 +302,7 @@ public static class HistoryPromotion
         CollectionBodyKind.Xml => "application/xml",
         CollectionBodyKind.Sparql => "application/sparql-query",
         CollectionBodyKind.FormUrlEncoded => "application/x-www-form-urlencoded",
+        CollectionBodyKind.GraphQL => "application/json",
         CollectionBodyKind.File => body.Files[0].ContentType.Length > 0 ? body.Files[0].ContentType : "application/octet-stream",
         _ => null,
     };

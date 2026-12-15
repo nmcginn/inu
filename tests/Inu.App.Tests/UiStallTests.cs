@@ -884,6 +884,107 @@ public sealed class UiStallTests(ServerFixture fixture)
         return tab;
     }
 
+    /// <summary>
+    /// M30: a tab's body switched between text and GraphQL, with no stall. A 5 MB text body that
+    /// isn't GraphQL is read off the UI thread and kept; a 2 MB GraphQL body's 45,000-line query
+    /// opens in the editor, is checked, edited, and becomes the text body again, built and measured
+    /// off the UI thread.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Switching_a_5_MB_text_body_to_GraphQL_and_back_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        static string Json(int count) => "{\"items\":[" + string.Join(",", Enumerable.Range(0, count).Select(i => $"{{\"id\":{i},\"name\":\"shiba {i}\"}}")) + "]}";
+        static string GraphQL(int count) => System.Text.Encoding.UTF8.GetString(Core.GraphQL.GraphQLRequestBody.Build(
+            $"query Q($id: ID) {{\n{string.Join("\n", Enumerable.Range(0, count).Select(i => $"  u{i}: user(id: \"{i}\") {{ id name }}"))}\n}}",
+            "{\"id\": \"1\"}")!);
+
+        await WarmUpAsync(fixture.Server.Url("/echo"));
+        await using var shown = await CollectionWindowAsync();
+        var (vm, window) = shown;
+
+        // The warm-up: every step once, on small bodies, so the probe measures INU, not the JIT.
+        await BodySwitchStepsAsync(vm, window, Json(10), probe: null);
+        await BodySwitchStepsAsync(vm, window, GraphQL(10), probe: null);
+
+        var text = Json(150_000);
+        var graphQL = GraphQL(45_000);
+        Assert.True(text.Length > 5_000_000, $"{text.Length} characters");
+        Assert.True(graphQL.Length is > 1_500_000 and < 2_000_000, $"{graphQL.Length} characters");
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var kept = await BodySwitchStepsAsync(vm, window, text, probe);
+        var edited = await BodySwitchStepsAsync(vm, window, graphQL, probe);
+        probe.Dispose();
+
+        Assert.Equal(text, System.Text.Encoding.UTF8.GetString(kept.KeptBody!.Bytes.Span));
+        Assert.Equal(45_002, edited.GraphQLQuery.LineCount);
+        Report("Body switched to GraphQL and back: a 5 MB text body, a 2 MB GraphQL body", probe);
+        Assert.True(probe.Samples > 20, $"only {probe.Samples} samples");
+        AssertNoStall(probe);
+    }
+
+    /// <summary>
+    /// A new tab given <paramref name="body"/> (kept as bytes, as a paste that large is), its Body on
+    /// screen, switched to GraphQL; a GraphQL body's query is checked and edited there; then back to text.
+    /// </summary>
+    private static async Task<RequestTabViewModel> BodySwitchStepsAsync(MainWindowViewModel vm, MainWindow window, string body, DispatcherStallProbe? probe)
+    {
+        vm.NewTabCommand.Execute(null);
+        var tab = vm.SelectedTab!;
+        tab.Url = "http://127.0.0.1:9/graphql";
+        if (!tab.KeepIfTooLargeToEdit(body, 0, 0))
+        {
+            tab.Body.Text = body;
+        }
+
+        await SettleAsync();
+        window.GetVisualDescendants().OfType<RequestTabView>().Single(v => ReferenceEquals(v.DataContext, tab)).Named<TabItem>("BodyTab").IsSelected = true;
+        await SettleAsync();
+
+        probe?.Mark("to GraphQL");
+        tab.SelectedBodyKind = tab.BodyKinds.Single(k => k.Kind == Core.Collections.CollectionBodyKind.GraphQL);
+        await tab.BodySwitching;
+        await SettleAsync();
+        Assert.True(tab.ShowsGraphQLBody);
+        var isGraphQL = tab.GraphQLQuery.TextLength > 0;
+        if (isGraphQL)
+        {
+            probe?.Mark("check and edit");
+            await WaitUntilAsync(() => tab.QueryProblems.Count == 0 && tab.Headers.Single(h => h.Name == "Content-Length").Value.Length > 0, because: "the query to be checked and measured");
+            var editor = window.GetVisualDescendants().OfType<TextEditor>().Single(e => e.Name == "GraphQLQueryEditor" && ReferenceEquals(e.DataContext, tab));
+            editor.TextArea.Focus();
+            editor.CaretOffset = tab.GraphQLQuery.GetLineByNumber(2).EndOffset - 2;
+            await SettleAsync();
+            foreach (var c in " email")
+            {
+                window.KeyTextInput(c.ToString());
+                await Task.Delay(20, Token);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            await SettleAsync();
+        }
+        else
+        {
+            Assert.NotNull(tab.BodySwitchNote);
+        }
+
+        probe?.Mark("to text");
+        tab.SelectedBodyKind = tab.BodyKinds.Single(k => k.Kind == Core.Collections.CollectionBodyKind.Text);
+        await tab.BodySwitching;
+        await SettleAsync();
+        Assert.True(tab.ShowsTextBody);
+        if (isGraphQL)
+        {
+            // Rebuilt from the edited query: one long line, kept as bytes.
+            var rebuilt = tab.KeptBody is { } keptBody ? System.Text.Encoding.UTF8.GetString(keptBody.Bytes.Span) : tab.Body.Text;
+            Assert.Contains(" id name email", rebuilt, StringComparison.Ordinal);
+        }
+
+        return tab;
+    }
+
     private sealed record CollectionWindow(MainWindowViewModel Vm, MainWindow Window) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()

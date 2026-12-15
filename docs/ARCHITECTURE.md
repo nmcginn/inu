@@ -101,8 +101,11 @@ src/
       GraphQLCompletions.cs #     suggestions at a caret, from the tokens before it (a half-typed query still gets them)
       GraphQLSchema.cs      #     the schema read from an introspection answer (JsonDocument), never thrown on
       GraphQLIntrospection.cs # graphql-js 16's introspection query, the request built from a prepared one (its
-                            #     headers and auth, POST, JSON), its answer read with failures as sentences; and
-                            #     GraphQLSchemaCache, schemas by endpoint and environment, in memory
+                            #     headers and auth, POST, JSON) or a plain tab's (its headers as typed, M30), its
+                            #     answer read with failures as sentences; and GraphQLSchemaCache, schemas by
+                            #     endpoint and environment (a plain tab's by its URL alone), in memory
+      GraphQLRequestBody.cs #     the body a GraphQL request sends, one builder for collection and plain tabs alike
+                            #     (decision 142), and its reader, telling a GraphQL body from any other JSON
     Handoff/                #   the `inu open` pipe, the only channel between the front ends (decision 81):
       OpenMessage.cs        #     `open <id>\n`, answered `ok\n`; nothing else parses
       OpenEndpoint.cs       #     where it listens: `inu-<user>` on Windows, inu.sock in the history directory elsewhere
@@ -252,7 +255,12 @@ src/
       RequestTabViewModel.GraphQL.cs # a GraphQL request's query (decision 137): the schema it checks with, by its URL
                               # as written and its environment, fetched on request through the request's own headers,
                               # auth, proxy, and -k, off the UI thread and cancellable; the query checked off the UI
-                              # thread as typing pauses; completion at a caret, worked out off the UI thread
+                              # thread as typing pauses; completion at a caret, worked out off the UI thread; a
+                              # plain tab's schema by its URL, asked with its headers as typed (decision 142)
+      RequestTabViewModel.BodyKind.cs # a plain tab's body as text or GraphQL (decision 142): New tab's GraphQL choice,
+                              # switching that keeps both bodies (a GraphQL text body read into the editors off the UI
+                              # thread, the editors written back as the body they send), the Content-Type row it adds
+                              # and takes back, and the GraphQL body's Content-Length worked out as typing pauses
       HeaderRowViewModel.cs   # a header row; Host and Content-Length rows that follow the request
       ResponseViewModel.cs    # status, headers, timing; the body presented off the UI thread and loaded in slices;
                               # Pretty/Raw, Load full, Save to file (decisions 66, 68); owns the result or entry
@@ -330,6 +338,7 @@ tests/
                             #   pane over loopback (ResponsePaneTests), the request body editor (RequestBodyTests),
                             #   collections opened, browsed, and sent (CollectionTests), undefined variables marked
                             #   where they're written (UndefinedVariableTests), the GraphQL query editor (GraphQLTabTests),
+                            #   GraphQL tabs without a collection (PlainGraphQLTabTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests, ThemeTests (light,
                             #   dark, and the system's; the palette's contrast; decision 119)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
