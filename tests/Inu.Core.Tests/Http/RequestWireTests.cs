@@ -152,6 +152,33 @@ public sealed class RequestWireTests(ServerFixture fixture)
         Assert.Equal(["Api.Internal.Test"], resolver.Queries);
     }
 
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    [InlineData("DELETE")]
+    [InlineData("HEAD")]
+    [InlineData("OPTIONS")]
+    [InlineData("TRACE")]
+    [InlineData("CONNECT")]
+    [InlineData("PURGE")]
+    [InlineData("propfind")]
+    [InlineData("get")]
+    [InlineData("M-SEARCH")]
+    [InlineData("!#$%&'*+-.^_`|~")]
+    public async Task Every_method_the_window_lists_and_any_other_token_goes_out_exactly_as_written(string method)
+    {
+        // Decision 141: the method box lists RFC 9110's methods, and Custom… takes any token. Kestrel
+        // turns CONNECT and TRACE away before /echo, so a raw server records what arrived.
+        await using var server = RawServer.Responding(NoContent);
+
+        var result = await Send.Async(Send.Request(method, server.Url("/cache/柴?x=1"), ("Host", "x")));
+
+        Assert.True(result.Succeeded, result.ErrorMessage);
+        Assert.Equal($"{method} /cache/%E6%9F%B4?x=1 HTTP/1.1\r\nHost: x\r\n\r\n", server.SingleHead);
+    }
+
     [Fact]
     public async Task Header_values_are_sent_as_UTF8()
     {

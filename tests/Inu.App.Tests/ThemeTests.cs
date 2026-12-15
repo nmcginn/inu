@@ -185,7 +185,7 @@ public sealed class ThemeTests(ServerFixture fixture)
             }
 
             // The request line's method, a collection request's method, and the warning banner.
-            Assert.Equal(Colour("InuMethodGet", variant), ((ISolidColorBrush)window.Named<ComboBox>("MethodBox").Foreground!).Color);
+            Assert.Equal(Colour("InuMethodGet", variant), ForegroundOf(window.Named<MethodBox>("MethodBox").GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("methodChoice"))));
             window.Named<TabItem>("CollectionsTab").IsSelected = true;
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(Colour("InuMethodGet", variant), CollectionMethodColour(window, "GET "));
