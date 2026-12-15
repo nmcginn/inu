@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -247,7 +246,7 @@ public static class GraphQLIntrospection
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
         using var result = await engine.SendAsync(request, options with { DecodeContent = true }, cancellationToken).ConfigureAwait(false);
-        return Read(result, request.Url);
+        return Read(result, request.Url, cancellationToken);
     }
 
     /// <summary>
@@ -261,7 +260,7 @@ public static class GraphQLIntrospection
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
         using var result = await engine.SendAsync(request.ToRequestSpec(), options, cancellationToken).ConfigureAwait(false);
-        return Read(result, ShownUrl(request));
+        return Read(result, ShownUrl(request), cancellationToken);
     }
 
     /// <summary>The request's URL as INU shows it: an API key's or a token's value in the query left out (decisions 131, 133).</summary>
@@ -271,8 +270,12 @@ public static class GraphQLIntrospection
         return QueryRedaction.Redact(request.Url, request.SecretQueryParameters);
     }
 
-    /// <summary>The schema in <paramref name="result"/>, the answer to the introspection query sent to <paramref name="url"/>.</summary>
-    public static GraphQLIntrospectionResult Read(SendResult result, string url)
+    /// <summary>
+    /// The schema in <paramref name="result"/>, the answer to the introspection query sent to
+    /// <paramref name="url"/>. Cancelled while the answer is read or packed, it's cancelled: a
+    /// schema the user stopped waiting for isn't used or kept.
+    /// </summary>
+    public static GraphQLIntrospectionResult Read(SendResult result, string url, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (result.Outcome == SendOutcome.Cancelled)
@@ -315,8 +318,17 @@ public static class GraphQLIntrospection
         }
 
         // Packed here, on the thread that read the answer, so a tab never holds the answer itself.
-        using var answerBytes = response.Body.OpenRead();
-        return new(read.Schema, null, PackedAnswer: GraphQLSchemaStore.Pack(answerBytes));
+        try
+        {
+            using var answerBytes = response.Body.OpenRead();
+            var packed = GraphQLSchemaStore.Pack(answerBytes, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(read.Schema, null, PackedAnswer: packed);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new(null, null, Cancelled: true);
+        }
     }
 
     private static JsonDocument? ParseJson(MessageBody body)
@@ -394,18 +406,24 @@ public sealed record GraphQLCachedSchema(GraphQLSchema Schema, string Endpoint, 
 /// The schemas INU has, by endpoint and environment (decision 137): every tab for the same pair
 /// shares one, and fetching again replaces it. With a store (M33, decision 148), a fetched schema
 /// is also kept there, and one kept by an earlier run is read from it the first time a tab asks
-/// for its key, off the caller's thread, never at startup.
+/// for its key, off the caller's thread, never at startup. Writes to the store run one at a time,
+/// in the order they were asked for, so a forget can't be overtaken by the save before it.
 /// </summary>
 public sealed class GraphQLSchemaCache
 {
     private static readonly Task<string?> NothingToRead = Task.FromResult<string?>(null);
 
-    private readonly ConcurrentDictionary<GraphQLSchemaKey, GraphQLCachedSchema> _schemas = new();
-    private readonly ConcurrentDictionary<GraphQLSchemaKey, Task<string?>> _reads = new();
+    /// <summary>Guards everything below, so a read's result is checked and published in one step against a fetch or forget.</summary>
+    private readonly Lock _gate = new();
+    private readonly Dictionary<GraphQLSchemaKey, GraphQLCachedSchema> _schemas = [];
+    private readonly Dictionary<GraphQLSchemaKey, Task<string?>> _reads = [];
+
+    /// <summary>Counts each key's fetches and forgets, so a read of the store one overtook doesn't put back what it replaced.</summary>
+    private readonly Dictionary<GraphQLSchemaKey, long> _revisions = [];
     private readonly IGraphQLSchemaStore? _store;
 
-    /// <summary>Counts fetches and forgets, so a read of the store that one overtook doesn't put back what it replaced.</summary>
-    private long _changes;
+    /// <summary>The last write asked of the store; each new one starts after it.</summary>
+    private Task _writes = Task.CompletedTask;
 
     public GraphQLSchemaCache(IGraphQLSchemaStore? store = null)
     {
@@ -416,7 +434,13 @@ public sealed class GraphQLSchemaCache
     public bool KeepsSchemas => _store is not null;
 
     /// <summary>The schema in memory for <paramref name="key"/>. A lookup, cheap enough for the UI thread; one still in the store needs <see cref="ReadAsync"/> first.</summary>
-    public GraphQLCachedSchema? Get(GraphQLSchemaKey key) => _schemas.GetValueOrDefault(key);
+    public GraphQLCachedSchema? Get(GraphQLSchemaKey key)
+    {
+        lock (_gate)
+        {
+            return _schemas.GetValueOrDefault(key);
+        }
+    }
 
     /// <summary>
     /// Reads the schema kept for <paramref name="key"/> by an earlier run into memory, once per key
@@ -426,33 +450,76 @@ public sealed class GraphQLSchemaCache
     public Task<string?> ReadAsync(GraphQLSchemaKey key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (_store is null || _schemas.ContainsKey(key))
+        TaskCompletionSource<string?> read;
+        long revision;
+        lock (_gate)
         {
-            return NothingToRead;
+            if (_store is null || _schemas.ContainsKey(key))
+            {
+                return NothingToRead;
+            }
+
+            if (_reads.TryGetValue(key, out var reading))
+            {
+                return reading;
+            }
+
+            // Installed before the read starts, so however fast it ends, it finds itself here.
+            read = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _reads[key] = read.Task;
+            revision = _revisions.GetValueOrDefault(key);
         }
 
-        return _reads.GetOrAdd(key, k =>
-        {
-            // Counted before the read starts, so a forget that lands while it waits for the pool is seen.
-            var changes = Interlocked.Read(ref _changes);
-            return Task.Run(() => ReadFromStoreAsync(k, changes));
-        });
+        _ = Task.Run(() => ReadFromStoreAsync(key, revision, read));
+        return read.Task;
     }
 
-    private async Task<string?> ReadFromStoreAsync(GraphQLSchemaKey key, long changes)
+    private async Task ReadFromStoreAsync(GraphQLSchemaKey key, long revision, TaskCompletionSource<string?> read)
     {
-        var read = await _store!.GetAsync(key, CancellationToken.None).ConfigureAwait(false);
-        if (read.Schema is { } kept && Interlocked.Read(ref _changes) == changes)
+        GraphQLStoredSchemaRead found;
+        try
         {
-            _schemas.TryAdd(key, kept);
+            found = await _store!.GetAsync(key, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            // A bug, not an expected failure (those are values): the caller sees it.
+            lock (_gate)
+            {
+                Withdraw(key, read.Task);
+            }
+
+            read.SetException(e);
+            return;
         }
 
-        if (read.Note is not null)
+        string? note;
+        lock (_gate)
         {
-            _reads.TryRemove(key, out _);
+            // A fetch or forget of this key since the read began wins; another key's doesn't matter.
+            var current = _revisions.GetValueOrDefault(key) == revision;
+            if (current && found.Schema is { } kept)
+            {
+                _schemas.TryAdd(key, kept);
+            }
+
+            note = current ? found.Note : null;
+            if (note is not null)
+            {
+                Withdraw(key, read.Task);
+            }
         }
 
-        return read.Note;
+        read.SetResult(note);
+    }
+
+    /// <summary>Lets the next ask read the store again, unless a fetch or forget has put its own mark there since. Called holding the gate.</summary>
+    private void Withdraw(GraphQLSchemaKey key, Task<string?> read)
+    {
+        if (_reads.TryGetValue(key, out var there) && ReferenceEquals(there, read))
+        {
+            _reads.Remove(key);
+        }
     }
 
     /// <summary>Uses <paramref name="schema"/> for <paramref name="key"/> from now on, in memory only.</summary>
@@ -460,33 +527,70 @@ public sealed class GraphQLSchemaCache
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(schema);
-        Interlocked.Increment(ref _changes);
-        _schemas[key] = schema;
-        _reads[key] = NothingToRead;
+        lock (_gate)
+        {
+            _revisions[key] = _revisions.GetValueOrDefault(key) + 1;
+            _schemas[key] = schema;
+            _reads[key] = NothingToRead;
+        }
     }
 
     /// <summary>
     /// Uses <paramref name="schema"/> for <paramref name="key"/> from now on, at once, and keeps it
-    /// in the store with its packed answer, on the thread pool. Returns why it couldn't be kept, or <c>null</c>.
+    /// in the store with its packed answer, on the thread pool, after any write asked for before.
+    /// Returns why it couldn't be kept, or <c>null</c>.
     /// </summary>
     public Task<string?> KeepAsync(GraphQLSchemaKey key, GraphQLCachedSchema schema, ReadOnlyMemory<byte> packedAnswer, CancellationToken cancellationToken)
     {
         Set(key, schema);
         return _store is { } store && !packedAnswer.IsEmpty
-            ? Task.Run(() => store.SaveAsync(key, schema, packedAnswer, cancellationToken), CancellationToken.None)
+            ? Write(() => store.SaveAsync(key, schema, packedAnswer, cancellationToken))
             : NothingToRead;
     }
 
     /// <summary>
     /// Stops using the schema for <paramref name="key"/>, at once, and drops it from the store, on
-    /// the thread pool. Returns why the store couldn't drop it, or <c>null</c>.
+    /// the thread pool, after any write asked for before. Returns why the store couldn't drop it, or <c>null</c>.
     /// </summary>
     public Task<string?> ForgetAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(key);
-        Interlocked.Increment(ref _changes);
-        _schemas.TryRemove(key, out _);
-        _reads[key] = NothingToRead;
-        return _store is { } store ? Task.Run(() => store.ForgetAsync(key, cancellationToken), CancellationToken.None) : NothingToRead;
+        lock (_gate)
+        {
+            _revisions[key] = _revisions.GetValueOrDefault(key) + 1;
+            _schemas.Remove(key);
+            _reads[key] = NothingToRead;
+        }
+
+        return _store is { } store ? Write(() => store.ForgetAsync(key, cancellationToken)) : NothingToRead;
+    }
+
+    /// <summary>
+    /// Finishes when every write asked of the store so far has, so closing INU doesn't cut off a
+    /// schema it showed as fetched, or a forget. Each write is bounded by the database's busy timeout.
+    /// </summary>
+    public Task WhenWrittenAsync()
+    {
+        lock (_gate)
+        {
+            return _writes;
+        }
+    }
+
+    private Task<string?> Write(Func<Task<string?>> write)
+    {
+        lock (_gate)
+        {
+            var written = AfterAsync(_writes, write);
+            _writes = written;
+            return written;
+        }
+    }
+
+    private static async Task<string?> AfterAsync(Task before, Func<Task<string?>> write)
+    {
+        // The one before's outcome is its own caller's to see; this one only waits its turn.
+        await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        return await Task.Run(write).ConfigureAwait(false);
     }
 }

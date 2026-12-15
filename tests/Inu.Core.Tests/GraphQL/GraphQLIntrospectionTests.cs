@@ -273,6 +273,25 @@ public sealed class GraphQLIntrospectionTests : IAsyncLifetime
         Assert.Equal(expected, GraphQLIntrospection.Ago(TimeSpan.FromSeconds(seconds)));
 
     [Fact]
+    public async Task Cancelled_while_the_answer_is_packed_the_fetch_is_cancelled_and_nothing_is_kept()
+    {
+        var endpoint = new GraphQLFixtureServer(_server);
+        var request = GraphQLIntrospection.Request(Prepared(endpoint.Url));
+        using var sent = await Send.Engine().SendAsync(request.ToRequestSpec(), request.Options, TestContext.Current.CancellationToken);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var read = GraphQLIntrospection.Read(sent, endpoint.Url, cancelled.Token);
+
+        Assert.True(read.Cancelled);
+        Assert.Null(read.Schema);
+        Assert.Null(read.Error);
+        Assert.True(read.PackedAnswer.IsEmpty);
+        Assert.Throws<OperationCanceledException>(() => GraphQLSchemaStore.Pack(new MemoryStream(new byte[200_000]), cancelled.Token));
+        Assert.NotNull(GraphQLIntrospection.Read(sent, endpoint.Url, TestContext.Current.CancellationToken).Schema);
+    }
+
+    [Fact]
     public async Task A_fetched_schema_comes_with_the_servers_answer_packed_as_the_store_keeps_it()
     {
         var endpoint = new GraphQLFixtureServer(_server);

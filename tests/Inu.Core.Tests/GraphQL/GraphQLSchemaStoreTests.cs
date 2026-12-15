@@ -161,7 +161,7 @@ public sealed class GraphQLSchemaStoreTests
                 await ExecuteAsync(store, "UPDATE graphql_schemas SET answer = $a" + Where, [.. key, ("$a", packed[..(packed.Length / 2)])]);
                 break;
             case "not-a-schema":
-                await ExecuteAsync(store, "UPDATE graphql_schemas SET answer = $a" + Where, [.. key, ("$a", GraphQLSchemaStore.Pack(new MemoryStream("""{"errors":[{"message":"no"}]}"""u8.ToArray())))]);
+                await ExecuteAsync(store, "UPDATE graphql_schemas SET answer = $a" + Where, [.. key, ("$a", GraphQLSchemaStore.Pack(new MemoryStream("""{"errors":[{"message":"no"}]}"""u8.ToArray()), Token))]);
                 break;
             case "text-answer":
                 await ExecuteAsync(store, "UPDATE graphql_schemas SET answer = 'hello'" + Where, key);
@@ -213,6 +213,68 @@ public sealed class GraphQLSchemaStoreTests
     }
 
     [Fact]
+    public async Task Recovering_a_damaged_row_never_drops_a_schema_kept_under_its_key_since_it_was_read()
+    {
+        var store = new GraphQLSchemaStore(Options());
+        var (cached, packed) = Answer();
+        Assert.Null(await store.SaveAsync(Local, cached, packed, Token));
+        await ExecuteAsync(store, "UPDATE graphql_schemas SET answer = randomblob(64)");
+
+        // The damaged row is read; then, before it's dropped, a fetch keeps a good one under the same key.
+        var (damaged, note) = await store.ReadRowAsync(Local, Token);
+        Assert.Null(note);
+        var fresh = cached with { FetchedAt = FetchedAt.AddMinutes(5) };
+        Assert.Null(await store.SaveAsync(Local, fresh, packed, Token));
+        Assert.Null(await store.ForgetIfUnchangedAsync(damaged!, Token));
+
+        Assert.Equal(FetchedAt.AddMinutes(5), (await store.GetAsync(Local, Token)).Schema!.FetchedAt);
+
+        // Unchanged, it goes.
+        await ExecuteAsync(store, "UPDATE graphql_schemas SET answer = randomblob(64)");
+        var (again, _) = await store.ReadRowAsync(Local, Token);
+        Assert.Null(await store.ForgetIfUnchangedAsync(again!, Token));
+        Assert.Equal(0, await RowsAsync(store));
+    }
+
+    [Fact]
+    public async Task A_replacement_too_large_to_keep_drops_the_one_kept_before_it()
+    {
+        var (small, smallPacked) = Answer(types: 2);
+        var (large, largePacked) = Answer(types: 400);
+        var store = new GraphQLSchemaStore(Options(), maxStoredBytes: largePacked.Length - 1);
+        Assert.Null(await store.SaveAsync(Local, small, smallPacked, Token));
+        Assert.Null(await store.SaveAsync(Staging, small, smallPacked, Token));
+
+        var refused = await store.SaveAsync(Local, large, largePacked, Token);
+
+        Assert.StartsWith("INU keeps schemas up to ", refused, StringComparison.Ordinal);
+        // After a restart the tab mustn't find the older schema it had replaced.
+        Assert.Equal(new GraphQLStoredSchemaRead(null, null), await store.GetAsync(Local, Token));
+        Assert.NotNull((await store.GetAsync(Staging, Token)).Schema);
+    }
+
+    [Fact]
+    public async Task Once_one_schema_is_dropped_for_the_cap_every_older_one_is_too()
+    {
+        // Newest to oldest, 6,000, 5,000, and 1,000 bytes against a 10,000-byte cap: the 1,000-byte
+        // one would fit once the 5,000 went, but it's older, so it goes as well.
+        var (cached, _) = Answer();
+        var store = new GraphQLSchemaStore(Options(), maxStoredBytes: 10_000);
+        var oldest = GraphQLSchemaKey.Unscoped("http://127.0.0.1:4000/oldest");
+        var middle = GraphQLSchemaKey.Unscoped("http://127.0.0.1:4000/middle");
+        var newest = GraphQLSchemaKey.Unscoped("http://127.0.0.1:4000/newest");
+        Assert.Null(await store.SaveAsync(oldest, cached with { FetchedAt = FetchedAt }, new byte[1_000], Token));
+        Assert.Null(await store.SaveAsync(middle, cached with { FetchedAt = FetchedAt.AddHours(1) }, new byte[5_000], Token));
+        Assert.Equal(2, await RowsAsync(store));
+
+        Assert.Null(await store.SaveAsync(newest, cached with { FetchedAt = FetchedAt.AddHours(2) }, new byte[6_000], Token));
+
+        Assert.Equal(1, await RowsAsync(store));
+        var (kept, _) = await store.ReadRowAsync(newest, Token);
+        Assert.NotNull(kept);
+    }
+
+    [Fact]
     public async Task A_schema_larger_than_the_cap_alone_isnt_kept_says_so_and_drops_nothing()
     {
         var (small, smallPacked) = Answer(types: 2);
@@ -232,7 +294,7 @@ public sealed class GraphQLSchemaStoreTests
     public async Task A_schema_the_GitHub_public_schemas_size_packs_about_tenfold_and_reads_back_whole()
     {
         var answer = GeneratedIntrospection.Answer(1_000);
-        var packed = GraphQLSchemaStore.Pack(new MemoryStream(answer));
+        var packed = GraphQLSchemaStore.Pack(new MemoryStream(answer), Token);
         var schema = GraphQLSchemaStore.Unpack(packed).Schema!;
         var store = new GraphQLSchemaStore(Options());
 
@@ -306,6 +368,11 @@ public sealed class GraphQLSchemaStoreTests
         public async Task<GraphQLStoredSchemaRead> GetAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
         {
             Calls.Enqueue($"get {key.Endpoint}");
+            if (NoteAtOnce is { } note)
+            {
+                return new GraphQLStoredSchemaRead(null, note);
+            }
+
             var read = await inner.GetAsync(key, cancellationToken);
             if (HoldReads is { } hold)
             {
@@ -315,16 +382,107 @@ public sealed class GraphQLSchemaStoreTests
             return read;
         }
 
-        public Task<string?> SaveAsync(GraphQLSchemaKey key, GraphQLCachedSchema schema, ReadOnlyMemory<byte> packedAnswer, CancellationToken cancellationToken)
+        /// <summary>Held saves wait for this before writing; a forget doesn't.</summary>
+        public TaskCompletionSource? HoldSaves { get; set; }
+
+        /// <summary>Every read comes back with this note at once, without touching the store.</summary>
+        public string? NoteAtOnce { get; init; }
+
+        public async Task<string?> SaveAsync(GraphQLSchemaKey key, GraphQLCachedSchema schema, ReadOnlyMemory<byte> packedAnswer, CancellationToken cancellationToken)
         {
             Calls.Enqueue($"save {key.Endpoint}");
-            return inner.SaveAsync(key, schema, packedAnswer, cancellationToken);
+            if (HoldSaves is { } hold)
+            {
+                await hold.Task;
+            }
+
+            var saved = await inner.SaveAsync(key, schema, packedAnswer, cancellationToken);
+            Calls.Enqueue($"saved {key.Endpoint}");
+            return saved;
         }
 
-        public Task<string?> ForgetAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
+        public async Task<string?> ForgetAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
         {
             Calls.Enqueue($"forget {key.Endpoint}");
-            return inner.ForgetAsync(key, cancellationToken);
+            var forgot = await inner.ForgetAsync(key, cancellationToken);
+            Calls.Enqueue($"forgot {key.Endpoint}");
+            return forgot;
+        }
+    }
+
+    [Fact]
+    public async Task A_fetch_of_another_key_while_a_kept_schema_is_read_doesnt_lose_it()
+    {
+        var options = Options();
+        var (old, packed) = Answer();
+        Assert.Null(await new GraphQLSchemaStore(options).SaveAsync(Plain, old, packed, Token));
+        var store = new CountingStore(new GraphQLSchemaStore(options)) { HoldReads = new TaskCompletionSource() };
+        var cache = new GraphQLSchemaCache(store);
+
+        var reading = cache.ReadAsync(Plain);
+        var (other, otherPacked) = Answer(at: FetchedAt.AddDays(1));
+        Assert.Null(await cache.KeepAsync(Local, other, otherPacked, Token));
+        Assert.Null(await cache.ForgetAsync(Staging, Token));
+        store.HoldReads.SetResult();
+
+        Assert.Null(await reading);
+        Assert.Equal(FetchedAt, cache.Get(Plain)!.FetchedAt);
+        Assert.Same(other, cache.Get(Local));
+    }
+
+    [Fact]
+    public async Task A_forget_asked_for_after_a_save_reaches_the_store_after_it()
+    {
+        var options = Options();
+        var store = new CountingStore(new GraphQLSchemaStore(options)) { HoldSaves = new TaskCompletionSource() };
+        var cache = new GraphQLSchemaCache(store);
+        var (cached, packed) = Answer();
+
+        // The save is held; the forget, asked for after it, would otherwise finish first.
+        var saving = cache.KeepAsync(Plain, cached, packed, Token);
+        var forgetting = cache.ForgetAsync(Plain, Token);
+        var written = cache.WhenWrittenAsync();
+        await Task.Delay(100, Token);
+        Assert.False(forgetting.IsCompleted);
+        Assert.False(written.IsCompleted);
+        store.HoldSaves.SetResult();
+
+        Assert.Null(await saving);
+        Assert.Null(await forgetting);
+        await written;
+        Assert.Equal(["save " + Plain.Endpoint, "saved " + Plain.Endpoint, "forget " + Plain.Endpoint, "forgot " + Plain.Endpoint], store.Calls);
+        Assert.Null((await new GraphQLSchemaStore(options).GetAsync(Plain, Token)).Schema);
+        Assert.Null(cache.Get(Plain));
+    }
+
+    [Fact]
+    public async Task Two_fetches_of_one_key_are_kept_in_the_order_they_were_fetched()
+    {
+        var options = Options();
+        var store = new CountingStore(new GraphQLSchemaStore(options)) { HoldSaves = new TaskCompletionSource() };
+        var cache = new GraphQLSchemaCache(store);
+        var (first, packed) = Answer(at: FetchedAt);
+        var second = first with { FetchedAt = FetchedAt.AddHours(1) };
+
+        var keeping = Task.WhenAll(cache.KeepAsync(Plain, first, packed, Token), cache.KeepAsync(Plain, second, packed, Token));
+        store.HoldSaves.SetResult();
+        await keeping;
+
+        Assert.Same(second, cache.Get(Plain));
+        Assert.Equal(FetchedAt.AddHours(1), (await new GraphQLSchemaStore(options).GetAsync(Plain, Token)).Schema!.FetchedAt);
+    }
+
+    [Fact]
+    public async Task A_failed_read_is_asked_again_however_fast_it_fails()
+    {
+        // A read that fails at once could once finish before it was recorded, and stay recorded as done.
+        for (var i = 0; i < 200; i++)
+        {
+            var store = new CountingStore(new GraphQLSchemaStore(Options())) { NoteAtOnce = "the store is locked" };
+            var cache = new GraphQLSchemaCache(store);
+            Assert.Equal("the store is locked", await cache.ReadAsync(Plain));
+            Assert.Equal("the store is locked", await cache.ReadAsync(Plain));
+            Assert.Equal(2, store.Calls.Count);
         }
     }
 

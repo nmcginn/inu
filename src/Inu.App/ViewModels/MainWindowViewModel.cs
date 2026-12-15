@@ -1099,6 +1099,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         await History.DisposeAsync().ConfigureAwait(false);
         await Collections.DisposeAsync().ConfigureAwait(false);
 
+        // A schema the window showed as fetched, or a forget, still reaches the database (decision 148).
+        if (_schemas is { } schemas)
+        {
+            await schemas.WhenWrittenAsync().ConfigureAwait(false);
+        }
+
         // Stop listening, so the next INU can (on macOS and Linux this deletes the socket file).
         await _stopListening.CancelAsync().ConfigureAwait(false);
         if (_listening is not null)

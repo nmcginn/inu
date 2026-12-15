@@ -215,6 +215,9 @@ public sealed class GraphQLKeptSchemaTests(ServerFixture fixture)
 
         public string? SaveFailure { get; init; }
 
+        /// <summary>Held saves wait for this before writing.</summary>
+        public TaskCompletionSource? HoldSaves { get; init; }
+
         public Task<GraphQLStoredSchemaRead> GetAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
         {
             Calls.Enqueue("get " + key.Endpoint);
@@ -224,7 +227,17 @@ public sealed class GraphQLKeptSchemaTests(ServerFixture fixture)
         public Task<string?> SaveAsync(GraphQLSchemaKey key, GraphQLCachedSchema schema, ReadOnlyMemory<byte> packedAnswer, CancellationToken cancellationToken)
         {
             Calls.Enqueue("save " + key.Endpoint);
-            return SaveFailure is { } failure ? Task.FromResult<string?>(failure) : inner.SaveAsync(key, schema, packedAnswer, cancellationToken);
+            return SaveFailure is { } failure ? Task.FromResult<string?>(failure) : HeldAsync();
+
+            async Task<string?> HeldAsync()
+            {
+                if (HoldSaves is { } hold)
+                {
+                    await hold.Task;
+                }
+
+                return await inner.SaveAsync(key, schema, packedAnswer, cancellationToken);
+            }
         }
 
         public Task<string?> ForgetAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
@@ -269,6 +282,57 @@ public sealed class GraphQLKeptSchemaTests(ServerFixture fixture)
         await SchemaShownAsync(tab);
         Assert.Contains("get {{baseUrl}}/" + endpoint.Path[(endpoint.Path.LastIndexOf('/') + 1)..], store.Calls);
         Assert.All(store.Calls, c => Assert.StartsWith("get ", c, StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_INU_waits_for_a_fetched_schema_to_be_kept()
+    {
+        var endpoint = new GraphQLFixtureServer(fixture.Server);
+        var services = Services();
+        var store = new CountingStore(new GraphQLSchemaStore(services.History!)) { HoldSaves = new TaskCompletionSource() };
+        var vm = await StartedAsync(services with { GraphQLSchemas = store });
+        var tab = PlainTab(vm, endpoint.Url);
+        await tab.FetchSchemaCommand.ExecuteAsync(null);
+        Assert.NotNull(tab.QuerySchema);
+
+        var closing = vm.DisposeAsync().AsTask();
+        await Task.Delay(200, Token);
+        Assert.False(closing.IsCompleted);
+        store.HoldSaves.SetResult();
+        await closing;
+
+        Assert.NotNull((await new GraphQLSchemaStore(services.History!).GetAsync(GraphQLSchemaKey.Unscoped(endpoint.Url), Token)).Schema);
+    }
+
+    [AvaloniaFact]
+    public async Task A_note_about_one_endpoints_schema_goes_when_the_tab_sends_elsewhere()
+    {
+        var endpoint = new GraphQLFixtureServer(fixture.Server);
+        var services = Services();
+        var store = new GraphQLSchemaStore(services.History!);
+        var packed = GraphQLSchemaStore.Pack(new MemoryStream(GeneratedIntrospection.Answer(3)), Token);
+        using var json = System.Text.Json.JsonDocument.Parse(GeneratedIntrospection.Answer(3));
+        var schema = GraphQLSchema.FromIntrospection(json.RootElement).Schema!;
+        Assert.Null(await store.SaveAsync(GraphQLSchemaKey.Unscoped(endpoint.Url), new GraphQLCachedSchema(schema, endpoint.Url, DateTimeOffset.UtcNow), packed, Token));
+        Assert.Null(await store.SaveAsync(GraphQLSchemaKey.Unscoped(endpoint.Url + "/v2"), new GraphQLCachedSchema(schema, endpoint.Url + "/v2", DateTimeOffset.UtcNow), packed, Token));
+        await using (var connection = new SqliteConnection($"Data Source={store.DatabasePath};Pooling=False"))
+        {
+            await connection.OpenAsync(Token);
+            await using var cut = connection.CreateCommand();
+            cut.CommandText = "UPDATE graphql_schemas SET answer = x'00' WHERE endpoint = $e";
+            cut.Parameters.AddWithValue("$e", endpoint.Url);
+            await cut.ExecuteNonQueryAsync(Token);
+        }
+
+        await using var vm = await StartedAsync(services);
+        var tab = PlainTab(vm, endpoint.Url);
+        await WaitUntilAsync(() => tab.SchemaMessage is not null, because: "the note");
+        Assert.StartsWith("The schema INU kept for this endpoint couldn't be read", tab.SchemaMessage, StringComparison.Ordinal);
+
+        tab.Url = endpoint.Url + "/v2";
+        Assert.Null(tab.SchemaMessage);
+        await SchemaShownAsync(tab);
+        Assert.Null(tab.SchemaMessage);
     }
 
     [AvaloniaFact]

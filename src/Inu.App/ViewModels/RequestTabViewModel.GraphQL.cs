@@ -88,6 +88,12 @@ public sealed partial class RequestTabViewModel
             return;
         }
 
+        // A note or failure was about the last endpoint and environment, not this one.
+        if (_schemaKey is not null && key != _schemaKey && !IsFetchingSchema)
+        {
+            SchemaMessage = null;
+        }
+
         _schemaKey = key;
         var cached = _host.Schemas.Get(key);
         ShowSchema(cached);

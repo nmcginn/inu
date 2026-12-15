@@ -99,13 +99,20 @@ public sealed class GraphQLSchemaStore : IGraphQLSchemaStore
     /// An introspection answer as it is kept: its bytes as received, through zlib. Done while the
     /// answer is read, off the UI thread, so only the packed bytes wait for the store.
     /// </summary>
-    public static byte[] Pack(Stream answer)
+    public static byte[] Pack(Stream answer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(answer);
         using var packed = new MemoryStream();
         using (var zlib = new ZLibStream(packed, CompressionLevel.Optimal, leaveOpen: true))
         {
-            answer.CopyTo(zlib);
+            // In chunks, so Cancel stops a large answer's packing rather than waiting it out.
+            var buffer = new byte[81_920];
+            int read;
+            while ((read = answer.Read(buffer)) > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                zlib.Write(buffer, 0, read);
+            }
         }
 
         return packed.ToArray();
@@ -114,56 +121,98 @@ public sealed class GraphQLSchemaStore : IGraphQLSchemaStore
     public async Task<GraphQLStoredSchemaRead> GetAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(key);
-        string? shownUrl;
-        long fetchedAtMs;
-        long format;
-        byte[]? answer;
-        try
+        var row = await ReadRowAsync(key, cancellationToken).ConfigureAwait(false);
+        if (row.Note is not null || row.Row is not { } kept)
         {
-            await using var connection = await _history.OpenForReadAsync(cancellationToken).ConfigureAwait(false);
-            if (connection is null || !await HasTableAsync(connection, cancellationToken).ConfigureAwait(false))
-            {
-                return new GraphQLStoredSchemaRead(null, null);
-            }
-
-            await using var select = connection.CreateCommand();
-            select.CommandText = "SELECT shown_url, fetched_at_ms, format, answer FROM graphql_schemas WHERE endpoint = $endpoint AND environment = $environment";
-            AddKey(select, key);
-            await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                return new GraphQLStoredSchemaRead(null, null);
-            }
-
-            // Read as whatever each cell holds, so a damaged row is told apart from a store that fails.
-            shownUrl = reader.GetValue(0) as string;
-            fetchedAtMs = reader.GetValue(1) is long ms ? ms : long.MinValue;
-            format = reader.GetValue(2) is long f ? f : 0;
-            answer = reader.GetValue(3) as byte[];
-        }
-        catch (Exception e) when (HistoryStore.IsStoreFailure(e))
-        {
-            return new GraphQLStoredSchemaRead(null, $"INU couldn't read the schemas it keeps in '{DatabasePath}': {_history.Describe(e)}");
+            return new GraphQLStoredSchemaRead(null, row.Note);
         }
 
+        // Read as whatever each cell holds, so a damaged row is told apart from a store that fails.
+        var format = kept.Format is long f ? f : 0;
         if (format > Format)
         {
-            return new GraphQLStoredSchemaRead(null, await ForgottenAsync(key, "it was kept by a newer version of INU", cancellationToken).ConfigureAwait(false));
+            return new GraphQLStoredSchemaRead(null, await ForgottenAsync(kept, "it was kept by a newer version of INU", cancellationToken).ConfigureAwait(false));
         }
 
-        var fetchedInRange = fetchedAtMs >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds() && fetchedAtMs <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-        if (format != Format || shownUrl is null || answer is null || !fetchedInRange)
+        var fetchedInRange = kept.FetchedAtMs is long ms && ms >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds() && ms <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+        if (format != Format || kept.ShownUrl is not string shownUrl || kept.Answer is not byte[] answer || !fetchedInRange)
         {
-            return new GraphQLStoredSchemaRead(null, await ForgottenAsync(key, "it's damaged", cancellationToken).ConfigureAwait(false));
+            return new GraphQLStoredSchemaRead(null, await ForgottenAsync(kept, "it's damaged", cancellationToken).ConfigureAwait(false));
         }
 
         var read = Unpack(answer);
         if (read.Schema is not { } schema)
         {
-            return new GraphQLStoredSchemaRead(null, await ForgottenAsync(key, read.Error!, cancellationToken).ConfigureAwait(false));
+            return new GraphQLStoredSchemaRead(null, await ForgottenAsync(kept, read.Error!, cancellationToken).ConfigureAwait(false));
         }
 
-        return new GraphQLStoredSchemaRead(new GraphQLCachedSchema(schema, shownUrl, DateTimeOffset.FromUnixTimeMilliseconds(fetchedAtMs)), null);
+        return new GraphQLStoredSchemaRead(new GraphQLCachedSchema(schema, shownUrl, DateTimeOffset.FromUnixTimeMilliseconds((long)kept.FetchedAtMs!)), null);
+    }
+
+    /// <summary>
+    /// A kept row as its cells hold it, whatever their types, with its id: enough to tell it from a
+    /// row saved under the same key after it was read.
+    /// </summary>
+    internal sealed record KeptRow(GraphQLSchemaKey Key, long Id, object? ShownUrl, object? FetchedAtMs, object? Format, object? Answer);
+
+    /// <summary>The row kept under <paramref name="key"/>, none, or a note when the store can't be read.</summary>
+    internal async Task<(KeptRow? Row, string? Note)> ReadRowAsync(GraphQLSchemaKey key, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var connection = await _history.OpenForReadAsync(cancellationToken).ConfigureAwait(false);
+            if (connection is null || !await HasTableAsync(connection, cancellationToken).ConfigureAwait(false))
+            {
+                return (null, null);
+            }
+
+            await using var select = connection.CreateCommand();
+            select.CommandText = "SELECT id, shown_url, fetched_at_ms, format, answer FROM graphql_schemas WHERE endpoint = $endpoint AND environment = $environment";
+            AddKey(select, key);
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return (null, null);
+            }
+
+            object? Cell(int i) => reader.IsDBNull(i) ? null : reader.GetValue(i);
+            return (new KeptRow(key, reader.GetInt64(0), Cell(1), Cell(2), Cell(3), Cell(4)), null);
+        }
+        catch (Exception e) when (HistoryStore.IsStoreFailure(e))
+        {
+            return (null, $"INU couldn't read the schemas it keeps in '{DatabasePath}': {_history.Describe(e)}");
+        }
+    }
+
+    /// <summary>
+    /// Drops <paramref name="row"/> only if it is still as it was read: a schema fetched and kept
+    /// under the same key meanwhile is a new row's worth of cells, and stays.
+    /// </summary>
+    internal async Task<string?> ForgetIfUnchangedAsync(KeptRow row, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var connection = await _history.OpenForReadAsync(cancellationToken).ConfigureAwait(false);
+            if (connection is null || !await HasTableAsync(connection, cancellationToken).ConfigureAwait(false))
+            {
+                return null;
+            }
+
+            await using var delete = connection.CreateCommand();
+            delete.CommandText =
+                "DELETE FROM graphql_schemas WHERE id = $id AND shown_url IS $shown AND fetched_at_ms IS $fetched AND format IS $format AND answer IS $answer";
+            delete.Parameters.AddWithValue("$id", row.Id);
+            delete.Parameters.AddWithValue("$shown", row.ShownUrl ?? DBNull.Value);
+            delete.Parameters.AddWithValue("$fetched", row.FetchedAtMs ?? DBNull.Value);
+            delete.Parameters.AddWithValue("$format", row.Format ?? DBNull.Value);
+            delete.Parameters.AddWithValue("$answer", row.Answer ?? DBNull.Value);
+            await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception e) when (HistoryStore.IsStoreFailure(e))
+        {
+            return $"INU couldn't forget the schema it keeps in '{DatabasePath}', so it will be back after INU restarts: {_history.Describe(e)}";
+        }
     }
 
     public async Task<string?> SaveAsync(GraphQLSchemaKey key, GraphQLCachedSchema schema, ReadOnlyMemory<byte> packedAnswer, CancellationToken cancellationToken)
@@ -172,7 +221,11 @@ public sealed class GraphQLSchemaStore : IGraphQLSchemaStore
         ArgumentNullException.ThrowIfNull(schema);
         if (packedAnswer.Length > MaxStoredBytes)
         {
-            return $"INU keeps schemas up to {Size(MaxStoredBytes)} in all, and this one is {Size(packedAnswer.Length)} packed, so it isn't kept after INU closes. Fetch schema asks for it again then.";
+            // One kept before for this key is older than what the tab now shows: it mustn't come back after a restart.
+            var refused = $"INU keeps schemas up to {Size(MaxStoredBytes)} in all, and this one is {Size(packedAnswer.Length)} packed, so it isn't kept after INU closes. Fetch schema asks for it again then.";
+            return await ForgetAsync(key, cancellationToken).ConfigureAwait(false) is { } stale
+                ? $"{refused} The schema kept before it is still there, though: {stale}"
+                : refused;
         }
 
         try
@@ -262,11 +315,15 @@ public sealed class GraphQLSchemaStore : IGraphQLSchemaStore
             }
         }
 
+        // Newest first, the one just kept ahead of all: once one doesn't fit, it and every older one go,
+        // so a small old schema never outstays a larger newer one.
         long total = 0;
+        var dropping = false;
         foreach (var (id, bytes) in rows)
         {
             total += bytes;
-            if (total <= MaxStoredBytes || id == kept)
+            dropping |= total > MaxStoredBytes && id != kept;
+            if (!dropping)
             {
                 continue;
             }
@@ -274,14 +331,13 @@ public sealed class GraphQLSchemaStore : IGraphQLSchemaStore
             await using var delete = Command(connection, transaction, "DELETE FROM graphql_schemas WHERE id = $id");
             delete.Parameters.AddWithValue("$id", id);
             await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            total -= bytes;
         }
     }
 
     /// <summary>Forgets a kept schema that can't be read, and says so: a sentence for the tab, whether or not the row could be dropped.</summary>
-    private async Task<string> ForgottenAsync(GraphQLSchemaKey key, string why, CancellationToken cancellationToken)
+    private async Task<string> ForgottenAsync(KeptRow row, string why, CancellationToken cancellationToken)
     {
-        var dropped = await ForgetAsync(key, cancellationToken).ConfigureAwait(false);
+        var dropped = await ForgetIfUnchangedAsync(row, cancellationToken).ConfigureAwait(false);
         var note = $"The schema INU kept for this endpoint couldn't be read, because {why}, so INU forgot it. Fetch schema asks for it again.";
         return dropped is null ? note : $"{note} ({dropped})";
     }
