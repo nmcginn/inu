@@ -86,6 +86,10 @@ public sealed class PlainGraphQLTabTests(ServerFixture fixture)
         Assert.Equal(["Text", "GraphQL"], graphql.BodyKinds.Select(k => k.Label));
         Assert.Equal(CollectionBodyKind.GraphQL, graphql.SelectedBodyKind?.Kind);
         Assert.True(graphql.StartsInQuery);
+        Assert.Equal("New GraphQL request", graphql.Title);
+        graphql.Url = "http://api.test/graphql";
+        Assert.Equal("POST api.test/graphql", graphql.Title);
+        graphql.Url = "";
         // curl's visible defaults, then the Content-Type a collection's GraphQL request sends, as rows.
         Assert.Equal(["Host", "User-Agent", "Accept", "Content-Length", "Content-Type"], HeaderNames(graphql));
         Assert.Equal("application/json", graphql.Headers[^1].Value);
@@ -100,6 +104,7 @@ public sealed class PlainGraphQLTabTests(ServerFixture fixture)
         Assert.False(http.ShowsGraphQLBody);
         Assert.Equal(CollectionBodyKind.Text, http.SelectedBodyKind?.Kind);
         Assert.Equal(["Host", "User-Agent", "Accept", "Content-Length"], HeaderNames(http));
+        Assert.Equal("New request", http.Title);
     }
 
     [AvaloniaFact]

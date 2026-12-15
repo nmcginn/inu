@@ -358,7 +358,7 @@ public sealed partial class RequestTabViewModel : ObservableObject
 
             if (string.IsNullOrWhiteSpace(Url))
             {
-                return "New request";
+                return SendsGraphQL ? "New GraphQL request" : "New request";
             }
 
             var shown = Url.Contains("://", StringComparison.Ordinal) ? Url[(Url.IndexOf("://", StringComparison.Ordinal) + 3)..] : Url;

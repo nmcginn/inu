@@ -94,6 +94,7 @@ public sealed partial class RequestTabViewModel
 
     partial void OnSelectedBodyKindChanged(BodyKindOption? oldValue, BodyKindOption? newValue)
     {
+        OnPropertyChanged(nameof(Title));
         if (!_followsBodyKind || IsCollectionRequest || newValue is null || oldValue?.Kind == newValue.Kind)
         {
             return;
