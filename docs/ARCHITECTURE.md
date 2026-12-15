@@ -63,7 +63,8 @@ src/
                             #   files read by offset, and temporary files gone when closed or the process ends (decision 70);
                             #   a folder's files listed with their size and last-write time (FileStamp, decision 96)
     Settings/               #   SettingsStore: a `settings` table in the history database, one JSON value per row
-                            #   (decisions 100, 109): keep-full-bodies, open collections, the proxy mode and address,
+                            #   (decisions 100, 109), the GUI writing only the rows changed since it read them
+                            #   (SettingsBaseline, decision 151): keep-full-bodies, open collections, the proxy mode and address,
                             #   the GUI's theme (ThemePreference: system, light, dark; decision 119); each collection's
                             #   chosen environment, INU's global variables, and secrets' values (decision 127); the
                             #   OAuth 2.0 profiles `inu send --oauth2-profile` uses (decision 132);

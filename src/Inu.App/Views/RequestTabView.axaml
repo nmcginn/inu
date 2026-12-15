@@ -84,65 +84,65 @@
       <TabItem Header="Headers" FontSize="14">
         <DockPanel>
           <Button DockPanel.Dock="Bottom" Content="Add header" Command="{Binding AddHeaderCommand}" Margin="{DynamicResource InuAboveM}" />
-          <!-- Decision 105: on a collection's request, what INU, the collection, and its folders add,
-               read-only above the request's own rows. Nothing is sent that isn't shown. -->
-          <StackPanel DockPanel.Dock="Top" IsVisible="{Binding IsCollectionRequest}" Margin="{DynamicResource InuBelowS}">
-            <Expander x:Name="InheritedExpander" HorizontalAlignment="Stretch" Padding="{DynamicResource InuExpanderPadding}"
-                      ToolTip.Tip="Added by INU, the collection, and its folders. Read-only here: a header of the request's own with the same name replaces one.">
-              <Expander.Header>
-                <TextBlock x:Name="InheritedSummary" Text="{Binding InheritedSummary}" TextTrimming="CharacterEllipsis" FontSize="13" />
-              </Expander.Header>
-            <ItemsControl x:Name="InheritedRows" ItemsSource="{Binding InheritedHeaders}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="core:InheritedHeader">
-                  <Grid ColumnDefinitions="2*,3*,*" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}" Opacity="0.65">
-                    <views:MarkedTextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
-                                           TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}"
-                                           views:ReferenceMarks.IsMarked="{Binding !NotSent}" />
-                    <views:MarkedTextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
-                                           TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}"
-                                           views:ReferenceMarks.IsMarked="{Binding !NotSent}" />
-                    <TextBlock Grid.Column="2" Text="{Binding From}" FontSize="12" TextTrimming="CharacterEllipsis"
-                               ToolTip.Tip="{Binding Converter={x:Static views:InheritedHintConverter.Instance}}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            </Expander>
-            <TextBlock Text="The request's own headers, saved in its file:" FontSize="12" Opacity="0.65" Margin="{DynamicResource InuAboveM}" />
-          </StackPanel>
-          <!-- Virtualised: only the rows in view are built, so a request with many headers
-               opens as fast as one with a few. -->
-          <ItemsControl x:Name="HeaderRows">
-              <ItemsControl.Template>
-                <ControlTemplate>
-                  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                    <ItemsPresenter />
-                  </ScrollViewer>
-                </ControlTemplate>
-              </ItemsControl.Template>
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <VirtualizingStackPanel />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:HeaderRowViewModel">
-                  <Grid ColumnDefinitions="Auto,2*,3*,32,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
-                    <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this header" MinWidth="0" />
-                    <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}"
-                             views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
-                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="{Binding Placeholder}" FontFamily="{StaticResource MonoFont}"
-                             views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
-                    <TextBlock Grid.Column="3" Text="auto" VerticalAlignment="Center" Opacity="0.6" FontSize="12"
-                               IsVisible="{Binding IsAuto}" ToolTip.Tip="{Binding AutoHint}" />
-                    <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this header"
-                            Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveHeaderCommand}"
-                            CommandParameter="{Binding}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+          <!-- One scroll region for what's inherited and the request's own rows, above Add header. With
+               the inherited rows open, a short pane, or a taller font (Windows'), it scrolls; stacked
+               without one, a pane too short for both drew them over Add header, out of reach. -->
+          <ScrollViewer x:Name="HeadersScroll" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <!-- Decision 105: on a collection's request, what INU, the collection, and its folders add,
+                   read-only above the request's own rows. Nothing is sent that isn't shown. -->
+              <StackPanel IsVisible="{Binding IsCollectionRequest}" Margin="{DynamicResource InuBelowS}">
+                <Expander x:Name="InheritedExpander" HorizontalAlignment="Stretch" Padding="{DynamicResource InuExpanderPadding}"
+                          ToolTip.Tip="Added by INU, the collection, and its folders. Read-only here: a header of the request's own with the same name replaces one.">
+                  <Expander.Header>
+                    <TextBlock x:Name="InheritedSummary" Text="{Binding InheritedSummary}" TextTrimming="CharacterEllipsis" FontSize="13" />
+                  </Expander.Header>
+                  <ItemsControl x:Name="InheritedRows" ItemsSource="{Binding InheritedHeaders}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="core:InheritedHeader">
+                        <Grid ColumnDefinitions="2*,3*,*" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}" Opacity="0.65">
+                          <views:MarkedTextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
+                                                 TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}"
+                                                 views:ReferenceMarks.IsMarked="{Binding !NotSent}" />
+                          <views:MarkedTextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"
+                                                 TextDecorations="{Binding NotSent, Converter={x:Static views:StrikeConverter.Instance}}"
+                                                 views:ReferenceMarks.IsMarked="{Binding !NotSent}" />
+                          <TextBlock Grid.Column="2" Text="{Binding From}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                     ToolTip.Tip="{Binding Converter={x:Static views:InheritedHintConverter.Instance}}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Expander>
+                <TextBlock Text="The request's own headers, saved in its file:" FontSize="12" Opacity="0.65" Margin="{DynamicResource InuAboveM}" />
+              </StackPanel>
+              <!-- Virtualised: only the rows in view of the scroll viewer around them are built, so a
+                   request with many headers opens as fast as one with a few. -->
+              <ItemsControl x:Name="HeaderRows">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:HeaderRowViewModel">
+                    <Grid ColumnDefinitions="Auto,2*,3*,32,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
+                      <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this header" MinWidth="0" />
+                      <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}"
+                               views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
+                      <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="{Binding Placeholder}" FontFamily="{StaticResource MonoFont}"
+                               views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
+                      <TextBlock Grid.Column="3" Text="auto" VerticalAlignment="Center" Opacity="0.6" FontSize="12"
+                                 IsVisible="{Binding IsAuto}" ToolTip.Tip="{Binding AutoHint}" />
+                      <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this header"
+                              Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveHeaderCommand}"
+                              CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
         </DockPanel>
       </TabItem>
       <!-- Decision 105: a collection request's parameters, in step with its URL. -->
@@ -151,25 +151,28 @@
           <Button DockPanel.Dock="Bottom" Content="Add query parameter" Command="{Binding AddParamCommand}" Margin="{DynamicResource InuAboveM}" />
           <TextBlock DockPanel.Dock="Top" FontSize="12" Opacity="0.65" Margin="{DynamicResource InuBelowS}" TextWrapping="Wrap"
                      Text="Query parameters are the URL's query, and the URL follows them. A path parameter fills its :name in the URL when sent." />
-          <ItemsControl x:Name="ParamRows" ItemsSource="{Binding Params}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:ParamRowViewModel">
-                <Grid ColumnDefinitions="Auto,2*,3*,48,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
-                  <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Use this parameter" MinWidth="0" />
-                  <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name"
-                           IsReadOnly="{Binding IsPath}" FontFamily="{StaticResource MonoFont}"
-                           views:ReferenceMarks.IsMarked="{Binding IsNameFilledIn}" />
-                  <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}"
-                           views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
-                  <TextBlock Grid.Column="3" Text="{Binding KindLabel}" VerticalAlignment="Center" Opacity="0.6" FontSize="12" />
-                  <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this parameter"
-                          IsEnabled="{Binding IsQuery}"
-                          Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveParamCommand}"
-                          CommandParameter="{Binding}" />
-                </Grid>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <!-- Many parameters scroll above Add query parameter, rather than run over it out of reach. -->
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="ParamRows" ItemsSource="{Binding Params}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ParamRowViewModel">
+                  <Grid ColumnDefinitions="Auto,2*,3*,48,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
+                    <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Use this parameter" MinWidth="0" />
+                    <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name"
+                             IsReadOnly="{Binding IsPath}" FontFamily="{StaticResource MonoFont}"
+                             views:ReferenceMarks.IsMarked="{Binding IsNameFilledIn}" />
+                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}"
+                             views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
+                    <TextBlock Grid.Column="3" Text="{Binding KindLabel}" VerticalAlignment="Center" Opacity="0.6" FontSize="12" />
+                    <Button Grid.Column="4" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this parameter"
+                            IsEnabled="{Binding IsQuery}"
+                            Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveParamCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
         </DockPanel>
       </TabItem>
       <!-- Decision 135: a collection request's own auth, chosen and edited as Bruno's auth pane edits it. -->
@@ -260,22 +263,25 @@
           <TextBlock x:Name="FixedBodyText" Classes="notice" Text="{Binding FixedBodyDescription}" IsVisible="{Binding ShowsFixedBody}" />
           <DockPanel IsVisible="{Binding ShowsFormBody}">
             <Button DockPanel.Dock="Bottom" Content="Add field" Command="{Binding AddFormFieldCommand}" Margin="{DynamicResource InuAboveM}" />
-            <ItemsControl x:Name="FormRows" ItemsSource="{Binding FormFields}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:HeaderRowViewModel">
-                  <Grid ColumnDefinitions="Auto,2*,3*,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
-                    <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this field" MinWidth="0" />
-                    <!-- Bruno fills in a form's values, not its names (decision 123). -->
-                    <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}" />
-                    <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}"
-                             views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
-                    <Button Grid.Column="3" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this field"
-                            Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveFormFieldCommand}"
-                            CommandParameter="{Binding}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <!-- Many fields scroll above Add field, rather than run over it out of reach. -->
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl x:Name="FormRows" ItemsSource="{Binding FormFields}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:HeaderRowViewModel">
+                    <Grid ColumnDefinitions="Auto,2*,3*,Auto" ColumnSpacing="{DynamicResource InuSpaceM}" Margin="{DynamicResource InuRowMargin}">
+                      <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" ToolTip.Tip="Send this field" MinWidth="0" />
+                      <!-- Bruno fills in a form's values, not its names (decision 123). -->
+                      <TextBox Grid.Column="1" Theme="{StaticResource CellTextBox}" Text="{Binding Name}" PlaceholderText="Name" FontFamily="{StaticResource MonoFont}" />
+                      <TextBox Grid.Column="2" Theme="{StaticResource CellTextBox}" Text="{Binding Value}" PlaceholderText="Value" FontFamily="{StaticResource MonoFont}"
+                               views:ReferenceMarks.IsMarked="{Binding IsEnabled}" />
+                      <Button Grid.Column="3" Theme="{StaticResource CellButton}" Content="×" ToolTip.Tip="Remove this field"
+                              Command="{Binding $parent[ItemsControl].((vm:RequestTabViewModel)DataContext).RemoveFormFieldCommand}"
+                              CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
           </DockPanel>
           <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowsGraphQLBody}">
             <!-- Decision 137: the schema the query is checked and completed with, got only when asked. -->

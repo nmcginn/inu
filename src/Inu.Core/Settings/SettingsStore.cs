@@ -93,7 +93,33 @@ public sealed record SettingsLoadResult(AppSettings Settings, string? Error)
     /// defaults: every one when the database or the file couldn't be, none when <see cref="Error"/> is <c>null</c>.
     /// </summary>
     public IReadOnlyCollection<string> Unread { get; init; } = [];
+
+    /// <summary>
+    /// The settings as stored when they were read, for <see cref="SettingsStore.SaveAsync(AppSettings, SettingsBaseline, CancellationToken)"/>:
+    /// a setting that couldn't be read differs from anything saved, so the next save replaces it, and
+    /// when the database couldn't be read at all, only the settings changed from the defaults are written.
+    /// </summary>
+    public SettingsBaseline Baseline { get; init; } = SettingsBaseline.None;
 }
+
+/// <summary>
+/// The settings rows as one INU last read or wrote them. A save given it writes only the rows that
+/// differ, so two INUs running at once don't put back each other's older settings, and a start
+/// that couldn't read the database doesn't write the defaults over every setting (decision 151).
+/// </summary>
+public sealed class SettingsBaseline
+{
+    internal SettingsBaseline(IReadOnlyDictionary<string, string> rows) => Rows = rows;
+
+    /// <summary>Nothing known to be stored: a save writes every setting.</summary>
+    public static SettingsBaseline None { get; } = new(new Dictionary<string, string>(StringComparer.Ordinal));
+
+    /// <summary>Each setting's JSON as stored, by its <see cref="SettingNames"/>.</summary>
+    internal IReadOnlyDictionary<string, string> Rows { get; }
+}
+
+/// <summary>Why a save failed, or <c>null</c>; and the baseline for the next save, which is the one given when nothing was written.</summary>
+public sealed record SettingsSaveResult(string? Error, SettingsBaseline Baseline);
 
 /// <summary>Each setting's name in the database (decision 100), as it was in <c>settings.json</c> (decision 58).</summary>
 public static class SettingNames
@@ -272,11 +298,49 @@ public sealed class SettingsStore
     public async Task<string?> SaveAsync(AppSettings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        return await WriteRowsAsync(Rows(settings), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes the settings that differ from <paramref name="since"/>, what this INU last read or
+    /// wrote, leaving every other row as another INU may have left it since (decision 151). Nothing
+    /// changed writes nothing.
+    /// </summary>
+    public async Task<SettingsSaveResult> SaveAsync(AppSettings settings, SettingsBaseline since, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(since);
+        var changed = Rows(settings).Where(r => !since.Rows.TryGetValue(r.Name, out var stored) || stored != r.Json).ToList();
+        if (changed.Count == 0)
+        {
+            return new SettingsSaveResult(null, since);
+        }
+
+        if (await WriteRowsAsync(changed, cancellationToken).ConfigureAwait(false) is { } error)
+        {
+            return new SettingsSaveResult(error, since);
+        }
+
+        var next = new Dictionary<string, string>(since.Rows, StringComparer.Ordinal);
+        foreach (var (name, json) in changed)
+        {
+            next[name] = json;
+        }
+
+        return new SettingsSaveResult(null, new SettingsBaseline(next));
+    }
+
+    /// <summary>The baseline of settings just written whole.</summary>
+    private static SettingsBaseline BaselineOf(AppSettings settings) =>
+        new(Rows(settings).ToDictionary(r => r.Name, r => r.Json, StringComparer.Ordinal));
+
+    private async Task<string?> WriteRowsAsync(IReadOnlyList<(string Name, string Json)> rows, CancellationToken cancellationToken)
+    {
         try
         {
             await using var connection = await _history.OpenForWriteAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = connection.BeginTransaction(deferred: false);
-            await WriteAsync(connection, transaction, Rows(settings), cancellationToken).ConfigureAwait(false);
+            await WriteAsync(connection, transaction, rows, cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return null;
         }
@@ -298,20 +362,25 @@ public sealed class SettingsStore
         try
         {
             await using var connection = await _history.OpenForReadAsync(cancellationToken).ConfigureAwait(false);
+            // No settings stored reads as the defaults, so a save writes only what differs from them.
+            var none = new DatabaseRead(new SettingsLoadResult(AppSettings.Default, null) { Baseline = BaselineOf(AppSettings.Default) }, Found: false, Failure: null);
             if (connection is null)
             {
-                return new DatabaseRead(new SettingsLoadResult(AppSettings.Default, null), Found: false, Failure: null);
+                return none;
             }
 
             var rows = await ReadRowsAsync(connection, transaction: null, cancellationToken).ConfigureAwait(false);
-            return rows.Count == 0
-                ? new DatabaseRead(new SettingsLoadResult(AppSettings.Default, null), Found: false, Failure: null)
-                : new DatabaseRead(FromRows(rows), Found: true, Failure: null);
+            return rows.Count == 0 ? none : new DatabaseRead(FromRows(rows), Found: true, Failure: null);
         }
         catch (Exception e) when (HistoryStore.IsStoreFailure(e))
         {
             var failure = $"couldn't read settings from '{DatabasePath}': {_history.Describe(e)}";
-            return new DatabaseRead(new SettingsLoadResult(AppSettings.Default, $"{failure} The defaults are in use.") { Unread = SettingNames.All }, Found: false, Failure: failure);
+            // Not what's stored, but what this INU now shows: a change is written alone, never the
+            // defaults over every setting the database may well still hold.
+            return new DatabaseRead(
+                new SettingsLoadResult(AppSettings.Default, $"{failure} The defaults are in use.") { Unread = SettingNames.All, Baseline = BaselineOf(AppSettings.Default) },
+                Found: false,
+                Failure: failure);
         }
     }
 
@@ -355,11 +424,12 @@ public sealed class SettingsStore
         var deleted = TryDelete(LegacyFilePath);
         if (legacy.Error is { } error)
         {
-            return new SettingsLoadResult(legacy.Settings, deleted ? $"{error} It has been deleted." : error) { Unread = SettingNames.All };
+            return new SettingsLoadResult(legacy.Settings, deleted ? $"{error} It has been deleted." : error) { Unread = SettingNames.All, Baseline = BaselineOf(legacy.Settings) };
         }
 
         return new SettingsLoadResult(legacy.Settings, null)
         {
+            Baseline = BaselineOf(legacy.Settings),
             Notice = deleted
                 ? $"Settings from '{LegacyFilePath}' are now kept in INU's database, '{DatabasePath}', and the file has been deleted."
                 : $"Settings from '{LegacyFilePath}' are now kept in INU's database, '{DatabasePath}'. The file couldn't be deleted, and INU no longer reads it.",
@@ -430,7 +500,7 @@ public sealed class SettingsStore
     }
 
     /// <summary>The settings in <paramref name="rows"/>; one that can't be read keeps its default and is named in the error.</summary>
-    private SettingsLoadResult FromRows(IReadOnlyDictionary<string, string> rows)
+    private SettingsLoadResult FromRows(Dictionary<string, string> rows)
     {
         var settings = AppSettings.Default;
         var unreadable = new List<string>();
@@ -459,9 +529,17 @@ public sealed class SettingsStore
             }
         }
 
+        // As this version writes what it read, so a row written another way but meaning the same
+        // isn't rewritten by the next save; and as stored where it couldn't be read, so it is.
+        var baseline = Rows(settings).ToDictionary(r => r.Name, r => r.Json, StringComparer.Ordinal);
+        foreach (var name in unreadable)
+        {
+            baseline[name] = rows[name];
+        }
+
         if (unreadable.Count == 0)
         {
-            return new SettingsLoadResult(settings, null);
+            return new SettingsLoadResult(settings, null) { Baseline = new SettingsBaseline(baseline) };
         }
 
         unreadable.Sort(StringComparer.Ordinal);
@@ -471,6 +549,7 @@ public sealed class SettingsStore
             $"INU's database, '{DatabasePath}', has {(unreadable.Count == 1 ? "a setting" : "settings")} it can't read ({names}), so {(unreadable.Count == 1 ? "that one is" : "those are")} at the default. Changing a setting will replace {(unreadable.Count == 1 ? "it" : "them")}.")
         {
             Unread = unreadable,
+            Baseline = new SettingsBaseline(baseline),
         };
     }
 
