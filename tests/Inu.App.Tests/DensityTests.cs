@@ -229,10 +229,11 @@ public sealed class DensityTests(ServerFixture fixture)
     /// The frames for the PR, and the layout check: the main window with a response, a collection
     /// tab, Settings, and the New request, Variables, and Paste curl panels, at the window's size in
     /// each density and theme, where nothing may be clipped, squeezed, or overlap, and at its minimum
-    /// size, where Comfortable is held to the same (Compact's are measured: M36 has them).
+    /// size, where both densities are held to the same (Compact since M36; VisualPolishTests has the
+    /// rest of the views).
     /// </summary>
     [AvaloniaFact]
-    public async Task At_the_windows_minimum_size_in_Comfortable_nothing_is_clipped_or_overlaps_in_any_view_or_panel()
+    public async Task At_the_windows_minimum_size_in_either_density_nothing_is_clipped_or_overlaps_in_any_view_or_panel()
     {
         fixture.Server.RouteBytes("/density-json", Encoding.UTF8.GetBytes("""{"id":42,"name":"Ada Lovelace","admin":true,"tags":["math","engines"]}"""), ("Content-Type", "application/json"));
         var services = Services() with { CollectionPollInterval = TimeSpan.FromHours(1) };
@@ -289,10 +290,7 @@ public sealed class DensityTests(ServerFixture fixture)
                     Frames.Keep(frame, $"density-{view}-{density.ToString().ToLowerInvariant()}-minimum");
                 }
 
-                if (density == DensityPreference.Comfortable)
-                {
-                    problems.AddRange(found.Select(p => $"{view}, {density}, {window.MinWidth}x{window.MinHeight}: {p}"));
-                }
+                problems.AddRange(found.Select(p => $"{view}, {density}, {window.MinWidth}x{window.MinHeight}: {p}"));
 
                 closeSmall();
                 window.Width = 1200;
@@ -301,7 +299,7 @@ public sealed class DensityTests(ServerFixture fixture)
             }
         }
 
-        Assert.True(problems.Count == 0, "At the minimum size in Comfortable:\n" + string.Join("\n", problems));
+        Assert.True(problems.Count == 0, "Layout problems:\n" + string.Join("\n", problems));
         window.Close();
     }
 

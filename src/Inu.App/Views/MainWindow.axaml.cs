@@ -19,6 +19,25 @@ public sealed partial class MainWindow : Window
         ViewModel?.OpenOAuth2ProfilesCommand.Execute(null);
     }
 
+    /// <summary>How far one notch of the wheel moves the tab strip.</summary>
+    private const double TabsWheelStep = 48;
+
+    /// <summary>
+    /// The tab strip scrolls only sideways (M36), and a scroll viewer moves sideways only for a
+    /// horizontal wheel or Shift, so an ordinary wheel over the tabs moves them along as well.
+    /// </summary>
+    private void OnTabsWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Delta.X != 0 || e.Delta.Y == 0 || TabsScroll.Extent.Width <= TabsScroll.Viewport.Width)
+        {
+            return;
+        }
+
+        var most = TabsScroll.Extent.Width - TabsScroll.Viewport.Width;
+        TabsScroll.Offset = TabsScroll.Offset.WithX(Math.Clamp(TabsScroll.Offset.X - (e.Delta.Y * TabsWheelStep), 0, most));
+        e.Handled = true;
+    }
+
     public MainWindow()
     {
         InitializeComponent();
@@ -26,6 +45,7 @@ public sealed partial class MainWindow : Window
         // Tunnelling, so the shortcuts work from inside the body editor and text boxes, which would
         // otherwise take Ctrl+Enter as a newline.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
+        TabsScroll.AddHandler(PointerWheelChangedEvent, OnTabsWheel, RoutingStrategies.Tunnel);
         HistoryList.Tapped += (_, _) => OpenSelectedEntry();
         HistoryList.AddHandler(
             KeyDownEvent,

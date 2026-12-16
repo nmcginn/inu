@@ -29,6 +29,33 @@ public sealed partial class PasteCurlView : UserControl
         AddHandler(KeyDownEvent, OnOpenKey, RoutingStrategies.Tunnel);
     }
 
+    /// <summary>The command box's height when the window has room for it, as it has always been.</summary>
+    private const double CommandHeight = 220;
+
+    /// <summary>The least it gives way to in a short window: about four lines.</summary>
+    private const double CommandMinHeight = 72;
+
+    /// <summary>
+    /// In a window too short for the whole panel, the command box gives way, so the Quoting list
+    /// and the buttons stay inside the window (M36). Nothing else in the panel changes height with
+    /// it, so this settles in one more pass.
+    /// </summary>
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!double.IsInfinity(availableSize.Height) && PasteCurlText.IsVisible)
+        {
+            PasteCurlPanel.Measure(availableSize.WithHeight(double.PositiveInfinity));
+            var rest = PasteCurlPanel.DesiredSize.Height - PasteCurlText.Height;
+            var fits = Math.Clamp(availableSize.Height - rest, CommandMinHeight, CommandHeight);
+            if (Math.Abs(fits - PasteCurlText.Height) > 0.5)
+            {
+                PasteCurlText.Height = fits;
+            }
+        }
+
+        return base.MeasureOverride(availableSize);
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);

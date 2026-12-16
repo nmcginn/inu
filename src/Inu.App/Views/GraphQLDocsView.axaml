@@ -43,7 +43,7 @@
              AutomationProperties.Name="Schema documentation">
       <ListBox.Styles>
         <Style Selector="ListBox.docs ListBoxItem">
-          <Setter Property="Padding" Value="{DynamicResource InuDocsRowPadding}" />
+          <Setter Property="Padding" Value="{DynamicResource InuListRowPadding}" />
           <Setter Property="MinHeight" Value="0" />
           <Setter Property="CornerRadius" Value="4" />
         </Style>

@@ -38,29 +38,30 @@
   <!-- The window: the sidebar, the tabs beside it, and the panes inside a tab. -->
   <x:Double x:Key="InuWindowMinWidth">840</x:Double>
   <x:Double x:Key="InuWindowMinHeight">560</x:Double>
+  <x:Double x:Key="InuGraphQLRequestMinHeight">264</x:Double>
   <Thickness x:Key="InuSidebarMargin">12,10,12,12</Thickness>
   <Thickness x:Key="InuContentMargin">0,12,12,12</Thickness>
   <Thickness x:Key="InuTabPanePadding">0,6,0,0</Thickness>
-  <Thickness x:Key="InuTabCloseButtonPadding">6,2</Thickness>
+  <x:Double x:Key="InuTabCloseSize">24</x:Double>
 
   <!-- Rows: history and collections in the sidebar, the docs pane's, and the headers grid's cells (decision 62). -->
-  <Thickness x:Key="InuSidebarRowPadding">8,6,8,6</Thickness>
+  <!-- One padding for every list's rows, history, collections, the docs, and problems alike (M36). -->
+  <Thickness x:Key="InuListRowPadding">8,6</Thickness>
   <Thickness x:Key="InuSidebarRowGap">0,0,0,2</Thickness>
   <Thickness x:Key="InuHistoryRowLineGap">0,2,0,0</Thickness>
-  <Thickness x:Key="InuCollectionRowPadding">10,7</Thickness>
-  <Thickness x:Key="InuDocsRowPadding">8,4</Thickness>
   <x:Double x:Key="InuCellHeight">32</x:Double>
   <Thickness x:Key="InuCellPadding">8,6</Thickness>
   <Thickness x:Key="InuCellButtonPadding">10,6</Thickness>
   <Thickness x:Key="InuGlyphButtonPadding">10,3</Thickness>
   <Thickness x:Key="InuLinkButtonPadding">6,4</Thickness>
-  <Thickness x:Key="InuProblemPadding">4,3</Thickness>
 
   <!-- Controls INU draws its own way. -->
   <Thickness x:Key="InuSmallButtonPadding">10,5</Thickness>
-  <Thickness x:Key="InuMethodBoxPadding">12,6,0,6</Thickness>
+  <Thickness x:Key="InuComboBoxPadding">12,6,0,6</Thickness>
   <Thickness x:Key="InuRadioIndent">28,0,0,0</Thickness>
   <Thickness x:Key="InuEditorPadding">6,4</Thickness>
+  <Thickness x:Key="InuEditorTextGap">6,0,0,0</Thickness>
+  <Thickness x:Key="InuLineNumbersMargin">0,0,6,0</Thickness>
   <Thickness x:Key="InuPillPadding">10,3</Thickness>
   <Thickness x:Key="InuExpanderPadding">10,7</Thickness>
 

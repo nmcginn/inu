@@ -1,8 +1,10 @@
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
@@ -25,6 +27,9 @@ public sealed class VisualPolishTests(ServerFixture fixture)
     private static readonly DensityPreference[] Densities = [DensityPreference.Compact, DensityPreference.Comfortable];
 
     private static readonly ThemePreference[] Themes = [ThemePreference.Light, ThemePreference.Dark];
+
+    /// <summary>Room for a line of the response, or its prompt, and its margins.</summary>
+    private const double MinimumResponseHeight = 40;
 
     /// <summary>
     /// Every view and panel the roadmap names, at 1200×760 in each density and theme and at each
@@ -142,11 +147,22 @@ public sealed class VisualPolishTests(ServerFixture fixture)
 
         var audited = root(window);
         var found = LayoutAudit.Problems(audited);
+        found.AddRange(RowAudit.Problems(audited));
+        if (ReferenceEquals(audited, window)
+            && window.GetVisualDescendants().OfType<RequestTabView>().SingleOrDefault(v => v.IsEffectivelyVisible) is { } tabView
+            && tabView.Named<Grid>("TabGrid").RowDefinitions[4].ActualHeight is var response and < MinimumResponseHeight)
+        {
+            // A pane given no room isn't drawn at all, so LayoutAudit can't see it.
+            found.Add($"the response pane is squeezed to {response:0} px");
+        }
         if (!ReferenceEquals(audited, window) && audited.TransformToVisual(window) is { } transform)
         {
             // A panel over the window, or the flyout's popup, must fit inside the window.
             var bounds = new Rect(audited.Bounds.Size).TransformToAABB(transform);
-            if (audited.FindAncestorOfType<MainWindow>() is not null && !new Rect(window.Bounds.Size).Inflate(0.5).Contains(bounds))
+            // The flyout's popup is placed by the headless platform at its own spot, wherever the
+            // button is; a desktop places it by the button and the screen. Its height is INU's.
+            var popup = audited is FlyoutPresenter;
+            if (popup ? bounds.Height > window.Bounds.Height + 0.5 : !new Rect(window.Bounds.Size).Inflate(0.5).Contains(bounds))
             {
                 found.Add($"the panel ({bounds.X:0},{bounds.Y:0} {bounds.Width:0}x{bounds.Height:0}) runs past the window ({window.Bounds.Width:0}x{window.Bounds.Height:0})");
             }
@@ -244,4 +260,97 @@ public sealed class VisualPolishTests(ServerFixture fixture)
 
         LayOut(window);
     }
+}
+
+/// <summary>
+/// M36: controls set side by side in one row (buttons, boxes, lists, the method box) share one
+/// height, and the text in each sits at its middle, to the pixel. Glyph buttons (a row's ×) are
+/// drawn smaller on purpose and centred by alignment, so they aren't held to it.
+/// </summary>
+internal static class RowAudit
+{
+    public static List<string> Problems(Visual root)
+    {
+        var problems = new List<string>();
+        foreach (var panel in root.GetSelfAndVisualDescendants().OfType<Panel>().Where(p => p.IsEffectivelyVisible && !InPopup(p, root)))
+        {
+            var row = panel.Children.OfType<Control>().Select(Unit).OfType<Control>()
+                .Where(c => c.IsEffectivelyVisible && c.Bounds.Height > 0).ToList();
+            foreach (var group in SideBySide(row))
+            {
+                var heights = group.Select(c => c.Bounds.Height).ToList();
+                if (heights.Max() - heights.Min() > 0.5)
+                {
+                    problems.Add($"one row, heights {string.Join(", ", group.Select(c => $"{Describe(c)} {c.Bounds.Height:0.#}"))}");
+                }
+            }
+
+            foreach (var control in row)
+            {
+                if (Off(control) is { } off && Math.Abs(off) > 1)
+                {
+                    problems.Add($"{Describe(control)}'s text is {off:+0.#;-0.#} px from its middle");
+                }
+            }
+        }
+
+        return problems;
+    }
+
+    /// <summary>The control a row holds, looking through the wrappers a row uses: a panel holding one control, or a joined group.</summary>
+    private static Control? Unit(Control child) => child switch
+    {
+        Button { Theme: { } theme } when IsGlyph(theme) => null,
+        TextBox { AcceptsReturn: true } or CheckBox or RadioButton => null,
+        Button or TextBox or ComboBox or SplitButton or MethodBox => child,
+        Border border when border.Classes.Contains("segments") => border,
+        Panel p when p.Children.Count(c => c.IsVisible) == 1 => Unit(p.Children.First(c => c.IsVisible)),
+        _ => null,
+    };
+
+    private static bool IsGlyph(ControlTheme theme) =>
+        Application.Current!.TryGetResource("CellButton", null, out var cell) && ReferenceEquals(cell, theme);
+
+    /// <summary>The controls whose rows overlap: one line of a row, wrapped or not.</summary>
+    private static IEnumerable<List<Control>> SideBySide(List<Control> row)
+    {
+        var left = row.ToList();
+        while (left.Count > 0)
+        {
+            var first = left[0];
+            var group = left.Where(c => c.Bounds.Top < first.Bounds.Bottom - 1 && first.Bounds.Top < c.Bounds.Bottom - 1 && c.Bounds.X != first.Bounds.X || c == first).ToList();
+            left.RemoveAll(group.Contains);
+            if (group.Count > 1)
+            {
+                yield return group;
+            }
+        }
+    }
+
+    /// <summary>How far the middle of the control's text is below the middle of the control.</summary>
+    private static double? Off(Control control)
+    {
+        Visual? text = control switch
+        {
+            TextBox field => field.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault(),
+            _ => control.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text) && !InPopup(t, control)),
+        };
+        if (text is null || control is Border || text.TransformToVisual(control) is not { } transform)
+        {
+            return null;
+        }
+
+        var box = new Rect(text.Bounds.Size).TransformToAABB(transform);
+        return box.Center.Y - control.Bounds.Height / 2;
+    }
+
+    private static bool InPopup(Visual visual, Visual root) =>
+        visual.GetVisualAncestors().TakeWhile(a => a != root).Any(a => a is Avalonia.Controls.Primitives.OverlayLayer or Avalonia.Controls.Primitives.OverlayPopupHost or Avalonia.Controls.Primitives.PopupRoot);
+
+    private static string Describe(Control c) => c.Name is { Length: > 0 } name ? $"{c.GetType().Name}#{name}" : c switch
+    {
+        ContentControl { Content: string s } => $"{c.GetType().Name} \"{s}\"",
+        TextBox t => $"TextBox \"{t.PlaceholderText ?? t.Text}\"",
+        _ => c.GetType().Name,
+    };
 }

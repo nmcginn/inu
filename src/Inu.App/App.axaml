@@ -79,22 +79,29 @@
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
             </ItemsControl>
-            <ContentPresenter Name="PART_CP" Cursor="IBeam" Focusable="False" Background="{TemplateBinding Background}" />
+            <!-- A gap between the line numbers' rule and the text, so the first character doesn't touch it. -->
+            <ContentPresenter Name="PART_CP" Cursor="IBeam" Focusable="False" Background="{TemplateBinding Background}"
+                              Margin="{DynamicResource InuEditorTextGap}" />
           </DockPanel>
         </ControlTemplate>
       </Setter>
     </ControlTheme>
-    <!-- The headers grid's remove button: a glyph with a hover background, for the same reason. -->
+    <!-- The headers grid's remove button: a glyph with a hover background, for the same reason. A
+         tab's close button is one too, at a fixed size, its glyph centred in it. -->
     <ControlTheme x:Key="CellButton" TargetType="Button">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource ButtonForeground}" />
       <Setter Property="Padding" Value="{DynamicResource InuCellButtonPadding}" />
       <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
       <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Template">
         <ControlTemplate>
           <Border Name="PART_Border" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
-            <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" />
+            <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -123,10 +130,39 @@
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="Margin" Value="{DynamicResource InuVerticalS}" />
     </Style>
+    <!-- Every list box pads its text evenly. Fluent's compact 12,1,0,3 (and normal 12,5,0,7) set
+         the text a pixel and a half above the box's middle; even padding centres it (decisions 149, M36). -->
+    <Style Selector="ComboBox">
+      <Setter Property="Padding" Value="{DynamicResource InuComboBoxPadding}" />
+    </Style>
     <Style Selector="Button.small">
       <Setter Property="Padding" Value="{DynamicResource InuSmallButtonPadding}" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <!-- A choice of views shown as joined buttons (Pretty | Raw): the selected one filled as a
+         selected row is, never with the accent, which is for the one action, Send (M36). -->
+    <Style Selector="Border.segments">
+      <Setter Property="BorderBrush" Value="{DynamicResource InuDivider}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="Button.segment">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="Button.segment.selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource InuRowSelected}" />
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForeground}" />
+    </Style>
+    <Style Selector="Button.segment.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource InuRowSelectedPointerOver}" />
+    </Style>
+    <Style Selector="Button.segment.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource InuRowSelectedPointerOver}" />
     </Style>
     <Style Selector="Border.warning">
       <Setter Property="Background" Value="{DynamicResource InuWarningBackground}" />
@@ -156,7 +192,7 @@
     </Style>
     <Style Selector="Border.sidebar ListBoxItem">
       <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Padding" Value="{DynamicResource InuSidebarRowPadding}" />
+      <Setter Property="Padding" Value="{DynamicResource InuListRowPadding}" />
       <Setter Property="Margin" Value="{DynamicResource InuSidebarRowGap}" />
     </Style>
     <Style Selector="Border.sidebar ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -178,13 +214,17 @@
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
 
-    <!-- Body editors sit on a surface of their own, framed, with quieter line numbers. -->
+    <!-- Body editors sit on a surface of their own, framed, with quieter line numbers, set off
+         from the rule beside them as the text is (M36). -->
     <Style Selector="aedit|TextEditor">
       <Setter Property="Background" Value="{DynamicResource InuEditorBackground}" />
       <Setter Property="BorderBrush" Value="{DynamicResource InuDivider}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="{DynamicResource InuEditorPadding}" />
       <Setter Property="LineNumbersForeground" Value="{DynamicResource InuLineNumbers}" />
+    </Style>
+    <Style Selector="ae|LineNumberMargin">
+      <Setter Property="Margin" Value="{DynamicResource InuLineNumbersMargin}" />
     </Style>
 
     <!-- A method, wherever a request is listed: short, monospaced, and in its colour (Tint.Method). -->

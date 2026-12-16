@@ -69,6 +69,8 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+      <TextBlock x:Name="NoGlobals" Classes="notice" Opacity="0.7" IsVisible="{Binding !Globals.Count}"
+                 Text="No global variables yet. Add variable adds one." />
       <Button x:Name="AddGlobal" Content="Add variable" Command="{Binding AddGlobalCommand}" />
       <TextBlock Classes="notice" FontSize="12" Opacity="0.75"
                  Text="Filled in, in every collection, below the collection's own variables: a request's, folder's, environment's, or collection's variable of the same name wins. inu run fills them in too. Kept in INU's database as typed." />

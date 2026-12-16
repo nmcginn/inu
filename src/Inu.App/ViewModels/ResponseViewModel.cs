@@ -103,6 +103,9 @@ public sealed partial class ResponseViewModel : ObservableObject
 
     public bool HasError => ErrorMessage is not null;
 
+    /// <summary>The send failed before a response: the Body and Headers sections say nothing came back.</summary>
+    public bool HasNoResponse => !Snapshot.HasResponse;
+
     public string TimeText => FormatDuration(Snapshot.Total);
 
     public string SizeText => Snapshot.HasResponse ? Snapshot.SizeText : "";
