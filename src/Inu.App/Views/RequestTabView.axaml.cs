@@ -31,6 +31,37 @@ public sealed partial class RequestTabView : UserControl
         GraphQLArea.AddHandler(KeyDownEvent, OnDocsHistoryKey, RoutingStrategies.Tunnel);
         GraphQLArea.ColumnDefinitions[0].MinWidth = 200;
         DocsPane.Dismissed += (_, _) => GraphQLQueryEditor.TextArea.Focus();
+        PaneSplitter.DragCompleted += (_, _) => _panesResized = true;
+        ResourcesChanged += (_, _) => SizePanes();
+    }
+
+    /// <summary>The request's and the response's shares of the tab, as star weights.</summary>
+    internal const double RequestShare = 2, ResponseShare = 3, GraphQLRequestShare = 3, GraphQLResponseShare = 2;
+
+
+    /// <summary>Set once the splitter between the request and the response is dragged: from then on, the tab keeps the person's split.</summary>
+    private bool _panesResized;
+
+    /// <summary>
+    /// The response gets three fifths of the tab, since a request's few header rows left half of
+    /// it empty while a response scrolled (M36); a GraphQL request gets three fifths instead, for
+    /// its query and variables editors. Followed as the body changes kind, until the splitter is
+    /// dragged.
+    /// </summary>
+    private void SizePanes()
+    {
+        var graphQL = _followed?.ShowsGraphQLBody == true;
+
+        // What a GraphQL request's Body needs for its schema line, both editors at two lines, and a
+        // problem; in a short window the response gives way to it, since it scrolls. By density.
+        TabGrid.RowDefinitions[2].MinHeight = graphQL && this.TryFindResource("InuGraphQLRequestMinHeight", out var least) && least is double height ? height : 0;
+        if (_panesResized)
+        {
+            return;
+        }
+
+        TabGrid.RowDefinitions[2].Height = new GridLength(graphQL ? GraphQLRequestShare : RequestShare, GridUnitType.Star);
+        TabGrid.RowDefinitions[4].Height = new GridLength(graphQL ? GraphQLResponseShare : ResponseShare, GridUnitType.Star);
     }
 
     /// <summary>The docs pane's width while it's open: its first, and then as its splitter last left it.</summary>
@@ -177,12 +208,18 @@ public sealed partial class RequestTabView : UserControl
         }
 
         FollowDocs(_followed);
+        SizePanes();
 
         ShowQueryIfAsked();
     }
 
     private void OnTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(RequestTabViewModel.ShowsGraphQLBody))
+        {
+            SizePanes();
+        }
+
         if (e.PropertyName is nameof(RequestTabViewModel.StartsInQuery) or nameof(RequestTabViewModel.IsSelected))
         {
             ShowQueryIfAsked();

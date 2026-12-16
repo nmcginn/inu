@@ -229,10 +229,11 @@ public sealed class DensityTests(ServerFixture fixture)
     /// The frames for the PR, and the layout check: the main window with a response, a collection
     /// tab, Settings, and the New request, Variables, and Paste curl panels, at the window's size in
     /// each density and theme, where nothing may be clipped, squeezed, or overlap, and at its minimum
-    /// size, where Comfortable is held to the same (Compact's are measured: M36 has them).
+    /// size, where both densities are held to the same (Compact since M36; VisualPolishTests has the
+    /// rest of the views).
     /// </summary>
     [AvaloniaFact]
-    public async Task At_the_windows_minimum_size_in_Comfortable_nothing_is_clipped_or_overlaps_in_any_view_or_panel()
+    public async Task At_the_windows_minimum_size_in_either_density_nothing_is_clipped_or_overlaps_in_any_view_or_panel()
     {
         fixture.Server.RouteBytes("/density-json", Encoding.UTF8.GetBytes("""{"id":42,"name":"Ada Lovelace","admin":true,"tags":["math","engines"]}"""), ("Content-Type", "application/json"));
         var services = Services() with { CollectionPollInterval = TimeSpan.FromHours(1) };
@@ -289,10 +290,7 @@ public sealed class DensityTests(ServerFixture fixture)
                     Frames.Keep(frame, $"density-{view}-{density.ToString().ToLowerInvariant()}-minimum");
                 }
 
-                if (density == DensityPreference.Comfortable)
-                {
-                    problems.AddRange(found.Select(p => $"{view}, {density}, {window.MinWidth}x{window.MinHeight}: {p}"));
-                }
+                problems.AddRange(found.Select(p => $"{view}, {density}, {window.MinWidth}x{window.MinHeight}: {p}"));
 
                 closeSmall();
                 window.Width = 1200;
@@ -301,7 +299,7 @@ public sealed class DensityTests(ServerFixture fixture)
             }
         }
 
-        Assert.True(problems.Count == 0, "At the minimum size in Comfortable:\n" + string.Join("\n", problems));
+        Assert.True(problems.Count == 0, "Layout problems:\n" + string.Join("\n", problems));
         window.Close();
     }
 
@@ -416,6 +414,9 @@ public sealed class DensityTests(ServerFixture fixture)
 /// </summary>
 internal static class LayoutAudit
 {
+    /// <summary>Two lines of the editors' 13 px text, and their padding.</summary>
+    private const double MinimumEditorHeight = 40;
+
     public static List<string> Problems(Visual root)
     {
         var leaves = Leaves(root).ToList();
@@ -423,6 +424,12 @@ internal static class LayoutAudit
         var rects = new Dictionary<Control, Rect>();
         foreach (var leaf in leaves)
         {
+            if (leaf is TextEditor { Bounds.Height: < MinimumEditorHeight } editor)
+            {
+                problems.Add($"{Describe(editor)} is squeezed to {editor.Bounds.Height:0} px, under two lines");
+                continue;
+            }
+
             if (leaf.TransformToVisual(root) is not { } transform)
             {
                 continue;
@@ -474,8 +481,21 @@ internal static class LayoutAudit
         while (pending.Count > 0)
         {
             var visual = pending.Pop();
-            // A scroll bar is drawn over its content (Fluent's, until the pointer is near it).
-            if (visual is Control { IsEffectivelyVisible: false } or ScrollBar || (visual is Control c && (c.Bounds.Width <= 0 || c.Bounds.Height <= 0)))
+            // A scroll bar is drawn over its content (Fluent's, until the pointer is near it), and a
+            // popup (completion, a flyout, a tooltip) is meant to be drawn over the window.
+            if (visual is Control { IsEffectivelyVisible: false } or ScrollBar || (visual != root && visual is OverlayLayer or OverlayPopupHost or PopupRoot))
+            {
+                continue;
+            }
+
+            // An editor with no room for two lines can't be used, though nothing overlaps it.
+            if (visual is TextEditor { Bounds.Height: < MinimumEditorHeight } editor)
+            {
+                yield return editor;
+                continue;
+            }
+
+            if (visual is Control c && (c.Bounds.Width <= 0 || c.Bounds.Height <= 0))
             {
                 continue;
             }

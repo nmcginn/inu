@@ -37,6 +37,8 @@
         </StackPanel>
       </StackPanel>
 
+      <TextBlock x:Name="NoProfiles" DockPanel.Dock="Top" Classes="notice" Opacity="0.7" IsVisible="{Binding !Profiles.Count}"
+                 Text="No profiles. Add profile adds one, for inu send --oauth2-profile &lt;name&gt; to get a token with." />
       <!-- Several profiles outgrow the window: the list scrolls, the buttons stay. -->
       <ScrollViewer MaxHeight="460" HorizontalScrollBarVisibility="Disabled">
         <ItemsControl x:Name="ProfileRows" ItemsSource="{Binding Profiles}">

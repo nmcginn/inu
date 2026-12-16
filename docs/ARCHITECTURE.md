@@ -317,7 +317,7 @@ src/
       SettingsViewModel.cs    # the settings flyout over SettingsStore: the theme as three choices (decision 119), the
                               # proxy as three choices and an address (decisions 98, 110), and the message when an
                               # earlier settings.json moved in; the OAuth 2.0 profiles the panel saves (decision 132)
-    Views/                  #   MainWindow (sidebar of History and Collections, tab strip, one kept view per tab, and the
+    Views/                  #   MainWindow (sidebar of History and Collections, a one-line tab strip that scrolls, one kept view per tab, and the
                             #   Save to collection, request file, Variables, OAuth 2.0 profiles, Paste curl, and
                             #   unsaved-edits panels over it, SaveToCollectionView, RequestFileView, VariablesView,
                             #   OAuth2ProfilesView, PasteCurlView, and UnsavedEditsView; the collections
@@ -380,7 +380,10 @@ tests/
                             #   history (GraphQLHistoryTests), the schema documentation pane (GraphQLDocsPaneTests),
                             #   EditorThemeTests (decision 68's watermark), JsonColorizerTests, ThemeTests (light,
                             #   dark, and the system's; the palette's contrast; decision 119), DensityTests (Compact and
-                            #   Comfortable; LayoutAudit, controls clipped, squeezed, or overlapping; decision 150)
+                            #   Comfortable; LayoutAudit, controls clipped, squeezed, or overlapping; decision 150),
+                            #   VisualPolishTests (every view and panel in both themes and densities and at the
+                            #   minimum size, its frames kept; RowAudit, a row's heights and its text centred) and
+                            #   PolishTests (M36's fixes; decision 152)
   Inu.Architecture.Tests/   # the boundary rules below, read from compiled IL metadata (decision 24);
                             #   inu.dll and INU.dll are copied to modules/cli and modules/app (decision 30)
 assets/

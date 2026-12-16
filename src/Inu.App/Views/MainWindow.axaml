@@ -79,11 +79,6 @@
             <ListBox x:Name="CollectionList"
                      ItemsSource="{Binding Collections.Rows}"
                      SelectedItem="{Binding Collections.SelectedRow}">
-              <ListBox.Styles>
-                <Style Selector="ListBoxItem">
-                  <Setter Property="Padding" Value="{DynamicResource InuCollectionRowPadding}" />
-                </Style>
-              </ListBox.Styles>
               <!-- Decision 95: each changes one request file, and no other. -->
               <ListBox.ContextMenu>
                 <ContextMenu x:Name="CollectionMenu">
@@ -117,7 +112,8 @@
     <DockPanel Grid.Column="2" Margin="{DynamicResource InuContentMargin}">
       <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right">
         <!-- M30: an HTTP tab, or a GraphQL one with the query editor; Ctrl+T stays HTTP. -->
-        <SplitButton x:Name="NewTabButton" Content="New tab" Command="{Binding NewTabCommand}"
+        <!-- Fluent gives a split button a minimum of 32 px; INU's buttons beside it are their content's height. -->
+        <SplitButton x:Name="NewTabButton" Content="New tab" Command="{Binding NewTabCommand}" MinHeight="0"
                      ToolTip.Tip="New request tab (Ctrl+T), or open the list for a GraphQL tab (Ctrl+Shift+G)">
           <SplitButton.Flyout>
             <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -216,7 +212,15 @@
 
       <!-- One view per tab, kept while the tab is open, so switching tabs only changes which is
            visible instead of rebuilding the editor (decision 62). -->
-      <TabStrip x:Name="Tabs" DockPanel.Dock="Top" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
+      <!-- One line of tabs that scrolls sideways, the selected one brought into view, rather than
+           rows that wrap and take the request's room as tabs are opened (M36). -->
+      <ScrollViewer x:Name="TabsScroll" DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+      <TabStrip x:Name="Tabs" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
+        <TabStrip.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </TabStrip.ItemsPanel>
         <TabStrip.ItemTemplate>
           <DataTemplate x:DataType="vm:RequestTabViewModel">
             <StackPanel Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}">
@@ -224,7 +228,9 @@
               <!-- Decision 105: a collection tab with edits its file doesn't have yet. -->
               <TextBlock Text="●" VerticalAlignment="Center" FontSize="10" Opacity="0.7"
                          IsVisible="{Binding HasUnsavedChanges}" ToolTip.Tip="Not saved to its file (Ctrl+S saves)" />
-              <Button x:Name="CloseTabButton" Content="×" Padding="{DynamicResource InuTabCloseButtonPadding}" FontSize="12" VerticalAlignment="Center"
+              <!-- A square target, its glyph centred, shaded only under the pointer (M36). -->
+              <Button x:Name="CloseTabButton" Theme="{StaticResource CellButton}" Content="×" Padding="0" FontSize="14"
+                      Width="{DynamicResource InuTabCloseSize}" Height="{DynamicResource InuTabCloseSize}" VerticalAlignment="Center"
                       ToolTip.Tip="Close tab (Ctrl+W, or a middle click)"
                       Command="{Binding $parent[TabStrip].((vm:MainWindowViewModel)DataContext).CloseTabCommand}"
                       CommandParameter="{Binding}" />
@@ -232,6 +238,7 @@
           </DataTemplate>
         </TabStrip.ItemTemplate>
       </TabStrip>
+      </ScrollViewer>
       <ItemsControl x:Name="TabViews" ItemsSource="{Binding Tabs}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>

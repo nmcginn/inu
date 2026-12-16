@@ -118,7 +118,7 @@ public sealed class ResponsePaneTests(ServerFixture fixture)
         Assert.Equal("{\n  \"name\": \"柴犬 🐕\",\n  \"n\": 1.0\n}\n", response.Body!.Text);
         Assert.True(response.HighlightJson);
         Assert.True(response.IsPretty);
-        Assert.Contains("accent", window.Named<Button>("PrettyButton").Classes);
+        Assert.Contains("selected", window.Named<Button>("PrettyButton").Classes);
         Assert.Equal("utf-8", response.Charset);
 
         await response.ShowRawCommand.ExecuteAsync(null);
@@ -126,7 +126,8 @@ public sealed class ResponsePaneTests(ServerFixture fixture)
 
         Assert.Equal(body, response.Body!.Text);
         Assert.True(response.IsRaw);
-        Assert.Contains("accent", window.Named<Button>("RawButton").Classes);
+        Assert.Contains("selected", window.Named<Button>("RawButton").Classes);
+        Assert.DoesNotContain("selected", window.Named<Button>("PrettyButton").Classes);
         Assert.Same(response.Body, window.Named<TextEditor>("ResponseBody").Document);
 
         await response.ShowPrettyCommand.ExecuteAsync(null);

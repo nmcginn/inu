@@ -18,9 +18,10 @@
   </UserControl.Styles>
 
   <!-- Decision 141: a list that can't be mistyped, with Custom… for any other HTTP token. Fluent's
-       compact padding (12,1,0,3) sets text a pixel high; even padding centres a method's capitals. -->
+       compact padding (12,1,0,3) sets text a pixel high; App.axaml pads every list box evenly, which
+       centres a method's capitals, and the box takes its row's height, as the URL beside it does (M36). -->
   <ComboBox x:Name="MethodChoices" x:DataType="vm:MethodChoicesViewModel"
-            HorizontalAlignment="Stretch" VerticalContentAlignment="Center" Padding="{DynamicResource InuMethodBoxPadding}"
+            HorizontalAlignment="Stretch" VerticalAlignment="Stretch" VerticalContentAlignment="Center"
             IsTextSearchEnabled="True" AutomationProperties.Name="Method"
             ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}"
             ToolTip.Tip="The request's method. Type its first letter to choose it, or choose Custom… for any other">
