@@ -511,6 +511,9 @@ public sealed class MethodBoxTests(ServerFixture fixture)
         Assert.Contains("http:\n  method: PropFind\n", await File.ReadAllTextAsync(Path.Join(root, "Find.yml"), Token), StringComparison.Ordinal);
         var tab = vm.SelectedTab!;
         Assert.Equal("PropFind", tab.Method);
+
+        // The new tab's view is built by the window's next layout, as for every step above.
+        Settle(window);
         Assert.Equal("PropFind", Selected(Box(window, "MethodBox")));
         await tab.SendAsync();
         Assert.StartsWith("PropFind /echo HTTP/1.1\r\n", Echoed(tab), StringComparison.Ordinal);
