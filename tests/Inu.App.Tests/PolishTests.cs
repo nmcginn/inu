@@ -335,13 +335,21 @@ public sealed class PolishTests(ServerFixture fixture)
         var text = window.Named<TextBox>("PasteCurlText");
         Assert.Equal(220, text.Bounds.Height, 0.5);
 
+        var open = window.Named<Button>("PasteCurlOpen");
+        double Bottom() => open.TranslatePoint(new Point(0, open.Bounds.Height), window)!.Value.Y;
+
+        // At the window's minimum, whatever the fonts make of the panel, its buttons are in the window.
         window.Height = window.MinHeight;
         await SettleAsync(window);
-        var open = window.Named<Button>("PasteCurlOpen");
-        var bottom = open.TranslatePoint(new Point(0, open.Bounds.Height), window)!.Value.Y;
+        Assert.True(Bottom() <= window.Bounds.Height, $"Open in a tab ends at {Bottom():0}, past the window's {window.Bounds.Height:0}");
+
+        // In a window shorter than the panel, the command box gives way, and only it does.
+        window.MinHeight = 0;
+        window.Height = 380;
+        await SettleAsync(window);
         Assert.True(text.Bounds.Height < 220, "the command box didn't give way");
         Assert.True(text.Bounds.Height >= 72, $"the command box is {text.Bounds.Height:0} px");
-        Assert.True(bottom <= window.Bounds.Height, $"Open in a tab ends at {bottom:0}, past the window's {window.Bounds.Height:0}");
+        Assert.True(Bottom() <= window.Bounds.Height, $"Open in a tab ends at {Bottom():0}, past the window's {window.Bounds.Height:0}");
 
         window.Height = 760;
         await SettleAsync(window);
