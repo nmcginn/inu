@@ -77,8 +77,8 @@
 
   <!-- The window: the sidebar, the tabs beside it, and the panes inside a tab. -->
   <x:Double x:Key="InuWindowMinWidth">800</x:Double>
-  <x:Double x:Key="InuWindowMinHeight">440</x:Double>
-  <x:Double x:Key="InuGraphQLRequestMinHeight">236</x:Double>
+  <x:Double x:Key="InuWindowMinHeight">460</x:Double>
+  <x:Double x:Key="InuGraphQLRequestMinHeight">248</x:Double>
   <Thickness x:Key="InuSidebarMargin">8,6,8,8</Thickness>
   <Thickness x:Key="InuContentMargin">0,8,8,8</Thickness>
   <Thickness x:Key="InuTabPanePadding">0,4,0,0</Thickness>
