@@ -416,6 +416,9 @@ public sealed class DensityTests(ServerFixture fixture)
 /// </summary>
 internal static class LayoutAudit
 {
+    /// <summary>Two lines of the editors' 13 px text, and their padding.</summary>
+    private const double MinimumEditorHeight = 40;
+
     public static List<string> Problems(Visual root)
     {
         var leaves = Leaves(root).ToList();
@@ -423,6 +426,12 @@ internal static class LayoutAudit
         var rects = new Dictionary<Control, Rect>();
         foreach (var leaf in leaves)
         {
+            if (leaf is TextEditor { Bounds.Height: < MinimumEditorHeight } editor)
+            {
+                problems.Add($"{Describe(editor)} is squeezed to {editor.Bounds.Height:0} px, under two lines");
+                continue;
+            }
+
             if (leaf.TransformToVisual(root) is not { } transform)
             {
                 continue;
@@ -474,8 +483,21 @@ internal static class LayoutAudit
         while (pending.Count > 0)
         {
             var visual = pending.Pop();
-            // A scroll bar is drawn over its content (Fluent's, until the pointer is near it).
-            if (visual is Control { IsEffectivelyVisible: false } or ScrollBar || (visual is Control c && (c.Bounds.Width <= 0 || c.Bounds.Height <= 0)))
+            // A scroll bar is drawn over its content (Fluent's, until the pointer is near it), and a
+            // popup (completion, a flyout, a tooltip) is meant to be drawn over the window.
+            if (visual is Control { IsEffectivelyVisible: false } or ScrollBar || (visual != root && visual is OverlayLayer or OverlayPopupHost or PopupRoot))
+            {
+                continue;
+            }
+
+            // An editor with no room for two lines can't be used, though nothing overlaps it.
+            if (visual is TextEditor { Bounds.Height: < MinimumEditorHeight } editor)
+            {
+                yield return editor;
+                continue;
+            }
+
+            if (visual is Control c && (c.Bounds.Width <= 0 || c.Bounds.Height <= 0))
             {
                 continue;
             }
