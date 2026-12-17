@@ -1,0 +1,22 @@
+meta {
+  name: Health with API key
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/health
+  body: none
+  auth: apikey
+}
+
+auth:apikey {
+  key: api_key
+  value: {{apiKey}}
+  placement: queryparams
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

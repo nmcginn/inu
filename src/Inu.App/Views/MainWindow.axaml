@@ -63,6 +63,8 @@
               <Button x:Name="OpenCollectionButton" Content="Open collection…" Command="{Binding Collections.PickCommand}"
                       IsVisible="{Binding Collections.CanPick}"
                       ToolTip.Tip="Open the folder of a Bruno collection, the one with opencollection.yml or bruno.json (Ctrl+O)" />
+              <Button x:Name="ImportCollectionButton" Content="Import…" Command="{Binding OpenImportCollectionCommand}"
+                      ToolTip.Tip="Bring in a Postman collection export as a new Bruno collection" />
               <Button x:Name="NewRequestButton" Content="New request…" Command="{Binding NewRequestCommand}"
                       ToolTip.Tip="A new request in the selected folder, or in the selected request's folder" />
               <Button x:Name="CloseCollectionButton" Content="Close" Command="{Binding Collections.CloseCommand}"
@@ -75,7 +77,7 @@
             </Border>
             <TextBlock DockPanel.Dock="Top" Classes="notice" Margin="{DynamicResource InuAroundS}" Opacity="0.7"
                        IsVisible="{Binding Collections.IsEmpty}"
-                       Text="No collections open. Open a Bruno collection's folder to browse and send its requests. INU reads Bruno's YAML collections." />
+                       Text="No collections open. Open a Bruno collection's folder to browse and send its requests, or import one from Postman. INU reads Bruno's YAML and .bru collections." />
             <ListBox x:Name="CollectionList"
                      ItemsSource="{Binding Collections.Rows}"
                      SelectedItem="{Binding Collections.SelectedRow}">
@@ -293,6 +295,17 @@
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:PasteCurlViewModel">
           <views:PasteCurlView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Panel>
+
+  <!-- "Import a Postman collection" over the window (M13b, decision 153). -->
+  <Panel x:Name="ImportCollectionOverlay" Classes="scrim" IsVisible="{Binding IsImportCollectionOpen}">
+    <ContentControl Content="{Binding ImportCollection}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:ImportCollectionViewModel">
+          <views:ImportCollectionView />
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>

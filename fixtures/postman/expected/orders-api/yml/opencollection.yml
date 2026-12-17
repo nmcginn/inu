@@ -1,0 +1,32 @@
+opencollection: 1.0.0
+
+info:
+  name: Orders API
+
+request:
+  auth:
+    type: bearer
+    token: "{{token}}"
+  variables:
+    - name: baseUrl
+      value: http://localhost:8080
+    - name: pageSize
+      value: "20"
+    - name: trace_id
+      value: abc-123
+    - name: legacyHost
+      value: http://old.example.test
+      disabled: true
+
+docs:
+  content: |-
+    The orders service, as the team's Postman workspace has it.
+
+    Ask #orders for a token.
+  type: text/markdown
+bundled: false
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git

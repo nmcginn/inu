@@ -1,0 +1,47 @@
+info:
+  name: Create charge
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: https://api.example.test:8443/v1/charges?expand=customer
+  headers:
+    - name: Idempotency-Key
+      value: "{{idempotencyKey}}"
+    - name: X-Attempt
+      value: "1"
+  params:
+    - name: expand
+      value: customer
+      type: query
+  body:
+    type: multipart-form
+    data:
+      - name: amount
+        type: text
+        value: "1250"
+      - name: receipt
+        type: file
+        value:
+          - /Users/ada/receipts/1.pdf
+          - /Users/ada/receipts/2.pdf
+        contentType: application/pdf
+      - name: note
+        type: text
+        value: |-
+          first
+          second
+        description: Shown on the statement.
+        disabled: true
+  auth:
+    type: digest
+    username: merchant
+    password: "{{merchantPassword}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

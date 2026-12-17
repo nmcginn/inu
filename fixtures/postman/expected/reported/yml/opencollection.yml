@@ -1,0 +1,14 @@
+opencollection: 1.0.0
+
+info:
+  name: Payments (legacy)
+
+docs:
+  content: Kept for the **old** checkout.
+  type: text/markdown
+bundled: false
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git

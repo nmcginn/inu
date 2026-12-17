@@ -1,0 +1,43 @@
+meta {
+  name: Get user
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/users/:id?include=orders&page=2
+  body: none
+  auth: inherit
+}
+
+params:query {
+  @description('orders, addresses, or both')
+  include: orders
+  page: 2
+  ~verbose: true
+}
+
+params:path {
+  @description("The user's id.")
+  id: 42
+}
+
+headers {
+  Accept: application/json
+  @description("Shows up in the service's logs.")
+  X-Trace-ID: {{traceId}}
+  x-forwarded-for: 10.0.0.1
+  x-forwarded-for: 10.0.0.2
+  ~X-Debug: 1
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}
+
+docs {
+  Fetches one user.
+  
+  - 404 when there's no such user.
+}

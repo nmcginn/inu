@@ -1,0 +1,31 @@
+meta {
+  name: Search: orders by customer/region
+  type: http
+  seq: 3
+}
+
+get {
+  url: http://[::1]:8080/orders/søk?q=café&region=eu
+  body: json
+  auth: inherit
+}
+
+headers {
+  X-Region: eu-west-1
+  X-Requested-By: postman
+}
+
+body:json {
+  {"customer": "Ada"}
+}
+
+settings {
+  encodeUrl: false
+  forwardAuthorizationHeader: false
+  followRedirects: false
+  maxRedirects: 3
+  omitHeaders: [
+    user-agent
+    accept
+  ]
+}

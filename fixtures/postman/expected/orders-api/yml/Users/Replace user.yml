@@ -1,0 +1,25 @@
+info:
+  name: Replace user
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/users/42"
+  headers:
+    - name: content-type
+      value: application/xml; charset=utf-8
+  body:
+    type: xml
+    data: |-
+      <user>
+        <name>Ada</name>
+      </user>
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

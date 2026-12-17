@@ -1,0 +1,16 @@
+info:
+  name: Purge cache
+  type: http
+  seq: 1
+
+http:
+  method: PURGE
+  url: "{{baseUrl}}/cache"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

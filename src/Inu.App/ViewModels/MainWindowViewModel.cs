@@ -117,6 +117,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     public bool IsPasteCurlOpen => PasteCurl is not null;
 
+    /// <summary>"Import collection", while it's open over the window (M13b, decision 153).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsImportCollectionOpen), nameof(IsPanelOpen))]
+    public partial ImportCollectionViewModel? ImportCollection { get; private set; }
+
+    public bool IsImportCollectionOpen => ImportCollection is not null;
+
+    /// <summary>The folder the last import went into, where the next one starts.</summary>
+    private string? _importLocation;
+
     /// <summary>"Save your edits?", while closing a tab or quitting asks it over the window (decision 124).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsUnsavedEditsOpen), nameof(IsPanelOpen))]
@@ -126,7 +136,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
 
     /// <summary>A panel over the window has the keyboard, so the window's shortcuts are off.</summary>
     public bool IsPanelOpen =>
-        SaveToCollection is not null || RequestFile is not null || Variables is not null || OAuth2Profiles is not null || PasteCurl is not null || UnsavedEdits is not null;
+        SaveToCollection is not null || RequestFile is not null || Variables is not null || OAuth2Profiles is not null || PasteCurl is not null || ImportCollection is not null || UnsavedEdits is not null;
 
     /// <summary>
     /// The person chose to quit, after saving or not saving whatever needed asking about: the window
@@ -714,6 +724,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
             closed => PasteCurl = PasteCurl == closed ? null : PasteCurl);
     }
 
+    /// <summary>
+    /// "Import…" beside Open collection: a Postman export brought in as a new Bruno collection,
+    /// opened in the sidebar, with a report of what isn't as it was in Postman (M13b, decision 153).
+    /// </summary>
+    [RelayCommand]
+    private void OpenImportCollection()
+    {
+        if (IsPanelOpen)
+        {
+            return;
+        }
+
+        ImportCollection = new ImportCollectionViewModel(
+            _services.CollectionFiles,
+            _services.OpenFiles,
+            _services.Folders,
+            directory => Collections.OpenAsync(directory),
+            closed =>
+            {
+                _importLocation = closed.ImportedTo ?? _importLocation;
+                ImportCollection = ImportCollection == closed ? null : ImportCollection;
+            },
+            _importLocation);
+    }
+
     /// <summary>A pasted command's request in a new tab, in place of an empty one nobody has typed into.</summary>
     private async Task OpenPastedAsync(PastedCurl pasted)
     {
@@ -869,6 +904,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
                 Variables?.CloseCommand.Execute(null);
                 OAuth2Profiles?.CloseCommand.Execute(null);
                 PasteCurl?.CloseCommand.Execute(null);
+                ImportCollection?.CloseCommand.Execute(null);
 
                 var choice = await AskAsync(edited, quitting: true).ConfigureAwait(true);
                 if (choice == UnsavedEditsChoice.Cancel)
@@ -1086,6 +1122,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISendHost, I
         Variables?.CloseCommand.Execute(null);
         OAuth2Profiles?.CloseCommand.Execute(null);
         PasteCurl?.CloseCommand.Execute(null);
+        ImportCollection?.CloseCommand.Execute(null);
         foreach (var tab in Tabs.Where(t => t.SendCancelCommand.CanExecute(null)))
         {
             tab.SendCancelCommand.Execute(null);

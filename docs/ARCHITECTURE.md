@@ -201,6 +201,17 @@ src/
                             #     JavaScript's trim, Number(), and parseInt; BruEnvironmentReader, envToJson's
                             #     grammar for environments/*.bru (decision 123)
                             #   (planned: GraphQL schema logic M12)
+    Import/                 #   another tool's export as a new Bruno collection (M13b, decision 153):
+      ImportTree.cs         #     the collection in the shape Bruno's converter gives it (names unique per folder,
+                            #     values as strings, each item's seq), and ImportNote, a line of the report
+      PostmanExport.cs      #     a Postman v2.0 or v2.1 export read as @usebruno/converters 0.26.0 reads it, with a
+                            #     note for each script, example, auth, or setting the collection won't hold
+      JsValues.cs           #     JavaScript's view of JSON: truthiness, String(), JSON.stringify, Number's toString
+      ImportMediaTypes.cs   #     a file body's content type from its extension, as mime-types would, for common ones
+      CollectionImport.cs   #     the files, named as Bruno's app names them (sanitizeName, "Name - 1", "Name (1)"),
+                            #     written into a new folder only, taken back if a write fails or it's cancelled
+      ImportYaml.cs         #     opencollection.yml, folder.yml, and requests as filestore 0.15.0 writes an import
+      ImportBru.cs          #     bruno.json, collection.bru, folder.bru, and requests as @usebruno/lang 0.42.0 does
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
     CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working and temporary
@@ -249,6 +260,7 @@ src/
                             #   tests pass their own
     SaveFilePicker.cs       #   ISaveFilePicker and the platform's save dialog
     FolderPicker.cs         #   IFolderPicker and the platform's folder dialog, for opening a collection
+    OpenFilePicker.cs       #   IOpenFilePicker and the platform's open dialog, for choosing an export to import (M13b)
     WebBrowser.cs           #   IWebBrowser and the system browser, for a link clicked in a schema's description (decision 147)
     ViewModels/             #   thin view-models over Core; slow work on the thread pool, results marshalled back
       MainWindowViewModel.cs  # tabs, opening history entries (from the sidebar, --open, or the inu open listener it
@@ -308,6 +320,9 @@ src/
       PasteCurlViewModel.cs   # "Paste curl" (decision 138): a command typed, pasted, or offered from the clipboard, a
                               # large one kept out of the text box; read by Core's CurlPaste off the UI thread and
                               # opened in a tab (RequestTabViewModel.FromCurlAsync), or why not, the panel left open
+      ImportCollectionViewModel.cs # "Import collection" (M13b, decision 153): the export, the folder, and the format;
+                              # Core's CollectionImport off the UI thread, the new collection opened in the sidebar,
+                              # and the report, set once into a virtualised list
       UnsavedEditsViewModel.cs # "Save your edits?" (decision 129): Save (Save all), Don't save, or Cancel, closing a
                               # collection tab with unsaved edits or quitting with any
       VariablesViewModel.cs   # the Variables panel (decision 127): INU's global variables, and the chosen environment's
@@ -318,9 +333,9 @@ src/
                               # proxy as three choices and an address (decisions 98, 110), and the message when an
                               # earlier settings.json moved in; the OAuth 2.0 profiles the panel saves (decision 132)
     Views/                  #   MainWindow (sidebar of History and Collections, a one-line tab strip that scrolls, one kept view per tab, and the
-                            #   Save to collection, request file, Variables, OAuth 2.0 profiles, Paste curl, and
+                            #   Save to collection, request file, Variables, OAuth 2.0 profiles, Paste curl, Import, and
                             #   unsaved-edits panels over it, SaveToCollectionView, RequestFileView, VariablesView,
-                            #   OAuth2ProfilesView, PasteCurlView, and UnsavedEditsView; the collections
+                            #   OAuth2ProfilesView, PasteCurlView, ImportCollectionView, and UnsavedEditsView; the collections
                             #   list's menu and F2; a middle click closing a tab; closing the window asking first), RequestTabView (and its paste
                             #   handling), ResponseView, keyboard shortcuts in MainWindow's code-behind;
                             #   JsonColorizer, JSON colouring one line at a time (decision 68) in the palette's colours;
@@ -362,6 +377,8 @@ tests/
                             #   the docs pane's F1 at fixed cursor positions, its pages, search, and Markdown,
                             #   introspection against GraphQLFixtureServer, and kept schemas (damaged rows, the
                             #   cap, reads raced by fetches and forgets);
+                            #   Import/: fixtures/postman imported and compared with expected/ byte for byte, opened,
+                            #   and prepared; the report; names Bruno numbers; failures and cancelling taken back;
                             #   Curl/: pasted commands split as each shell would (bash itself checks the POSIX
                             #   cases), and every fixtures/curl command pasted building what its argv builds
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
@@ -408,6 +425,8 @@ fixtures/
                             # Bruno's own shape, hand-edited, broken, a broken root, and the files INU writes (saved/,
                             # bru-saved/);
                             # checked out byte for byte; README.md
+  postman/                  # Postman exports, and expected/, the collections Bruno's import makes of them in YAML and
+                            # .bru, which INU's import is held to byte for byte (M13b); README.md
 ```
 
 ## The rule

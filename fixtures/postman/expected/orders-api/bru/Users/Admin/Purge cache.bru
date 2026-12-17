@@ -1,0 +1,17 @@
+meta {
+  name: Purge cache
+  type: http
+  seq: 1
+}
+
+http {
+  method: purge
+  url: {{baseUrl}}/cache
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

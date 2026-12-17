@@ -1,0 +1,22 @@
+info:
+  name: Upload avatar
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{baseUrl}}/users/42/avatar"
+  body:
+    type: file
+    data:
+      - filePath: /home/ada/avatar.png
+        contentType: image/png
+        selected: true
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

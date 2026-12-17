@@ -1588,6 +1588,88 @@ public sealed class UiStallTests(ServerFixture fixture)
         AssertNoStall(probe);
     }
 
+    /// <summary>
+    /// M13b (decision 153): a Postman export of 3,000 requests in 30 folders, each with a script and
+    /// a saved response, is read, written, and opened off the UI thread, and its report of 6,000
+    /// lines goes into the panel's list at once, which draws only what's on screen.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Importing_a_3000_request_Postman_export_with_a_6000_line_report_never_blocks_for_50_ms()
+    {
+        StartFromACollectedHeap();
+        var warm = await WritePostmanExportAsync(folders: 3, requestsPerFolder: 20);
+        var large = await WritePostmanExportAsync(folders: 30, requestsPerFolder: 100);
+        await ImportAsync(warm, probe: null);
+
+        using var probe = new DispatcherStallProbe();
+        await WaitUntilAsync(() => probe.Samples > DispatcherStallProbe.WarmUpSamples, because: "the probe to start");
+        var notes = await ImportAsync(large, probe);
+        probe.Dispose();
+
+        Assert.Equal(6_000, notes);
+        Report("importing a 3,000-request Postman export and showing its 6,000-line report", probe);
+        AssertNoStall(probe);
+    }
+
+    private const string RequestTemplate =
+        """{"name": "Request @R", "event": [{"listen": "prerequest", "script": {"exec": ["pm.variables.set('n', @R);"]}}], "request": {"method": "POST", "header": [{"key": "Accept", "value": "application/json"}, {"key": "X-Request", "value": "@R"}], "body": {"mode": "raw", "raw": "{\"n\": @R}", "options": {"raw": {"language": "json"}}}, "url": {"raw": "{{baseUrl}}/items/@R?page=1", "query": [{"key": "page", "value": "1"}]}}, "response": [{"name": "OK", "code": 200, "body": "{}"}]}""";
+
+    /// <summary>An export of <paramref name="folders"/> folders of requests, each with headers, a JSON body, a pre-request script, and a saved response.</summary>
+    private static async Task<string> WritePostmanExportAsync(int folders, int requestsPerFolder)
+    {
+        var directory = NewDirectory();
+        Directory.CreateDirectory(directory);
+        var json = new System.Text.StringBuilder();
+        json.Append("""{"info": {"name": "Large", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": [""");
+        for (var f = 0; f < folders; f++)
+        {
+            json.Append(f == 0 ? "" : ",").Append("{\"name\": \"Folder ").Append(f).Append("\", \"item\": [");
+            for (var r = 0; r < requestsPerFolder; r++)
+            {
+                json.Append(r == 0 ? "" : ",").Append(RequestTemplate.Replace("@R", r.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+            }
+
+            json.Append("]}");
+        }
+
+        json.Append("]}");
+        var path = Path.Combine(directory, "large.postman_collection.json");
+        await File.WriteAllTextAsync(path, json.ToString(), Token);
+        return path;
+    }
+
+    /// <summary>Imports <paramref name="export"/> through the panel, marking each step; the report's line count.</summary>
+    private static async Task<int> ImportAsync(string export, DispatcherStallProbe? probe)
+    {
+        await using var vm = new MainWindowViewModel(Services());
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 900 };
+        window.Show();
+        await SettleAsync();
+        window.Named<TabItem>("CollectionsTab").IsSelected = true;
+        vm.OpenImportCollectionCommand.Execute(null);
+        var import = vm.ImportCollection!;
+        import.ExportPath = export;
+        import.Location = Path.GetDirectoryName(export)!;
+        await SettleAsync();
+        probe?.Mark("import");
+        var importing = import.ImportCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => import.IsDone || import.HasError, timeoutMs: 60_000, because: "the import");
+        Assert.Null(import.Error);
+        await importing;
+        probe?.Mark("imported");
+        await WaitUntilAsync(() => vm.Collections.Open.Count == 1 && !vm.Collections.IsOpening, timeoutMs: 60_000, because: "the collection in the sidebar");
+        await SettleAsync();
+        var list = window.Named<ListBox>("ImportNotes");
+        probe?.Mark("scroll the report");
+        list.ScrollIntoView(import.Notes.Count - 1);
+        await SettleAsync();
+        probe?.Mark("close");
+        import.CloseCommand.Execute(null);
+        await SettleAsync();
+        window.Close();
+        return import.Notes.Count;
+    }
+
     private static async Task PasteCurlAsync(string command, DispatcherStallProbe? probe)
     {
         await using var vm = new MainWindowViewModel(Services());

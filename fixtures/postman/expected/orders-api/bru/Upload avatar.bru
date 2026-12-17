@@ -1,0 +1,20 @@
+meta {
+  name: Upload avatar
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/users/42/avatar
+  body: file
+  auth: inherit
+}
+
+body:file {
+  file: @file(/home/ada/avatar.png) @contentType(image/png)
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

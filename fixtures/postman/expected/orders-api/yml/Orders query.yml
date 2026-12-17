@@ -1,0 +1,28 @@
+info:
+  name: Orders query
+  type: graphql
+  seq: 7
+
+graphql:
+  method: POST
+  url: "{{baseUrl}}/graphql"
+  body:
+    query: |-
+      query Orders($first: Int) {
+        orders(first: $first) {
+          id
+          total
+        }
+      }
+    variables: |-
+      {
+        "first": 10
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,24 @@
+meta {
+  name: Orders API
+}
+
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+vars:pre-request {
+  baseUrl: http://localhost:8080
+  pageSize: 20
+  trace_id: abc-123
+  ~legacyHost: http://old.example.test
+}
+
+docs {
+  The orders service, as the team's Postman workspace has it.
+  
+  Ask #orders for a token.
+}

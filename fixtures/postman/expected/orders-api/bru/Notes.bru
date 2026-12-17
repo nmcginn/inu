@@ -1,0 +1,22 @@
+meta {
+  name: Notes
+  type: http
+  seq: 5
+}
+
+patch {
+  url: {{baseUrl}}/notes/7
+  body: text
+  auth: inherit
+}
+
+body:text {
+  first line
+  second line
+  
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

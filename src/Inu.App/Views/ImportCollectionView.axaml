@@ -1,0 +1,78 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Inu.App.ViewModels"
+             x:Class="Inu.App.Views.ImportCollectionView"
+             x:DataType="vm:ImportCollectionViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+  </UserControl.KeyBindings>
+  <!-- M13b (decision 153): a Postman export brought in as a new Bruno collection. Drawn as the other
+       panels are; Tab stays inside it, Ctrl+Enter (Cmd+Enter) imports, Escape cancels or closes.
+       The report takes what height is left, so the buttons stay in a short window. -->
+  <Border x:Name="ImportPanel" Width="680" MaxWidth="680" Margin="16,56,16,16" Padding="{DynamicResource InuPanelPadding}"
+          HorizontalAlignment="Center" VerticalAlignment="Top"
+          CornerRadius="6" BorderThickness="1"
+          Background="{DynamicResource FlyoutPresenterBackground}"
+          BorderBrush="{DynamicResource SystemControlTransientBorderBrush}"
+          KeyboardNavigation.TabNavigation="Cycle">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <StackPanel Grid.Row="0" Spacing="{DynamicResource InuSpaceM}">
+        <TextBlock x:Name="ImportHeading" Text="Import a Postman collection" FontSize="16" FontWeight="SemiBold" />
+        <TextBlock Text="It becomes a new Bruno collection, written as Bruno's own import writes it, and opens in the sidebar. Postman Collection v2.0 and v2.1 exports can be imported."
+                   FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+
+        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="{DynamicResource InuAboveS}"
+              RowSpacing="{DynamicResource InuSpaceM}" ColumnSpacing="{DynamicResource InuSpaceM}">
+          <TextBlock Grid.Row="0" Text="Export" VerticalAlignment="Center" />
+          <TextBox x:Name="ImportExportPath" Grid.Row="0" Grid.Column="1" Text="{Binding ExportPath}" IsEnabled="{Binding IsEditable}"
+                   PlaceholderText="The collection's .json file, exported from Postman"
+                   AutomationProperties.Name="Export file" />
+          <Button x:Name="ImportBrowseExport" Grid.Row="0" Grid.Column="2" Content="Browse…" Command="{Binding BrowseExportCommand}"
+                  IsVisible="{Binding CanBrowseExport}" IsEnabled="{Binding IsEditable}"
+                  ToolTip.Tip="Choose the export: in Postman, the collection's … menu, then Export, then Collection v2.1" />
+
+          <TextBlock Grid.Row="1" Text="Put it in" VerticalAlignment="Center" />
+          <TextBox x:Name="ImportLocation" Grid.Row="1" Grid.Column="1" Text="{Binding Location}" IsEnabled="{Binding IsEditable}"
+                   PlaceholderText="A folder; the collection gets a folder of its own inside it"
+                   AutomationProperties.Name="Folder to put the collection in" />
+          <Button x:Name="ImportBrowseLocation" Grid.Row="1" Grid.Column="2" Content="Browse…" Command="{Binding BrowseLocationCommand}"
+                  IsVisible="{Binding CanBrowseLocation}" IsEnabled="{Binding IsEditable}"
+                  ToolTip.Tip="Choose the folder the collection's own folder goes in" />
+
+          <TextBlock Grid.Row="2" Text="Format" VerticalAlignment="Center" />
+          <ComboBox x:Name="ImportFormat" Grid.Row="2" Grid.Column="1" MinWidth="280"
+                    ItemsSource="{x:Static vm:ImportCollectionViewModel.Formats}" SelectedItem="{Binding SelectedFormat}"
+                    IsEnabled="{Binding IsEditable}" AutomationProperties.Name="Format"
+                    ToolTip.Tip="How the collection's files are written. Bruno reads both; YAML is its default since v3.1." />
+        </Grid>
+
+        <Border Classes="error" IsVisible="{Binding HasError}">
+          <TextBlock x:Name="ImportError" Classes="notice" Text="{Binding Error}" />
+        </Border>
+        <TextBlock x:Name="ImportSummary" Text="{Binding Summary}" IsVisible="{Binding IsDone}" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <!-- The report: virtualised, since a large export can leave something out of every request. -->
+      <ListBox x:Name="ImportNotes" Grid.Row="1" ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}"
+               Margin="{DynamicResource InuAboveS}" MaxHeight="320"
+               AutomationProperties.Name="What isn't as it was in Postman">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ImportNoteRow">
+            <TextBlock TextWrapping="Wrap" FontSize="12">
+              <Run Text="{Binding Where}" FontWeight="SemiBold" />
+              <Run Text=" · " />
+              <Run Text="{Binding Message}" />
+            </TextBlock>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="{DynamicResource InuSpaceM}" HorizontalAlignment="Right" Margin="{DynamicResource InuAboveM}">
+        <TextBlock Text="Importing…" VerticalAlignment="Center" Opacity="0.7" IsVisible="{Binding IsImporting}" />
+        <Button x:Name="ImportClose" Content="{Binding CloseLabel}" Command="{Binding CloseCommand}" ToolTip.Tip="Close the panel; an import still running is taken back (Esc)" />
+        <Button x:Name="ImportButton" Content="Import" Classes="accent" Command="{Binding ImportCommand}" IsVisible="{Binding !IsDone}"
+                ToolTip.Tip="Write the collection and open it (Ctrl+Enter, or Cmd+Enter on macOS)" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

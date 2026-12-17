@@ -17,7 +17,7 @@ INU is early: not yet released, and built one reviewed pull request at a time ([
 
 - **`inu send`**: curl's common flags (`-X`, `-H`, `-d`, `-u`, `-L`, `-k`, `-x`, `-o`, `-i`, `-v`, and more), a byte-exact body on stdout when piped, pretty JSON on a terminal. A curl flag INU doesn't support is refused by name, never ignored.
 - **History**: every send is saved. `inu history` lists it, `inu open` shows an entry in the desktop app, and `inu save` saves one into a Bruno collection.
-- **Bruno collections**, in both YAML and `.bru`: opened, edited, and saved in the desktop app without disturbing the rest of each file; environments, variables, and secrets; `inu run` sends a request from one, as Bruno's CLI would.
+- **Bruno collections**, in both YAML and `.bru`: opened, edited, and saved in the desktop app without disturbing the rest of each file; environments, variables, and secrets; `inu run` sends a request from one, as Bruno's CLI would. A Postman collection export can be imported into a new one, written as Bruno's own import writes it, with a list of anything that didn't come across.
 - **Auth**: Basic, Bearer, API key, and OAuth 2.0 client credentials, in collections and with `inu send --bearer` or `--oauth2-profile`.
 - **GraphQL**: a query editor that checks and completes against the endpoint's schema, fetched only when you ask.
 - **The desktop app** also takes a pasted curl command (Ctrl+Shift+V), shows 20 MB responses without freezing, and has light and dark themes. Both front ends honour curl's proxy variables.
@@ -56,7 +56,7 @@ A first look around:
 
 - `src/Inu.Core` is the engine, history, Bruno I/O, variables, and GraphQL, with no UI. `src/Inu.Cli` and `src/Inu.App` (Avalonia) are thin shells over it. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) maps every module.
 - Tests run against in-process servers on loopback, so they need no network or setup: `tests/Inu.Core.Tests` for behaviour, `Inu.Cli.Tests` and `Inu.App.Tests` (headless Avalonia) for each front end, and `Inu.Architecture.Tests` to keep Core pure.
-- `fixtures/bruno/` holds sample collections to open in the app or `inu run`.
+- `fixtures/bruno/` holds sample collections to open in the app or `inu run`; `fixtures/postman/` holds Postman exports to import.
 - [`CLAUDE.md`](CLAUDE.md) has the priorities and rules every change is judged by; [`docs/PLAN.md`](docs/PLAN.md) is the design and [`docs/DECISIONS.md`](docs/DECISIONS.md) the reasoning behind it.
 
 ## How it's built

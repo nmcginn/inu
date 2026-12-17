@@ -1,0 +1,16 @@
+meta {
+  name: opencollection
+  type: http
+  seq: 8
+}
+
+get {
+  url: https://api.example.test/reserved
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

@@ -1,0 +1,16 @@
+meta {
+  name: Hawk
+  type: http
+  seq: 5
+}
+
+get {
+  url: https://api.example.test/hawk
+  body: none
+  auth: none
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

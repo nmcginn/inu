@@ -1,0 +1,22 @@
+info:
+  name: Export
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: https://api.example.test/export
+  body:
+    type: file
+    data:
+      - filePath: /Users/ada/report.parquet
+        contentType: application/octet-stream
+        selected: true
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
