@@ -1,0 +1,301 @@
+{
+	"info": {
+		"name": "Payments (legacy)",
+		"description": {
+			"content": "Kept for the **old** checkout.",
+			"type": "text/markdown"
+		},
+		"schema": "https://schema.postman.com/json/collection/v2.0.0/collection.json"
+	},
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					"pm.environment.set('requestedAt', Date.now());"
+				]
+			}
+		},
+		{
+			"listen": "test",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					""
+				]
+			}
+		}
+	],
+	"auth": {
+		"type": "oauth2",
+		"oauth2": {
+			"grant_type": "client_credentials",
+			"accessTokenUrl": "https://auth.example.test/token",
+			"clientId": "payments",
+			"clientSecret": "{{clientSecret}}",
+			"scope": "payments:read"
+		}
+	},
+	"item": [
+		{
+			"name": "Charges",
+			"variable": [
+				{
+					"key": "currency",
+					"value": "EUR"
+				}
+			],
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": "pm.test('ok', () => pm.response.to.have.status(200));"
+					}
+				}
+			],
+			"item": [
+				{
+					"name": "Create charge",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"const id = pm.variables.replaceIn('{{$guid}}');",
+									"pm.variables.set('idempotencyKey', id);"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('created', () => pm.response.to.have.status(201));"
+								]
+							}
+						}
+					],
+					"protocolProfileBehavior": {
+						"strictSSL": false,
+						"maxRedirects": -1
+					},
+					"request": {
+						"auth": {
+							"type": "digest",
+							"digest": {
+								"username": "merchant",
+								"password": "{{merchantPassword}}",
+								"realm": "payments"
+							}
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotencyKey}}"
+							},
+							{
+								"key": "X-Attempt",
+								"value": 1
+							}
+						],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "amount",
+									"value": "1250",
+									"type": "text"
+								},
+								{
+									"key": "receipt",
+									"type": "file",
+									"src": [
+										"/Users/ada/receipts/1.pdf",
+										"/Users/ada/receipts/2.pdf"
+									],
+									"contentType": "application/pdf"
+								},
+								{
+									"key": "note",
+									"value": "first\nsecond",
+									"type": "text",
+									"description": "Shown on the statement.",
+									"disabled": true
+								}
+							]
+						},
+						"url": {
+							"protocol": "https",
+							"host": [
+								"api",
+								"example",
+								"test"
+							],
+							"port": "8443",
+							"path": [
+								"v1",
+								"charges"
+							],
+							"query": [
+								{
+									"key": "expand",
+									"value": "customer"
+								}
+							]
+						},
+						"proxy": {
+							"host": "proxy.example.test",
+							"port": 3128
+						}
+					},
+					"response": [
+						{
+							"name": "Created",
+							"originalRequest": {
+								"method": "POST",
+								"header": [],
+								"url": "https://api.example.test:8443/v1/charges"
+							},
+							"status": "Created",
+							"code": 201,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"body": "{\"id\": \"ch_1\"}"
+						},
+						{
+							"name": "Declined",
+							"status": "Payment Required",
+							"code": 402,
+							"body": "{\"error\": \"declined\"}"
+						}
+					]
+				},
+				{
+					"name": "Refund",
+					"request": {
+						"auth": {
+							"type": "ntlm",
+							"ntlm": [
+								{
+									"key": "workstation",
+									"value": "TILL-04"
+								},
+								{
+									"key": "domain",
+									"value": "SHOP"
+								},
+								{
+									"key": "password",
+									"value": "{{ntlmPassword}}"
+								},
+								{
+									"key": "username",
+									"value": "till"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": "https://api.example.test:8443/v1/refunds"
+					}
+				}
+			]
+		},
+		"a string where an item should be",
+		{
+			"name": "No method",
+			"request": {
+				"url": "https://api.example.test/broken"
+			}
+		},
+		{
+			"name": "Signed",
+			"request": {
+				"auth": {
+					"type": "awsv4",
+					"awsv4": [
+						{
+							"key": "accessKey",
+							"value": "{{awsAccessKey}}"
+						},
+						{
+							"key": "secretKey",
+							"value": "{{awsSecretKey}}"
+						},
+						{
+							"key": "region",
+							"value": "eu-west-1"
+						},
+						{
+							"key": "service",
+							"value": "execute-api"
+						}
+					]
+				},
+				"method": "GET",
+				"header": [],
+				"url": "https://api.example.test/signed"
+			}
+		},
+		{
+			"name": "Hawk",
+			"request": {
+				"auth": {
+					"type": "hawk",
+					"hawk": [
+						{
+							"key": "authId",
+							"value": "id"
+						}
+					]
+				},
+				"method": "GET",
+				"header": [],
+				"url": "https://api.example.test/hawk"
+			}
+		},
+		{
+			"name": "OAuth 1",
+			"request": {
+				"auth": {
+					"type": "oauth1",
+					"oauth1": {
+						"consumerKey": "key",
+						"consumerSecret": "secret"
+					}
+				},
+				"method": "GET",
+				"header": [],
+				"url": "https://api.example.test/oauth1"
+			}
+		},
+		{
+			"name": "Export",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"body": {
+					"mode": "file",
+					"file": {
+						"src": "/Users/ada/report.parquet"
+					}
+				},
+				"url": "https://api.example.test/export"
+			}
+		},
+		{
+			"name": "opencollection",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": "https://api.example.test/reserved"
+			}
+		}
+	]
+}

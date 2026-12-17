@@ -1,0 +1,26 @@
+info:
+  name: Sign in
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/sign-in"
+  body:
+    type: form-urlencoded
+    data:
+      - name: username
+        value: ada
+      - name: password
+        value: "{{password}}"
+        description: From the team's vault.
+      - name: remember
+        value: "true"
+        disabled: true
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

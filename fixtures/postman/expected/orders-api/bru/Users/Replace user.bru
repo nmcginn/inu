@@ -1,0 +1,26 @@
+meta {
+  name: Replace user
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/users/42
+  body: xml
+  auth: inherit
+}
+
+headers {
+  content-type: application/xml; charset=utf-8
+}
+
+body:xml {
+  <user>
+    <name>Ada</name>
+  </user>
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

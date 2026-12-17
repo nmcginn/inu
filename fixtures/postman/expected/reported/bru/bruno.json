@@ -1,0 +1,9 @@
+{
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ],
+  "name": "Payments (legacy)",
+  "version": "1"
+}

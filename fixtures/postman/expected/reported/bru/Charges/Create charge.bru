@@ -1,0 +1,40 @@
+meta {
+  name: Create charge
+  type: http
+  seq: 1
+}
+
+post {
+  url: https://api.example.test:8443/v1/charges?expand=customer
+  body: multipartForm
+  auth: digest
+}
+
+params:query {
+  expand: customer
+}
+
+headers {
+  Idempotency-Key: {{idempotencyKey}}
+  X-Attempt: 1
+}
+
+auth:digest {
+  username: merchant
+  password: {{merchantPassword}}
+}
+
+body:multipart-form {
+  amount: 1250
+  receipt: @file(/Users/ada/receipts/1.pdf|/Users/ada/receipts/2.pdf) @contentType(application/pdf)
+  @description('Shown on the statement.')
+  ~note: '''
+    first
+    second
+  '''
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

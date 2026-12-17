@@ -1,0 +1,31 @@
+meta {
+  name: Orders query
+  type: graphql
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/graphql
+  body: graphql
+  auth: inherit
+}
+
+body:graphql {
+  query Orders($first: Int) {
+    orders(first: $first) {
+      id
+      total
+    }
+  }
+}
+
+body:graphql:vars {
+  {
+    "first": 10
+  }
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

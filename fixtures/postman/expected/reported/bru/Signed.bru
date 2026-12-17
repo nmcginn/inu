@@ -1,0 +1,25 @@
+meta {
+  name: Signed
+  type: http
+  seq: 4
+}
+
+get {
+  url: https://api.example.test/signed
+  body: none
+  auth: awsv4
+}
+
+auth:awsv4 {
+  accessKeyId: {{awsAccessKey}}
+  secretAccessKey: {{awsSecretKey}}
+  sessionToken: 
+  service: execute-api
+  region: eu-west-1
+  profileName: 
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

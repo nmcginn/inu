@@ -94,6 +94,8 @@ public sealed class VisualPolishTests(ServerFixture fixture)
             ("variables", () => Panel(vm, collectionTab, () => vm.OpenVariablesCommand.Execute(null), () => vm.Variables!.CloseCommand.Execute(null)), w => w.Named<Border>("VariablesPanel")),
             ("oauth2-profiles", () => Panel(vm, sent, () => vm.OpenOAuth2ProfilesCommand.Execute(null), () => vm.OAuth2Profiles!.CloseCommand.Execute(null)), w => w.Named<Border>("OAuth2ProfilesPanel")),
             ("paste-curl", () => Panel(vm, sent, () => vm.OpenPasteCurlCommand.Execute(null), () => vm.PasteCurl!.CloseCommand.Execute(null)), w => w.Named<Border>("PasteCurlPanel")),
+            ("import", () => Panel(vm, sent, () => vm.OpenImportCollectionCommand.Execute(null), () => vm.ImportCollection!.CloseCommand.Execute(null)), w => w.Named<Border>("ImportPanel")),
+            ("import-report", () => ShowImportReport(vm, sent), w => w.Named<Border>("ImportPanel")),
             ("new-request", () => Panel(vm, sent, () => vm.NewRequestCommand.Execute(usersFolder), () => vm.RequestFile!.CloseCommand.Execute(null)), w => w.Named<Border>("RequestFilePanel")),
             ("save-to-collection", () => Panel(vm, sent, () => sent.SaveToCollectionCommand.Execute(null), () => vm.SaveToCollection!.CloseCommand.Execute(null)), w => w.Named<Border>("SavePanel")),
             ("unsaved-edits", () => ShowUnsavedEdits(vm, collectionTab), w => w.Named<Border>("UnsavedEditsPanel")),
@@ -226,6 +228,20 @@ public sealed class VisualPolishTests(ServerFixture fixture)
         vm.SelectedTab = tab;
         open();
         return Task.FromResult(close);
+    }
+
+    /// <summary>The import panel after importing an export with something to report about most of it; Close closes it.</summary>
+    private static async Task<Action> ShowImportReport(MainWindowViewModel vm, RequestTabViewModel tab)
+    {
+        vm.SelectedTab = tab;
+        vm.OpenImportCollectionCommand.Execute(null);
+        var import = vm.ImportCollection!;
+        import.ExportPath = Path.Combine(AppContext.BaseDirectory, "fixtures", "postman", "reported.postman_collection.json");
+        import.Location = NewDirectory();
+        Directory.CreateDirectory(import.Location);
+        await import.ImportCommand.ExecuteAsync(null);
+        Assert.True(import.HasNotes, import.Error);
+        return () => import.CloseCommand.Execute(null);
     }
 
     /// <summary>"Save your edits?" for the collection tab, edited; Cancel puts it back as it was.</summary>

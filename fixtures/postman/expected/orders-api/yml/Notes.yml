@@ -1,0 +1,21 @@
+info:
+  name: Notes
+  type: http
+  seq: 5
+
+http:
+  method: PATCH
+  url: "{{baseUrl}}/notes/7"
+  body:
+    type: text
+    data: |
+      first line
+      second line
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

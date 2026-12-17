@@ -1,0 +1,20 @@
+meta {
+  name: Export
+  type: http
+  seq: 7
+}
+
+get {
+  url: https://api.example.test/export
+  body: file
+  auth: inherit
+}
+
+body:file {
+  file: @file(/Users/ada/report.parquet) @contentType(application/octet-stream)
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

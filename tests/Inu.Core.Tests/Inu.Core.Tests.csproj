@@ -8,6 +8,8 @@
   <ItemGroup>
     <!-- The Bruno fixture collections (fixtures/bruno/README.md), next to the test binaries. -->
     <None Include="..\..\fixtures\bruno\**\*" LinkBase="fixtures\bruno" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Postman exports, and the collections Bruno's import makes of them (fixtures/postman/README.md). -->
+    <None Include="..\..\fixtures\postman\**\*" LinkBase="fixtures\postman" CopyToOutputDirectory="PreserveNewest" />
     <!-- The curl golden cases (fixtures/curl/README.md), which a pasted command is read against. -->
     <None Include="..\..\fixtures\curl\*.json" LinkBase="fixtures\curl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

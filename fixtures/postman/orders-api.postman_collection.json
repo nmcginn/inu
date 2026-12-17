@@ -1,0 +1,455 @@
+{
+	"info": {
+		"_postman_id": "6b1d6a4e-3c1f-4c55-9d1e-0f6a3e2b9c11",
+		"name": "Orders API",
+		"description": "The orders service, as the team's Postman workspace has it.\n\nAsk #orders for a token.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "1234567"
+	},
+	"item": [
+		{
+			"name": "Users",
+			"description": "Everything under /users.",
+			"item": [
+				{
+					"name": "Get user",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json",
+								"type": "text"
+							},
+							{
+								"key": "X-Trace-ID",
+								"value": "{{traceId}}",
+								"description": "Shows up in the service's logs.",
+								"type": "text"
+							},
+							{
+								"key": "x-forwarded-for",
+								"value": "10.0.0.1",
+								"type": "text"
+							},
+							{
+								"key": "x-forwarded-for",
+								"value": "10.0.0.2",
+								"type": "text"
+							},
+							{
+								"key": "X-Debug",
+								"value": "1",
+								"type": "text",
+								"disabled": true
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/users/:id?include=orders&page=2",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"users",
+								":id"
+							],
+							"query": [
+								{
+									"key": "include",
+									"value": "orders",
+									"description": "orders, addresses, or both"
+								},
+								{
+									"key": "page",
+									"value": "2"
+								},
+								{
+									"key": "verbose",
+									"value": "true",
+									"disabled": true
+								}
+							],
+							"variable": [
+								{
+									"key": "id",
+									"value": "42",
+									"description": "The user's id."
+								}
+							]
+						},
+						"description": "Fetches one user.\n\n- 404 when there's no such user."
+					},
+					"response": []
+				},
+				{
+					"name": "Create user",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"name\": \"Ada\",\n    \"email\": \"ada@example.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/users",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"users"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Replace user",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "content-type",
+								"value": "application/xml; charset=utf-8"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "<user>\n  <name>Ada</name>\n</user>"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/users/42",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"users",
+								"42"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Admin",
+					"auth": {
+						"type": "noauth"
+					},
+					"item": [
+						{
+							"name": "Purge cache",
+							"request": {
+								"method": "PURGE",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/cache",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"cache"
+									]
+								}
+							},
+							"response": []
+						}
+					]
+				}
+			],
+			"auth": {
+				"type": "basic",
+				"basic": [
+					{
+						"key": "password",
+						"value": "{{adminPassword}}",
+						"type": "string"
+					},
+					{
+						"key": "username",
+						"value": "admin",
+						"type": "string"
+					}
+				]
+			}
+		},
+		{
+			"name": "Sign in",
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "urlencoded",
+					"urlencoded": [
+						{
+							"key": "username",
+							"value": "ada",
+							"type": "text"
+						},
+						{
+							"key": "password",
+							"value": "{{password}}",
+							"description": "From the team's vault.",
+							"type": "text"
+						},
+						{
+							"key": "remember",
+							"value": "true",
+							"type": "text",
+							"disabled": true
+						}
+					]
+				},
+				"url": {
+					"raw": "{{baseUrl}}/sign-in",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"sign-in"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Search: orders by customer/region",
+			"protocolProfileBehavior": {
+				"disableBodyPruning": true,
+				"disableUrlEncoding": true,
+				"followRedirects": false,
+				"maxRedirects": 3,
+				"disabledSystemHeaders": {
+					"user-agent": true,
+					"accept": true,
+					"connection": false
+				}
+			},
+			"request": {
+				"method": "get",
+				"header": "X-Region: eu-west-1\nX-Requested-By: postman",
+				"body": {
+					"mode": "raw",
+					"raw": "{\"customer\": \"Ada\"}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": "http://[::1]:8080/orders/søk?q=café&region=eu"
+			},
+			"response": []
+		},
+		{
+			"name": "Search: orders by customer/region",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{baseUrl}}/orders?status=open#top",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"orders"
+					],
+					"query": [
+						{
+							"key": "status",
+							"value": "open"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Notes",
+			"request": {
+				"method": "PATCH",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "first line\nsecond line\n"
+				},
+				"url": {
+					"raw": "{{baseUrl}}/notes/7",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"notes",
+						"7"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Upload avatar",
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "file",
+					"file": {
+						"src": "/home/ada/avatar.png"
+					}
+				},
+				"url": {
+					"raw": "{{baseUrl}}/users/42/avatar",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"users",
+						"42",
+						"avatar"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Orders query",
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "graphql",
+					"graphql": {
+						"query": "query Orders($first: Int) {\n  orders(first: $first) {\n    id\n    total\n  }\n}",
+						"variables": "{\n  \"first\": 10\n}"
+					}
+				},
+				"url": {
+					"raw": "{{baseUrl}}/graphql",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"graphql"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Health with API key",
+			"request": {
+				"auth": {
+					"type": "apikey",
+					"apikey": [
+						{
+							"key": "in",
+							"value": "query",
+							"type": "string"
+						},
+						{
+							"key": "value",
+							"value": "{{apiKey}}",
+							"type": "string"
+						},
+						{
+							"key": "key",
+							"value": "api_key",
+							"type": "string"
+						}
+					]
+				},
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{baseUrl}}/health",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"health"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Delete with a body",
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{adminToken}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "DELETE",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "reason: duplicate",
+					"options": {
+						"raw": {
+							"language": "text"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{baseUrl}}/users/43",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"users",
+						"43"
+					]
+				}
+			},
+			"response": []
+		}
+	],
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{
+				"key": "token",
+				"value": "{{token}}",
+				"type": "string"
+			}
+		]
+	},
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:8080",
+			"type": "string"
+		},
+		{
+			"key": "pageSize",
+			"value": 20,
+			"type": "number"
+		},
+		{
+			"key": "trace id",
+			"value": "abc-123"
+		},
+		{
+			"key": "legacyHost",
+			"value": "http://old.example.test",
+			"disabled": true
+		}
+	]
+}

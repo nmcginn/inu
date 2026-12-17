@@ -1,0 +1,23 @@
+meta {
+  name: Sign in
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/sign-in
+  body: formUrlEncoded
+  auth: none
+}
+
+body:form-urlencoded {
+  username: ada
+  @description("From the team's vault.")
+  password: {{password}}
+  ~remember: true
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

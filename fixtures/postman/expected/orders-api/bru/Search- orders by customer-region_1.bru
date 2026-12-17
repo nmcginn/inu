@@ -1,0 +1,20 @@
+meta {
+  name: Search: orders by customer/region_1
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/orders?status=open
+  body: none
+  auth: inherit
+}
+
+params:query {
+  status: open
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

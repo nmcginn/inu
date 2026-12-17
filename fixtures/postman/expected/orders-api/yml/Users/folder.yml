@@ -1,0 +1,14 @@
+info:
+  name: Users
+  type: folder
+  seq: 1
+
+request:
+  auth:
+    type: basic
+    username: admin
+    password: "{{adminPassword}}"
+
+docs:
+  content: Everything under /users.
+  type: text/markdown
