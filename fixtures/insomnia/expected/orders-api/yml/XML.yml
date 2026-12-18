@@ -1,0 +1,18 @@
+info:
+  name: XML
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{base_url}}/xml"
+  body:
+    type: xml
+    data: <user id="{{id}}"/>
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

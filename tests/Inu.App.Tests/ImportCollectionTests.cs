@@ -45,6 +45,39 @@ public sealed class ImportCollectionTests
     }
 
     [AvaloniaFact]
+    public async Task An_Insomnia_export_is_imported_in_the_window_and_its_report_says_Insomnia()
+    {
+        var insomnia = Path.Combine(AppContext.BaseDirectory, "fixtures", "insomnia");
+        var (services, location) = WithPickers(Path.Combine(insomnia, "reported.insomnia.json"));
+        await using var vm = new MainWindowViewModel(services);
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 760 };
+        window.Show();
+        await vm.StartAsync();
+        window.Named<TabItem>("CollectionsTab").IsSelected = true;
+
+        window.UpdateLayout();
+        Click(window.Named<Button>("ImportCollectionButton"));
+        var import = Assert.IsType<ImportCollectionViewModel>(vm.ImportCollection);
+        window.UpdateLayout();
+        Click(window.Named<Button>("ImportBrowseExport"));
+        await WaitUntilAsync(() => import.ExportPath.Length > 0, because: "the chosen export");
+        Assert.Equal(["*.json"], ((FakeOpenFilePicker)services.OpenFiles!).Patterns);
+        Click(window.Named<Button>("ImportBrowseLocation"));
+        await WaitUntilAsync(() => import.Location == location, because: "the chosen folder");
+
+        Click(window.Named<Button>("ImportButton"));
+        await WaitUntilAsync(() => import.IsDone || import.HasError, because: "the import");
+
+        Assert.Null(import.Error);
+        var directory = Path.Combine(location, "Reported");
+        Assert.True(File.Exists(Path.Combine(directory, "opencollection.yml")));
+        Assert.StartsWith($"Imported 1 request into {directory}, and opened it in the sidebar. Not everything is as it was in Insomnia: ", import.Summary, StringComparison.Ordinal);
+        Assert.Contains(import.Notes, n => n.Message.Contains("cookie", StringComparison.Ordinal));
+        await WaitUntilAsync(() => vm.Collections.Open.Count == 1, because: "the collection in the sidebar");
+        Assert.Equal(directory, vm.Collections.Open.Single().Directory);
+    }
+
+    [AvaloniaFact]
     public async Task Import_brings_an_export_in_as_a_collection_opens_it_and_lists_what_isnt_as_it_was()
     {
         var (services, location) = WithPickers(Path.Combine(Exports, "reported.postman_collection.json"));
@@ -141,7 +174,7 @@ public sealed class ImportCollectionTests
     {
         var (services, location) = WithPickers(null);
         var export = Path.Combine(location, "insomnia.json");
-        await File.WriteAllTextAsync(export, """{"_type": "export", "__export_format": 4, "resources": []}""", Token);
+        await File.WriteAllTextAsync(export, """{"_type": "export", "__export_format": 4}""", Token);
         await using var vm = new MainWindowViewModel(services);
         var window = new MainWindow { DataContext = vm, Width = 1200, Height = 760 };
         window.Show();

@@ -1,0 +1,338 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-12-17T09:00:00.000Z",
+  "__export_source": "insomnia.desktop.app:v2023.5.8",
+  "resources": [
+    {
+      "_id": "req_health",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Health",
+      "description": "Liveness probe",
+      "url": "{{ _.base_url }}/health",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "settingEncodeUrl": false,
+      "settingSendCookies": false,
+      "settingFollowRedirects": "global",
+      "metaSortKey": -1
+    },
+    {
+      "_id": "wrk_orders",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "Orders API",
+      "description": "",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_base",
+      "_type": "environment",
+      "parentId": "wrk_orders",
+      "name": "Base Environment",
+      "data": {
+        "base_url": "http://localhost:8080",
+        "token": "abc123",
+        "retries": 3,
+        "nested": {
+          "region": "eu-west-1",
+          "zones": ["a", "b"]
+        },
+        "multiline": "line one\nline two",
+        "debug": false,
+        "empty": ""
+      }
+    },
+    {
+      "_id": "fld_users",
+      "_type": "request_group",
+      "parentId": "wrk_orders",
+      "name": "Users",
+      "description": "",
+      "environment": {},
+      "metaSortKey": -1700000000000
+    },
+    {
+      "_id": "req_list",
+      "_type": "request",
+      "parentId": "fld_users",
+      "name": "List users",
+      "url": "{{ _.base_url }}/users",
+      "method": "GET",
+      "body": {},
+      "headers": [
+        { "name": "Accept", "value": "application/json" },
+        { "name": "accept", "value": "text/plain", "disabled": true }
+      ],
+      "parameters": [
+        { "name": "page", "value": "2" },
+        { "name": "sort", "value": "name", "disabled": true }
+      ],
+      "pathParameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.token }}" },
+      "metaSortKey": -1700000000000
+    },
+    {
+      "_id": "req_list_two",
+      "_type": "request",
+      "parentId": "fld_users",
+      "name": "List users",
+      "url": "{{ _.base_url }}/users?team=a b",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": { "type": "none" },
+      "metaSortKey": -1699999999999
+    },
+    {
+      "_id": "req_get",
+      "_type": "request",
+      "parentId": "fld_users",
+      "name": "Get user",
+      "url": "{{ _.base_url }}/users/:id",
+      "method": "GET",
+      "body": {},
+      "headers": [
+        { "name": "X-Request-Id", "value": "{{ _.request_id }}" }
+      ],
+      "parameters": [
+        { "name": "expand", "value": "東京" }
+      ],
+      "pathParameters": [
+        { "name": "id", "value": "42" }
+      ],
+      "authentication": { "type": "basic", "username": "ada", "password": "{{ _.password }}" },
+      "metaSortKey": -1699999999998
+    },
+    {
+      "_id": "req_create",
+      "_type": "request",
+      "parentId": "fld_users",
+      "name": "Create user",
+      "url": "{{ _.base_url }}/users",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\"name\":\"Ada\",\"tags\":[\"x\"],\"unicode\":\"日本\"}"
+      },
+      "headers": [
+        { "name": "Content-Type", "value": "application/json" }
+      ],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "metaSortKey": -1699999999997
+    },
+    {
+      "_id": "fld_admin",
+      "_type": "request_group",
+      "parentId": "fld_users",
+      "name": "Admin",
+      "description": "",
+      "environment": {},
+      "metaSortKey": -1699999999996
+    },
+    {
+      "_id": "req_purge",
+      "_type": "request",
+      "parentId": "fld_admin",
+      "name": "Purge cache",
+      "url": "{{ _.base_url }}/cache",
+      "method": "PURGE",
+      "body": {
+        "mimeType": "text/plain",
+        "text": "scope={{ _.scope }}"
+      },
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": { "type": "basic", "username": "admin", "password": "example-password" },
+      "metaSortKey": -1699999999995
+    },
+    {
+      "_id": "req_gql",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Me (GraphQL)",
+      "url": "{{ _.base_url }}/graphql",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/graphql",
+        "text": "{\"query\":\"query Me { me { id } }\",\"variables\":{\"id\":1,\"tags\":[],\"nested\":{\"a\":null}}}"
+      },
+      "headers": [
+        { "name": "Content-Type", "value": "application/json" }
+      ],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "metaSortKey": -1699999999990
+    },
+    {
+      "_id": "req_sign",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Sign in",
+      "url": "{{ _.base_url }}/sign-in",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          { "name": "user", "value": "ada" },
+          { "name": "pass", "value": "p@ss word&=", "disabled": true }
+        ]
+      },
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "metaSortKey": -1699999999989
+    },
+    {
+      "_id": "req_upload",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Upload avatar",
+      "url": "{{ _.base_url }}/avatar",
+      "method": "POST",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          { "name": "title", "value": "Me" },
+          { "name": "avatar", "type": "file", "fileName": "/tmp/a.png" }
+        ]
+      },
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "metaSortKey": -1699999999988
+    },
+    {
+      "_id": "req_xml",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "XML",
+      "url": "{{ _.base_url }}/xml",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/xml",
+        "text": "<user id=\"{{ _.id }}\"/>"
+      },
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "metaSortKey": -1699999999987
+    },
+    {
+      "_id": "req_search",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Search: orders?",
+      "url": "{{ _.base_url }}/search",
+      "method": "GET",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\"q\":\"tokyo\"}"
+      },
+      "headers": [],
+      "parameters": [
+        { "name": "q", "value": "東京 タワー" },
+        { "name": "tag", "value": "{{ _.tag }}" }
+      ],
+      "pathParameters": [],
+      "authentication": {},
+      "settingSendCookies": false,
+      "metaSortKey": -1699999999986
+    },
+    {
+      "_id": "req_notes",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Notes",
+      "url": "{{ _.base_url }}/notes",
+      "method": "POST",
+      "body": {
+        "mimeType": "text/plain",
+        "text": "hello\n{{ _.name }}"
+      },
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "metaSortKey": -1699999999985
+    },
+    {
+      "_id": "req_keyed",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Keyed",
+      "url": "{{ _.base_url }}/keyed",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": { "type": "apikey", "key": "X-Key", "value": "{{ _.key }}", "addTo": "header" },
+      "metaSortKey": -1699999999984
+    },
+    {
+      "_id": "req_raw",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Raw image",
+      "url": "{{ _.base_url }}/raw",
+      "method": "POST",
+      "body": {
+        "mimeType": "image/png",
+        "fileName": "/tmp/x.png"
+      },
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "metaSortKey": -1699999999983
+    },
+    {
+      "_id": "req_stray",
+      "_type": "request",
+      "parentId": "wrk_orders",
+      "name": "Stray",
+      "url": "{{ _.base_url }}/stray",
+      "method": "PUT",
+      "body": {
+        "text": "stray text"
+      },
+      "headers": [],
+      "parameters": [],
+      "pathParameters": [],
+      "authentication": {},
+      "metaSortKey": -1699999999982
+    },
+    {
+      "_id": "env_staging",
+      "_type": "environment",
+      "parentId": "env_base",
+      "name": "Staging",
+      "data": {
+        "base_url": "https://staging.example.test",
+        "extra": "x"
+      }
+    },
+    {
+      "_id": "env_unnamed",
+      "_type": "environment",
+      "parentId": "env_base",
+      "name": "  ",
+      "data": {}
+    }
+  ]
+}

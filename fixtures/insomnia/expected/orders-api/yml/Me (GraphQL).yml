@@ -1,0 +1,28 @@
+info:
+  name: Me (GraphQL)
+  type: graphql
+  seq: 2
+
+graphql:
+  method: POST
+  url: "{{base_url}}/graphql"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    query: query Me { me { id } }
+    variables: |-
+      {
+        "id": 1,
+        "tags": [],
+        "nested": {
+          "a": null
+        }
+      }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -20,6 +20,9 @@ public sealed record ImportedFile(string RelativePath, string Text);
 /// <summary>What an import did: the new collection's folder, or why there's none, and its report.</summary>
 public sealed record CollectionImportResult(string? Directory, ImportTree? Collection, IReadOnlyList<ImportNote> Notes, string? Error)
 {
+    /// <summary>The tool the export came from, as the report names it: Postman or Insomnia.</summary>
+    public string Source { get; init; } = "Postman";
+
     public static CollectionImportResult Failed(string error, IReadOnlyList<ImportNote>? notes = null) => new(null, null, notes ?? [], error);
 }
 
@@ -49,13 +52,13 @@ public static partial class CollectionImport
             return CollectionImportResult.Failed($"Couldn't read {exportPath}: {e.Message}");
         }
 
-        var read = PostmanExport.Read(bytes);
+        var read = ExportReader.Read(bytes);
         if (read.Collection is not { } collection)
         {
             return CollectionImportResult.Failed($"Couldn't import {Path.GetFileName(exportPath)}: {read.Error}");
         }
 
-        return await WriteAsync(collection, read.Notes, location, format, fileSystem, cancellationToken).ConfigureAwait(false);
+        return (await WriteAsync(collection, read.Notes, location, format, fileSystem, cancellationToken).ConfigureAwait(false)) with { Source = read.Source };
     }
 
     /// <summary>Writes <paramref name="collection"/> as a new collection in <paramref name="location"/>.</summary>
@@ -76,15 +79,23 @@ public static partial class CollectionImport
             return CollectionImportResult.Failed($"Couldn't look in {location}: {e.Message}", allNotes);
         }
 
+        // A name that sanitises to nothing (`...`) would make the folder the location itself, so it's called Untitled Collection.
+        var baseName = collection.Name;
+        if (FolderName(baseName).Length == 0)
+        {
+            baseName = "Untitled Collection";
+            allNotes.Add(new("Collection", $"Its name, {collection.Name}, can't be a folder's name, so the collection is called {baseName}."));
+        }
+
         // findUniqueFolderName: the name, then "Name - 1", "Name - 2", … until its folder name is free.
-        var name = collection.Name;
+        var name = baseName;
         for (var counter = 1; taken.Contains(FolderName(name), StringComparer.OrdinalIgnoreCase); counter++)
         {
-            name = $"{collection.Name} - {counter}";
+            name = $"{baseName} - {counter}";
         }
 
         var directory = Path.Join(location, FolderName(name));
-        var files = Files(collection, name, format, allNotes);
+        var (files, folders) = Layout(collection, name, format, allNotes);
         var written = new List<string>();
         var made = new List<string>();
         try
@@ -97,8 +108,7 @@ public static partial class CollectionImport
             }
 
             made.Add(directory);
-            var folders = files.Select(f => Path.GetDirectoryName(f.RelativePath) ?? "").Where(f => f.Length > 0).Append("environments");
-            foreach (var folder in folders.Distinct(StringComparer.Ordinal))
+            foreach (var folder in folders)
             {
                 var path = Path.Join(directory, folder);
                 fileSystem.CreateDirectory(path);
@@ -141,8 +151,19 @@ public static partial class CollectionImport
     {
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(name);
-        notes ??= [];
+        return Layout(collection, name, format, notes ?? []).Files;
+    }
+
+    /// <summary>
+    /// The files and the folders of the collection, in the order Bruno writes them: the collection's
+    /// own files, then each folder's file before its items, then the requests and environments, and
+    /// last the <c>environments</c> folder. Folders are listed parents first, and a folder without a
+    /// file of its own is listed too, as Bruno's handler makes it.
+    /// </summary>
+    internal static (List<ImportedFile> Files, List<string> Folders) Layout(ImportTree collection, string name, CollectionImportFormat format, List<ImportNote> notes)
+    {
         var files = new List<ImportedFile>();
+        var folders = new List<string>();
         string extension;
         if (format == CollectionImportFormat.Yaml)
         {
@@ -156,11 +177,33 @@ public static partial class CollectionImport
             files.Add(new(BruFormat.CollectionFileName, ImportBru.Collection(collection)));
         }
 
-        AddItems(collection.Items, "", "", extension, format, files, notes);
-        return files;
+        AddItems(collection.Items, "", "", extension, format, files, folders, notes);
+        AddEnvironments(collection.Environments, extension, format, files, notes);
+        folders.Add("environments");
+        return (files, folders);
     }
 
-    private static void AddItems(IReadOnlyList<ImportedItem> items, string folder, string where, string extension, CollectionImportFormat format, List<ImportedFile> files, List<ImportNote> notes)
+    /// <summary>
+    /// Each environment as <c>environments/Name.yml</c> or <c>.bru</c>, its name sanitised as Bruno's
+    /// handler does. Bruno writes two of one name over each other; INU names the second apart.
+    /// </summary>
+    private static void AddEnvironments(IReadOnlyList<ImportedEnvironment> environments, string extension, CollectionImportFormat format, List<ImportedFile> files, List<ImportNote> notes)
+    {
+        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var environment in environments)
+        {
+            var wanted = FolderName(environment.Name + extension);
+            var file = Claim(wanted, claimed);
+            if (file != wanted)
+            {
+                notes.Add(new($"Environment {environment.Name}", $"Saved as {file}, since {wanted} is another environment's file."));
+            }
+
+            files.Add(new(Join("environments", file), format == CollectionImportFormat.Yaml ? ImportYaml.Environment(environment) : ImportBru.Environment(environment)));
+        }
+    }
+
+    private static void AddItems(IReadOnlyList<ImportedItem> items, string folder, string where, string extension, CollectionImportFormat format, List<ImportedFile> files, List<string> folders, List<ImportNote> notes)
     {
         // Request files and folders each claim their names, ignoring case, as Bruno's claimUniqueFilename
         // does for requests. Bruno writes a second folder into the first's; INU names it apart instead,
@@ -209,8 +252,13 @@ public static partial class CollectionImport
                     }
 
                     var childFolder = Join(folder, directory);
-                    files.Add(new(Join(childFolder, format == CollectionImportFormat.Yaml ? OpenCollectionFormat.FolderFileName : BruFormat.FolderFileName), format == CollectionImportFormat.Yaml ? ImportYaml.Folder(child) : ImportBru.Folder(child)));
-                    AddItems(child.Items, childFolder, path, extension, format, files, notes);
+                    folders.Add(childFolder);
+                    if (child.WritesFolderFile)
+                    {
+                        files.Add(new(Join(childFolder, format == CollectionImportFormat.Yaml ? OpenCollectionFormat.FolderFileName : BruFormat.FolderFileName), format == CollectionImportFormat.Yaml ? ImportYaml.Folder(child) : ImportBru.Folder(child)));
+                    }
+
+                    AddItems(child.Items, childFolder, path, extension, format, files, folders, notes);
                     break;
             }
         }

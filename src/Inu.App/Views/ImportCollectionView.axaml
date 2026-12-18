@@ -6,7 +6,7 @@
   <UserControl.KeyBindings>
     <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
   </UserControl.KeyBindings>
-  <!-- M13b (decision 153): a Postman export brought in as a new Bruno collection. Drawn as the other
+  <!-- M13b (decision 153) and M13c (decision 154): a Postman or Insomnia export brought in as a new Bruno collection. Drawn as the other
        panels are; Tab stays inside it, Ctrl+Enter (Cmd+Enter) imports, Escape cancels or closes.
        The report takes what height is left, so the buttons stay in a short window. -->
   <Border x:Name="ImportPanel" Width="680" MaxWidth="680" Margin="16,56,16,16" Padding="{DynamicResource InuPanelPadding}"
@@ -17,19 +17,19 @@
           KeyboardNavigation.TabNavigation="Cycle">
     <Grid RowDefinitions="Auto,*,Auto">
       <StackPanel Grid.Row="0" Spacing="{DynamicResource InuSpaceM}">
-        <TextBlock x:Name="ImportHeading" Text="Import a Postman collection" FontSize="16" FontWeight="SemiBold" />
-        <TextBlock Text="It becomes a new Bruno collection, written as Bruno's own import writes it, and opens in the sidebar. Postman Collection v2.0 and v2.1 exports can be imported."
+        <TextBlock x:Name="ImportHeading" Text="Import a Postman or Insomnia export" FontSize="16" FontWeight="SemiBold" />
+        <TextBlock Text="It becomes a new Bruno collection, written as Bruno's own import writes it, and opens in the sidebar. Postman Collection v2.0 and v2.1 exports, and Insomnia v4 exports, can be imported."
                    FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
 
         <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="{DynamicResource InuAboveS}"
               RowSpacing="{DynamicResource InuSpaceM}" ColumnSpacing="{DynamicResource InuSpaceM}">
           <TextBlock Grid.Row="0" Text="Export" VerticalAlignment="Center" />
           <TextBox x:Name="ImportExportPath" Grid.Row="0" Grid.Column="1" Text="{Binding ExportPath}" IsEnabled="{Binding IsEditable}"
-                   PlaceholderText="The collection's .json file, exported from Postman"
+                   PlaceholderText="The export's .json file, from Postman or Insomnia"
                    AutomationProperties.Name="Export file" />
           <Button x:Name="ImportBrowseExport" Grid.Row="0" Grid.Column="2" Content="Browse…" Command="{Binding BrowseExportCommand}"
                   IsVisible="{Binding CanBrowseExport}" IsEnabled="{Binding IsEditable}"
-                  ToolTip.Tip="Choose the export: in Postman, the collection's … menu, then Export, then Collection v2.1" />
+                  ToolTip.Tip="Choose the export: in Postman, the collection's … menu, then Export, then Collection v2.1; in Insomnia, the workspace exported as v4 (JSON)" />
 
           <TextBlock Grid.Row="1" Text="Put it in" VerticalAlignment="Center" />
           <TextBox x:Name="ImportLocation" Grid.Row="1" Grid.Column="1" Text="{Binding Location}" IsEnabled="{Binding IsEditable}"
@@ -55,7 +55,7 @@
       <!-- The report: virtualised, since a large export can leave something out of every request. -->
       <ListBox x:Name="ImportNotes" Grid.Row="1" ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}"
                Margin="{DynamicResource InuAboveS}" MaxHeight="320"
-               AutomationProperties.Name="What isn't as it was in Postman">
+               AutomationProperties.Name="What isn't as it was in the export">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:ImportNoteRow">
             <TextBlock TextWrapping="Wrap" FontSize="12">

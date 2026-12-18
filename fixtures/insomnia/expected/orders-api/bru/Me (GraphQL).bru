@@ -1,0 +1,34 @@
+meta {
+  name: Me (GraphQL)
+  type: graphql
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/graphql
+  body: graphql
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:graphql {
+  query Me { me { id } }
+}
+
+body:graphql:vars {
+  {
+    "id": 1,
+    "tags": [],
+    "nested": {
+      "a": null
+    }
+  }
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

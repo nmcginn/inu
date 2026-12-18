@@ -164,6 +164,33 @@ internal static class ImportYaml
         return Stringify(root);
     }
 
+    /// <summary>
+    /// An environment file as filestore 0.15.0's <c>stringifyEnvironment</c> writes it: its name, then
+    /// its variables when it has any, each a name and a value, with <c>disabled: true</c> only when off.
+    /// </summary>
+    public static string Environment(ImportedEnvironment environment)
+    {
+        var root = new YMap { { "name", environment.Name } };
+        if (environment.Variables.Count > 0)
+        {
+            var variables = new YSeq();
+            foreach (var variable in environment.Variables)
+            {
+                var row = new YMap { { "name", variable.Name }, { "value", variable.Value } };
+                if (!variable.Enabled)
+                {
+                    row.Add("disabled", true);
+                }
+
+                variables.Add(row);
+            }
+
+            root.Add("variables", variables);
+        }
+
+        return Stringify(root);
+    }
+
     private static YSeq Rows(IReadOnlyList<ImportedRow> rows)
     {
         var list = new YSeq();

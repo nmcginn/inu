@@ -1,0 +1,10 @@
+name: Dup
+variables:
+  - name: shared
+    value: three
+  - name: more.deep[0]
+    value: "1"
+  - name: more.deep[1]
+    value: "2.5"
+  - name: more.deep[2]
+    value: "null"

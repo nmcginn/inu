@@ -330,7 +330,7 @@ public sealed class PostmanImportTests : IDisposable
     [InlineData("", "it isn't JSON")]
     [InlineData("{\"info\": {\"name\": \"x\", \"schema\": \"https://schema.getpostman.com/json/collection/v1.0.0/collection.json\"}}", "only Postman Collection v2.0 and v2.1 can be imported")]
     [InlineData("{\"id\": \"1\", \"name\": \"v1\", \"requests\": []}", "it has no info block")]
-    [InlineData("{\"_type\": \"export\", \"__export_format\": 4, \"resources\": []}", "it has no info block")]
+    [InlineData("{\"_type\": \"export\", \"__export_format\": 4}", "it has no info block")]
     [InlineData("[1, 2]", "it has no info block")]
     public async Task Only_Postman_v2_collections_are_imported_and_anything_else_says_what_it_is(string json, string error)
     {

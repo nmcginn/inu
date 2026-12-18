@@ -23,5 +23,7 @@
     <None Include="..\..\fixtures\bruno\**\*" LinkBase="fixtures\bruno" CopyToOutputDirectory="PreserveNewest" />
     <!-- The Postman exports (fixtures/postman/README.md), for importing. -->
     <None Include="..\..\fixtures\postman\*.json" LinkBase="fixtures\postman" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Insomnia exports (fixtures/insomnia/README.md), for importing. -->
+    <None Include="..\..\fixtures\insomnia\*.json" LinkBase="fixtures\insomnia" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

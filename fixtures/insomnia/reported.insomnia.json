@@ -1,0 +1,120 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-12-17T09:00:00.000Z",
+  "__export_source": "insomnia.desktop.app:v2023.5.8",
+  "resources": [
+    {
+      "_id": "wrk_reported",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "Reported",
+      "description": "",
+      "scope": "collection"
+    },
+    {
+      "_id": "wrk_second",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "A second workspace",
+      "description": "",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_dup_one",
+      "_type": "environment",
+      "parentId": "wrk_reported",
+      "name": "Dup",
+      "data": {
+        "shared": "one"
+      }
+    },
+    {
+      "_id": "env_dup_two",
+      "_type": "environment",
+      "parentId": "wrk_reported",
+      "name": "Dup",
+      "data": {
+        "shared": "two"
+      }
+    },
+    {
+      "_id": "env_dup_sub",
+      "_type": "environment",
+      "parentId": "env_dup_one",
+      "name": "Dup",
+      "data": {
+        "shared": "three",
+        "more": { "deep": [1, 2.5, null] }
+      }
+    },
+    {
+      "_id": "env_second_base",
+      "_type": "environment",
+      "parentId": "wrk_reported",
+      "name": "Second base",
+      "data": {}
+    },
+    {
+      "_id": "grpc_one",
+      "_type": "grpc_request",
+      "parentId": "wrk_reported",
+      "name": "gRPC call",
+      "url": "grpc://localhost:50051"
+    },
+    {
+      "_id": "ws_one",
+      "_type": "websocket_request",
+      "parentId": "wrk_reported",
+      "name": "Socket",
+      "url": "ws://localhost:8080/ws"
+    },
+    {
+      "_id": "jar_one",
+      "_type": "cookie_jar",
+      "parentId": "wrk_reported",
+      "name": "Default Jar",
+      "cookies": [
+        { "key": "session", "value": "abc" }
+      ]
+    },
+    {
+      "_id": "req_no_method",
+      "_type": "request",
+      "parentId": "wrk_reported",
+      "name": "No method",
+      "url": "{{ _.base_url }}/nothing",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_orphan",
+      "_type": "request",
+      "parentId": "fld_gone",
+      "name": "Orphan",
+      "url": "{{ _.base_url }}/orphan",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_oauth",
+      "_type": "request",
+      "parentId": "wrk_reported",
+      "name": "OAuth call",
+      "description": "Needs a token",
+      "url": "{{ _.base_url }}/oauth",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "oauth2", "grantType": "client_credentials", "accessTokenUrl": "http://localhost/token" },
+      "settingFollowRedirects": "on",
+      "settingDisableRenderRequestBody": true
+    }
+  ]
+}

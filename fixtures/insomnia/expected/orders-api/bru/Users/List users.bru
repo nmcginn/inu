@@ -1,0 +1,30 @@
+meta {
+  name: List users
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/users
+  body: none
+  auth: bearer
+}
+
+params:query {
+  page: 2
+  ~sort: name
+}
+
+headers {
+  Accept: application/json
+  ~accept: text/plain
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

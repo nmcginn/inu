@@ -1,0 +1,4 @@
+name: Dup
+variables:
+  - name: shared
+    value: one

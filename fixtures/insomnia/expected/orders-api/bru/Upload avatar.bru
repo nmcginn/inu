@@ -1,0 +1,21 @@
+meta {
+  name: Upload avatar
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/avatar
+  body: multipartForm
+  auth: none
+}
+
+body:multipart-form {
+  title: Me
+  avatar: 
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

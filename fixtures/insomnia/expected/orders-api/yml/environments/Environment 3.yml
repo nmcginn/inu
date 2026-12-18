@@ -1,0 +1,22 @@
+name: Environment 3
+variables:
+  - name: base_url
+    value: http://localhost:8080
+  - name: token
+    value: abc123
+  - name: retries
+    value: "3"
+  - name: nested.region
+    value: eu-west-1
+  - name: nested.zones[0]
+    value: a
+  - name: nested.zones[1]
+    value: b
+  - name: multiline
+    value: |-
+      line one
+      line two
+  - name: debug
+    value: "false"
+  - name: empty
+    value: ""

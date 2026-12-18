@@ -1,0 +1,20 @@
+meta {
+  name: XML
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/xml
+  body: xml
+  auth: none
+}
+
+body:xml {
+  <user id="{{id}}"/>
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

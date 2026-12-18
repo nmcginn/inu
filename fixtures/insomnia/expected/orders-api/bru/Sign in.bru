@@ -1,0 +1,21 @@
+meta {
+  name: Sign in
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/sign-in
+  body: formUrlEncoded
+  auth: none
+}
+
+body:form-urlencoded {
+  user: ada
+  ~pass: p@ss word&=
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}
