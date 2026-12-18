@@ -1,0 +1,21 @@
+info:
+  name: Create user
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{base_url}}/users"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{"name":"Ada","tags":["x"],"unicode":"日本"}'
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

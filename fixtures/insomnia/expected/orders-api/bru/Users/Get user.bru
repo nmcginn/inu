@@ -1,0 +1,33 @@
+meta {
+  name: Get user
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/users/:id
+  body: none
+  auth: basic
+}
+
+params:query {
+  expand: 東京
+}
+
+params:path {
+  id: 42
+}
+
+headers {
+  X-Request-Id: {{request_id}}
+}
+
+auth:basic {
+  username: ada
+  password: {{password}}
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

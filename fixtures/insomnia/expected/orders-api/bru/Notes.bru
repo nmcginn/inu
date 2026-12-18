@@ -1,0 +1,21 @@
+meta {
+  name: Notes
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base_url}}/notes
+  body: text
+  auth: none
+}
+
+body:text {
+  hello
+  {{name}}
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

@@ -118,6 +118,22 @@ internal static class ImportBru
     }
 
     /// <summary>Enabled rows, then disabled ones, each after a line break, two spaces in, after its annotations.</summary>
+    /// <summary>
+    /// An environment file as <c>@usebruno/lang</c> 0.42.0's <c>jsonToEnv</c> writes it: <c>vars</c> with
+    /// each variable as <c>name: value</c> (a name as it is, never quoted; <c>~</c> before a disabled one),
+    /// and an empty block when there are none.
+    /// </summary>
+    public static string Environment(ImportedEnvironment environment)
+    {
+        if (environment.Variables.Count == 0)
+        {
+            return "vars {\n}\n";
+        }
+
+        var rows = environment.Variables.Select(v => $"{(v.Enabled ? "" : "~")}{v.Name}: {BruWriter.Value(v.Value)}");
+        return "vars {\n" + BruWriter.Indent(string.Join('\n', rows), 1) + "\n}\n";
+    }
+
     private static void Rows(StringBuilder bru, IReadOnlyList<ImportedRow> rows)
     {
         var enabled = rows.Where(r => r.Enabled).ToList();

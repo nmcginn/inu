@@ -1,0 +1,25 @@
+info:
+  name: "Search: orders?"
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{base_url}}/search"
+  params:
+    - name: q
+      value: 東京 タワー
+      type: query
+    - name: tag
+      value: "{{tag}}"
+      type: query
+  body:
+    type: json
+    data: '{"q":"tokyo"}'
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

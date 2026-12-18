@@ -201,17 +201,21 @@ src/
                             #     JavaScript's trim, Number(), and parseInt; BruEnvironmentReader, envToJson's
                             #     grammar for environments/*.bru (decision 123)
                             #   (planned: GraphQL schema logic M12)
-    Import/                 #   another tool's export as a new Bruno collection (M13b, decision 153):
+    Import/                 #   another tool's export as a new Bruno collection (M13b, decision 153; Insomnia, M13c,
+                            #   decision 154):
       ImportTree.cs         #     the collection in the shape Bruno's converter gives it (names unique per folder,
                             #     values as strings, each item's seq), and ImportNote, a line of the report
+      ExportReader.cs       #     either export, told apart by its shape as Bruno's importer tells them apart
       PostmanExport.cs      #     a Postman v2.0 or v2.1 export read as @usebruno/converters 0.26.0 reads it, with a
                             #     note for each script, example, auth, or setting the collection won't hold
+      InsomniaExport.cs     #     an Insomnia v4 export read as insomnia-to-bruno.js reads it: the workspace as the
+                            #     collection, environments merged over the base, and a note for each thing left out
       JsValues.cs           #     JavaScript's view of JSON: truthiness, String(), JSON.stringify, Number's toString
       ImportMediaTypes.cs   #     a file body's content type from its extension, as mime-types would, for common ones
       CollectionImport.cs   #     the files, named as Bruno's app names them (sanitizeName, "Name - 1", "Name (1)"),
                             #     written into a new folder only, taken back if a write fails or it's cancelled
-      ImportYaml.cs         #     opencollection.yml, folder.yml, and requests as filestore 0.15.0 writes an import
-      ImportBru.cs          #     bruno.json, collection.bru, folder.bru, and requests as @usebruno/lang 0.42.0 does
+      ImportYaml.cs         #     opencollection.yml, folder.yml, environments, and requests as filestore 0.15.0 writes them
+      ImportBru.cs          #     bruno.json, collection.bru, folder.bru, environments, and requests as @usebruno/lang 0.42.0 does
   Inu.Cli/                  # `inu` (AssemblyName inu, PublishAot). References Core only.
     Program.cs              #   the only code that touches the real console, environment, and signals; fills a CliHost
     CliHost.cs              #   stdout/stderr/stdin, TTY and colour flags, environment, working and temporary
@@ -377,8 +381,9 @@ tests/
                             #   the docs pane's F1 at fixed cursor positions, its pages, search, and Markdown,
                             #   introspection against GraphQLFixtureServer, and kept schemas (damaged rows, the
                             #   cap, reads raced by fetches and forgets);
-                            #   Import/: fixtures/postman imported and compared with expected/ byte for byte, opened,
-                            #   and prepared; the report; names Bruno numbers; failures and cancelling taken back;
+                            #   Import/: fixtures/postman and fixtures/insomnia imported and compared with expected/
+                            #   byte for byte, opened, and prepared; the report; names Bruno numbers; failures and
+                            #   cancelling taken back; Insomnia's inline cases (variables, environments, cycles);
                             #   Curl/: pasted commands split as each shell would (bash itself checks the POSIX
                             #   cases), and every fixtures/curl command pasted building what its argv builds
   Inu.Cli.Tests/            # CliApp in-process (CliRun/Cli fake the host, history in a temp directory);
@@ -427,6 +432,8 @@ fixtures/
                             # checked out byte for byte; README.md
   postman/                  # Postman exports, and expected/, the collections Bruno's import makes of them in YAML and
                             # .bru, which INU's import is held to byte for byte (M13b); README.md
+  insomnia/                 # Insomnia v4 exports, and expected/, the collections Bruno's import makes of them in YAML and
+                            # .bru, which INU's import is held to byte for byte (M13c); README.md
 ```
 
 ## The rule

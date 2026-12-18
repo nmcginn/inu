@@ -22,12 +22,18 @@ public sealed record ImportTree
     /// <summary>Folders and requests in the export's order.</summary>
     public IReadOnlyList<ImportedItem> Items { get; init; } = [];
 
+    /// <summary>The environments, in the order Bruno's importer makes them: none for an export with none (Postman's).</summary>
+    public IReadOnlyList<ImportedEnvironment> Environments { get; init; } = [];
+
     /// <summary>Every request, in every folder.</summary>
     public int RequestCount => Count(Items);
 
     private static int Count(IReadOnlyList<ImportedItem> items) =>
         items.Sum(i => i is ImportedFolder folder ? Count(folder.Items) : 1);
 }
+
+/// <summary>An environment, as Bruno's importer names it and gives it its variables.</summary>
+public sealed record ImportedEnvironment(string Name, IReadOnlyList<ImportedVariable> Variables);
 
 /// <summary>A folder or a request.</summary>
 public abstract record ImportedItem
@@ -45,6 +51,13 @@ public sealed record ImportedFolder : ImportedItem
 
     /// <summary><c>inherit</c> unless the export set one.</summary>
     public ImportedAuth Auth { get; init; } = ImportedAuth.Inherit;
+
+    /// <summary>
+    /// Whether the folder gets its own file (<c>folder.yml</c>, <c>folder.bru</c>). Bruno's app writes
+    /// one only for a folder whose converted root has a name, which Postman's converter gives every
+    /// folder and Insomnia's gives none; a folder with no file is still made, as a directory.
+    /// </summary>
+    public bool WritesFolderFile { get; init; } = true;
 
     public IReadOnlyList<ImportedItem> Items { get; init; } = [];
 }

@@ -1,0 +1,15 @@
+info:
+  name: Raw image
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{base_url}}/raw"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

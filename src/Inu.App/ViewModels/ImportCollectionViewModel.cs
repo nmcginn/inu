@@ -114,7 +114,7 @@ public sealed partial class ImportCollectionViewModel : ObservableObject
             return;
         }
 
-        var path = await _openFiles.PickAsync("Import a Postman collection", "Postman collection (JSON)", ["*.json"]).ConfigureAwait(true);
+        var path = await _openFiles.PickAsync("Import a Postman or Insomnia export", "Postman or Insomnia export (JSON)", ["*.json"]).ConfigureAwait(true);
         if (path is null)
         {
             return;
@@ -176,7 +176,7 @@ public sealed partial class ImportCollectionViewModel : ObservableObject
             var count = result.Collection!.RequestCount;
             Summary = string.Create(
                 CultureInfo.CurrentCulture,
-                $"Imported {count:N0} request{(count == 1 ? "" : "s")} into {directory}, and opened it in the sidebar. {(Notes.Count == 0 ? "Everything in the export was imported." : $"Not everything is as it was in Postman: {(Notes.Count == 1 ? "one thing" : $"{Notes.Count:N0} things")} below.")}");
+                $"Imported {count:N0} request{(count == 1 ? "" : "s")} into {directory}, and opened it in the sidebar. {(Notes.Count == 0 ? "Everything in the export was imported." : $"Not everything is as it was in {result.Source}: {(Notes.Count == 1 ? "one thing" : $"{Notes.Count:N0} things")} below.")}");
             await _opened(directory).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (importing.IsCancellationRequested)

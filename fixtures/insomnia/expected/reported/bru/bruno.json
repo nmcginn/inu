@@ -1,0 +1,9 @@
+{
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ],
+  "name": "Reported",
+  "version": "1"
+}

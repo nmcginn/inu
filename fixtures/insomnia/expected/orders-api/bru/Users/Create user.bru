@@ -1,0 +1,24 @@
+meta {
+  name: Create user
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/users
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {"name":"Ada","tags":["x"],"unicode":"日本"}
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

@@ -6,6 +6,9 @@ namespace Inu.Core.Import;
 /// <summary>What reading an export gave: a collection and its notes, or why there's none.</summary>
 public sealed record ImportReadResult(ImportTree? Collection, IReadOnlyList<ImportNote> Notes, string? Error)
 {
+    /// <summary>The tool the export came from, as the report names it: Postman or Insomnia.</summary>
+    public string Source { get; init; } = "Postman";
+
     public static ImportReadResult Failed(string error) => new(null, [], error);
 }
 
@@ -701,5 +704,5 @@ public static partial class PostmanExport
     private static string Join(string parent, string name) => parent.Length == 0 ? name : $"{parent} / {name}";
 
     /// <summary>JavaScript's <c>trim()</c>, whose whitespace isn't .NET's.</summary>
-    private static string JsTrim(string text) => text.Trim('\t', '\v', '\f', ' ', '\u00a0', '\ufeff', '\n', '\r', '\u2028', '\u2029', '\u1680', '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200a', '\u202f', '\u205f', '\u3000');
+    private static string JsTrim(string text) => JsValues.Trim(text);
 }

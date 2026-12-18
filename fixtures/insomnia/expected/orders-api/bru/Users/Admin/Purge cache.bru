@@ -1,0 +1,26 @@
+meta {
+  name: Purge cache
+  type: http
+  seq: 1
+}
+
+http {
+  method: purge
+  url: {{base_url}}/cache
+  body: text
+  auth: basic
+}
+
+auth:basic {
+  username: admin
+  password: example-password
+}
+
+body:text {
+  scope={{scope}}
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

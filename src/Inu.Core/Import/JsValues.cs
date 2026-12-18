@@ -77,6 +77,94 @@ internal static class JsValues
         return text.ToString();
     }
 
+    /// <summary><c>JSON.stringify(value, null, 2)</c>: two spaces an element, <c>{}</c> and <c>[]</c> for an empty one.</summary>
+    public static string StringifyIndented(JsonElement value)
+    {
+        var text = new StringBuilder();
+        WriteIndented(text, value, "");
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// An object's own properties in JavaScript's order (<see cref="OrderKeys"/>), with a key written
+    /// twice holding its last value, as <c>JSON.parse</c> makes it.
+    /// </summary>
+    public static List<(string Key, JsonElement Value)> Entries(JsonElement value)
+    {
+        var byKey = new OrderedDictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var property in value.EnumerateObject())
+        {
+            byKey[property.Name] = property.Value;
+        }
+
+        return [.. OrderKeys(byKey.Keys).Select(key => (key, byKey[key]))];
+    }
+
+    /// <summary>
+    /// The order JavaScript gives an object's keys: the array-index ones (<c>0</c> to <c>4294967294</c>)
+    /// ascending first, then the rest in the order they were added.
+    /// </summary>
+    public static IReadOnlyList<string> OrderKeys(IEnumerable<string> keys)
+    {
+        var all = keys.ToList();
+        return [.. all.Where(IsArrayIndex).OrderBy(key => uint.Parse(key, CultureInfo.InvariantCulture)), .. all.Where(key => !IsArrayIndex(key))];
+    }
+
+    private static bool IsArrayIndex(string key) =>
+        key.Length is > 0 and <= 10 && key.All(char.IsAsciiDigit) && (key == "0" || key[0] != '0')
+        && uint.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < uint.MaxValue;
+
+    /// <summary>JavaScript's <c>String.prototype.trim()</c>: the white space and line terminators it strips.</summary>
+    public static string Trim(string text) => text.Trim('\t', '\v', '\f', ' ', '\u00a0', '\ufeff', '\n', '\r', '\u2028', '\u2029', '\u1680', '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200a', '\u202f', '\u205f', '\u3000');
+
+    private static void WriteIndented(StringBuilder text, JsonElement value, string indent)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var entries = Entries(value);
+                if (entries.Count == 0)
+                {
+                    text.Append("{}");
+                    break;
+                }
+
+                text.Append("{\n");
+                for (var i = 0; i < entries.Count; i++)
+                {
+                    text.Append(indent).Append("  ");
+                    Quote(text, entries[i].Key);
+                    text.Append(": ");
+                    WriteIndented(text, entries[i].Value, indent + "  ");
+                    text.Append(i < entries.Count - 1 ? ",\n" : "\n");
+                }
+
+                text.Append(indent).Append('}');
+                break;
+            case JsonValueKind.Array:
+                var items = value.EnumerateArray().ToList();
+                if (items.Count == 0)
+                {
+                    text.Append("[]");
+                    break;
+                }
+
+                text.Append("[\n");
+                for (var i = 0; i < items.Count; i++)
+                {
+                    text.Append(indent).Append("  ");
+                    WriteIndented(text, items[i], indent + "  ");
+                    text.Append(i < items.Count - 1 ? ",\n" : "\n");
+                }
+
+                text.Append(indent).Append(']');
+                break;
+            default:
+                Write(text, value);
+                break;
+        }
+    }
+
     private static void Write(StringBuilder text, JsonElement value)
     {
         switch (value.ValueKind)

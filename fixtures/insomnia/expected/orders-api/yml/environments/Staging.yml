@@ -1,0 +1,24 @@
+name: Staging
+variables:
+  - name: base_url
+    value: https://staging.example.test
+  - name: token
+    value: abc123
+  - name: retries
+    value: "3"
+  - name: nested.region
+    value: eu-west-1
+  - name: nested.zones[0]
+    value: a
+  - name: nested.zones[1]
+    value: b
+  - name: multiline
+    value: |-
+      line one
+      line two
+  - name: debug
+    value: "false"
+  - name: empty
+    value: ""
+  - name: extra
+    value: x

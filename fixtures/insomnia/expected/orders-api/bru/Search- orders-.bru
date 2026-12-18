@@ -1,0 +1,25 @@
+meta {
+  name: Search: orders?
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{base_url}}/search
+  body: json
+  auth: none
+}
+
+params:query {
+  q: 東京 タワー
+  tag: {{tag}}
+}
+
+body:json {
+  {"q":"tokyo"}
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}

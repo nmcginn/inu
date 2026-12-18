@@ -1,0 +1,16 @@
+meta {
+  name: OAuth call
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/oauth
+  body: none
+  auth: none
+}
+
+settings {
+  encodeUrl: true
+  forwardAuthorizationHeader: false
+}
