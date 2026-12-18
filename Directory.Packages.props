@@ -8,7 +8,7 @@
   <ItemGroup Label="Core (Inu.Core)">
     <!-- The history store (decision 48). The 10.0.x line tracks .NET 10; it brings SQLitePCLRaw 2.1.13
          and the native e_sqlite3 library, which ships beside each binary. -->
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="GUI (Inu.App)">
