@@ -65,14 +65,14 @@ jobs:
             echo "::warning title=Performance tests (linux-x64)::Some performance tests failed. See the step's log and the timing table. Reported, not gated (decision 93)."
           fi
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: timings-linux-x64
           path: artifacts/timings
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: frames-linux-x64
