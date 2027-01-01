@@ -97,20 +97,20 @@ jobs:
           --package artifacts/package/${{ inputs.rid }} --rid ${{ inputs.rid }}
           --baseline bench/footprint/${{ inputs.rid }}.json --out artifacts/footprint/${{ inputs.rid }}
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: inu-${{ inputs.rid }}
           path: artifacts/package/inu-*
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: footprint-${{ inputs.rid }}
           path: artifacts/footprint/${{ inputs.rid }}
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: timings-${{ inputs.rid }}
